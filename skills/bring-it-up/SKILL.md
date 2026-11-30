@@ -71,7 +71,7 @@ The software is chosen. Ends when it answers on a machine, its core job works, t
     exec 3>&-; wait "$P" && grep -q 'successfully' "$W/out" ); rm -f "$W/in"   # each answer once its prompt shows; the prompt's and the success line's texts are the tool's
   ```
 - **A product fault at start** is the software's: record it, draft it upstream, choose again if it blocks the job. A native extension built here that the loader refuses may need building unstripped (Rust's `CARGO_PROFILE_RELEASE_STRIP=false`).
-- `rer verify` downloads a browser (1 to 3 GB): run it when you change code, not to prove a start.
+- `rer verify` downloads a browser (1 to 3 GB) and runs the seed's whole suite: never to prove a start; a change runs its own files' tests (`make-it-fit` step 7).
 
 ## Done when
 

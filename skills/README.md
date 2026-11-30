@@ -23,6 +23,7 @@ Used by the standing roles once a tool is live: `roles/manager.md` says how a pa
 
 | Skill | Role | Does |
 |---|---|---|
+| [manage-on-schedule](manage-on-schedule/SKILL.md) | manager | one pass the company's own agent runs on a schedule anywhere (cron, launchd, a scheduled workflow): health, the newest release taken only on a green journeys verdict with a restore point, the backup, one report to the Business |
 | [watch](watch/SKILL.md) | manager; strategy for the summary | each pass: health and version, the owner's way in, the tool's own signals, must-keeps, access expiries, upkeep due |
 | [incident](incident/SKILL.md) | manager, business process | confirm outside, reach who must know, smallest reversible fix, notice on the owner's yes, write what happened |
 | [take-update](take-update/SKILL.md) | manager | an upstream release merged keeping `DIVERGENCE.md` and the data, tried on a copy, rolled out or back |

@@ -1,0 +1,63 @@
+# One manager pass a day (skills/manage-on-schedule), in the company's own record repository: .github/workflows/manager-pass.yml.
+# Secrets the owner sets himself (Settings > Secrets and variables > Actions): RER_BUSINESS_COMPUTER (this runner's connection
+# to the Business, the skill's "In the company's own GitHub repository" steps 1 and 2) and CLAUDE_CODE_OAUTH_TOKEN.
+# Fill PACK_REPOSITORY and PACK_REF (this pack's public repository and a release tag).
+name: Manager pass
+on:
+  schedule:
+    - cron: '15 6 * * *'
+  workflow_dispatch: {}
+concurrency:
+  group: manager-pass
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: company/record
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: PACK_REPOSITORY
+          ref: PACK_REF
+          path: company/pack
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: This runner's connection to the Business
+        env:
+          RER_BUSINESS_COMPUTER: ${{ secrets.RER_BUSINESS_COMPUTER }}
+        run: |
+          umask 077
+          mkdir -p company/work/rer-business
+          printf '%s' "$RER_BUSINESS_COMPUTER" | base64 -d | tar -x -C company/work/rer-business
+          {
+            echo "RER_BUSINESS_STATE_DIR=$PWD/company/work/rer-business/state"
+            echo "RER_BUSINESS_CREDENTIAL_DIR=$PWD/company/work/rer-business/credentials"
+            echo "npm_config_cache=$PWD/company/work/npm-cache"
+          } > company/pass.env
+      - run: npm install --global @anthropic-ai/claude-code
+      - name: One pass
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: bash company/pack/skills/manage-on-schedule/run-pass.sh company claude
+      - name: Keep the record
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd company/record
+          git config user.name "manager pass"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet || git commit -q -m "manager pass $(date -u +%FT%TZ)"
+          git -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push
+      - name: Remove this runner's connection
+        if: always()
+        run: rm -rf company/work/rer-business

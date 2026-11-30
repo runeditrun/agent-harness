@@ -9,7 +9,7 @@ Role: manager (each pass, one tool). Read-only calls only: the tool's own health
 
 ## When
 
-Every manager pass. A tool in the company's cloud account: when a scheduler outside the session wakes you, your prompt carries what it saw. A tool on one computer: once a day; nothing restarts it between passes (`roles/manager.md` "Starting and stopping a tool").
+Every manager pass, scheduled (`manage-on-schedule`) or woken. A tool in the company's cloud account: when a scheduler outside the session wakes you, your prompt carries what it saw. A tool on one computer: once a day; nothing restarts it between passes (`roles/manager.md` "Starting and stopping a tool").
 
 ## Steps
 

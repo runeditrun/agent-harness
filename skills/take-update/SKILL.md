@@ -38,7 +38,7 @@ git switch -c "update/$NAME" && git commit --allow-empty -m "Rehearsal update $N
 git worktree add -b "update/$TAG" "$WT" fit/company && git -C "$WT" merge --no-ff "$TAG"   # where the install serves from the checkout
 git -C "$COPY" merge --ff-only "update/$TAG"   # only inside the stop, after the restore point
 rer run authoring lock && git commit -m "Re-lock sources after the merge" sources.lock.json && rer run source:check   # step 4, where a source lock exists
-rer verify
+node --test tests/<each-file-DIVERGENCE.md-names>.test.mjs && rer build   # step 5: the company change's own tests and the build at the merge; the release's whole suite already ran on its CI
 diff -r "update-$TAG/before" "update-$TAG/after"   # step 5, after the same walk on the copy with --out "update-$TAG/after"
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER" --json   # step 3's live version id, under the update's grant; each Worker
 rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --environment production --env-file "$ENVFILE" --non-interactive   # step 6, behind the D1 wait (put-it-live step 6)
