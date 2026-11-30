@@ -2,6 +2,10 @@
 
 Pack version: **3**.
 
+**A coding agent asked for one tool** (set it up, change it for the company, bring it to a newer release): read the skill for each
+ask before you start it, not this whole file: a change is `skills/make-it-fit`, the deploy `skills/put-it-live`, a newer release
+`skills/take-update`, the owner's walk `skills/prove-it` (`skills/README.md` lists the rest).
+
 ## Philosophy
 
 1. The owner gives decisions and access; agents do everything after, in the way that is best for this company.

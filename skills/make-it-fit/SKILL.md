@@ -44,7 +44,7 @@ rer run authoring lock && git commit -m "Re-lock sources" sources.lock.json && r
 node --test tests/<the-file-you-changed>.test.mjs && rer build   # step 7: the touched files' tests and the build, not the whole suite
 uv run --frozen --group dev python manage.py test apps.alerts && uv run --frozen --group dev ruff check .   # other software: its own runner and dev group (GlitchTip's), its database in the work folder
 git switch --detach "$TAG" && node --test tests/<the-failing-file> > "$WORK/check-at-$TAG.txt" 2>&1; git switch -   # step 7: a failing test of what you touched, the same command at the release first (tool stopped)
-creds run GH_TOKEN=GITHUB_ORG_TOKEN -- gh pr create --repo just-every/run-lamp --title "Fix: …" --body "…"   # a general fix, with a grant
+gh pr create --repo "$UPSTREAM" --title "Fix: …" --body "…"   # step 8: a general fix, upstream, under the grant that reaches that repository (its key through the company's store, AGENTS.md "The rules")
 ```
 
 ## Traps
