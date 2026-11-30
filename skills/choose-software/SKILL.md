@@ -33,7 +33,7 @@ Maintained software on any granted host, or on a host worth asking for, beats a 
 curl -s https://runeditrun.com/data/seeds.json | jq -r '.seeds[] | [.id, .category, .oneLiner, .repository] | @tsv' | grep -i status
 curl -sS 'https://api.github.com/orgs/just-every/repos?per_page=100&type=public' | jq -r '.[] | select(.name|startswith("run-")) | [.name,.description] | @tsv'
 curl -sS 'https://api.github.com/search/repositories?q=status+page+self-hosted&sort=stars' | jq -r '.items[:10][] | [.full_name, .pushed_at, .license.spdx_id] | @tsv'   # maintained non-seed candidates
-curl -sS "https://api.github.com/repos/$REPO/releases?per_page=3" | jq -r '.[] | [.tag_name, .published_at] | @tsv'   # any candidate, seed or not: its latest releases
+curl -sS "https://api.github.com/repos/$REPO/releases?per_page=3" | jq -r '.[] | select((.prerelease or .draft)|not) | [.tag_name, .published_at] | @tsv'   # any candidate, seed or not: its latest releases; a pre-release is a release whose checks have not passed: never take one
 ```
 
 ## Traps

@@ -11,6 +11,8 @@ Role: manager of the tool. A kept third-party tool updates itself: for it this s
 
 A release newer than the live version. A tool in the company's cloud account may be woken for a release by a scheduler outside any session; every tool with a release due then is taken in the same pass, rolled one after another with the rollback per tool, and only where a rolled tool is in use with the one notice and the one watch (`roles/manager.md`, "A notice and a watch only for a tool in use"). Take only a release signed by its publisher, a security fix (or one a runbook line calls urgent) at once and the others in the day's one manager pass, and hold it while a daily limit of the account is spent or past 70%, while the tool does not answer 200 (an open incident on it), and until the D1 reset when the notes or the tool's runbook say "after the D1 reset". A tool on one computer: `watch` step 6 on a pass, with the same holds.
 
+The release to take is the newest one GitHub names latest (`gh release view`, never the newest tag): a pre-release is a release whose checks have not passed; never take one.
+
 **A rehearsal on a test copy** (this skill practised on a test install you made) when no release is newer than the copy's base: the update is the smallest change that makes a new version, an empty commit on `update/<name>` in the test checkout (example below), rolled out by step 6. rer bakes the source commit into the build, so it deploys as a new version; a redeploy with nothing changed makes none (step 7).
 
 ## Steps
@@ -27,7 +29,7 @@ A release newer than the live version. A tool in the company's cloud account may
 ## Example commands
 
 ```bash
-cd "$COPY" && git fetch upstream --tags && git describe --tags --abbrev=0 upstream/main
+cd "$COPY" && git fetch upstream --tags && gh release view --repo "$(git remote get-url upstream)" --json tagName -q .tagName   # the newest release that is neither a pre-release nor a draft
 git diff --stat "$BASE" "$TAG" -- src/ext/config.ts src/importers/   # the files DIVERGENCE.md names
 git diff --name-only "$BASE" "$TAG" -- migrations/
 node "$PACK/skills/prove-it/walk.mjs" --link-file "$EVIDENCE/proof-link" --pages pages.txt --out "update-$TAG/before"   # step 3, old version still running

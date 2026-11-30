@@ -18,7 +18,7 @@ Every manager pass. A tool in the company's cloud account: when a scheduler outs
 3. **The owner's way in still works**: read the latest walkthrough result for it in `tools/<job>.md`, and ask someone who did not make the change to walk it after any change that touches sign-in. A broken way in is an incident.
 4. **The tool's own signals since your last pass**: alerts, open outages or incidents, failed or held deliveries, dead-lettered jobs, the last scheduled run, errors in its log stream (a short sample, never while a link is in use).
 5. **Must-keeps still hold**: one cheap read per must-keep on the page that shows it (counts only grow; the public page is still public; the person on call now is the one the rota says). A walkthrough by someone who did not build the tool is the full proof; you catch drift between.
-6. **Upkeep due**: a new upstream release (a tool in the cloud account: a scheduler may wake a session for it; on one computer: `git ls-remote --tags upstream`), the access expiries below, the last restore point and restore test, usage against the plan (daily, before every first deploy and on every pass for the first day after one: `costs` step 2, the account's sum against each daily limit, read once through the access). For a tool that runs only on one computer, daily: the size of runtime state kept beside its data (trace stores, caches: `du -sk`) and the disk's free space (`df -k`) against the bound and switch `tools/<job>.md` names; past the bound, the clean-up in `backup-and-restore`.
+6. **Upkeep due**: a new upstream release (a tool in the cloud account: a scheduler may wake a session for it; on one computer: `gh release view --repo "$(git remote get-url upstream)" --json tagName -q .tagName`, the newest release that is not a pre-release: a pre-release is a release whose checks have not passed; never take one), the access expiries below, the last restore point and restore test, usage against the plan (daily, before every first deploy and on every pass for the first day after one: `costs` step 2, the account's sum against each daily limit, read once through the access). For a tool that runs only on one computer, daily: the size of runtime state kept beside its data (trace stores, caches: `du -sk`) and the disk's free space (`df -k`) against the bound and switch `tools/<job>.md` names; past the bound, the clean-up in `backup-and-restore`.
 7. **Act**, most urgent first: broken or a must-keep lost → `incident`; a release → `take-update`; anything else → a task with the outcome and why, or do it now if it takes minutes and is yours.
 8. **Log one line per pass**, even when all is well (`step: "pass"`, `did: "ok: health 200 v1.4.2, 0 new alerts"`); a problem gets its own `step: "noticed"` line.
 
@@ -32,7 +32,7 @@ Every token, sign-in, invitation, key between tools, certificate and domain is r
 curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result} %{time_total}\n' "https://$HOST/"
 curl -sS "https://$HOST/health" | jq -c '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER"   # only while a grant is open
-git -C "$COPY" ls-remote --tags --refs upstream | awk -F/ '{print $3}' | sort -V | tail -1
+gh release view --repo "$(git -C "$COPY" remote get-url upstream)" --json tagName -q .tagName   # not a pre-release
 jq -c '.running[] | {pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
 ```
 
