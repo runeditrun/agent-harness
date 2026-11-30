@@ -1,0 +1,13 @@
+# Each line must fail at every width, printing what its # prints: line says: a paste with nothing copied leaves the
+# field empty, a send without the key is refused, and a field no label names is not found.
+# prints: holds "Private key": no
+/reveal.html | press summary "Send a test event" | paste "Private key" | holds "Private key"
+# prints: shows "Test event accepted": not shown
+/reveal.html | press summary "Send a test event" | fill "Title" "TEST checker 0002" | choose "Severity" "critical" | press button "Send test event" | shows "Test event accepted"
+# prints: paste "No such field": not found
+/reveal.html | paste "No such field"
+# The first control of that name is another row's; after a name no row shows, nothing is pressed.
+# prints: shows "Project key: TEST key B": not shown
+/rows.html | press button "Details: Project key" | in dialog | shows "Project key: TEST key B"
+# prints: press button "Details: Project key" after "TEST key C": not found (no "TEST key C" shown)
+/rows.html | press button "Details: Project key" after "TEST key C"

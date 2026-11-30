@@ -1,0 +1,5 @@
+const host = document.getElementById('w'); const r = host.attachShadow({ mode: 'open' });
+r.innerHTML = '<style>.hdr { color: rgb(18, 134, 171) } /* STYLE-TEXT */</style>Loose shadow text <div class="hdr">Acme</div><button id="open">Open chat</button><div id="panel" hidden><p>Hi! How can we help you today?</p><label>Your email <input id="em" type="email" value="visitor@example.invalid"></label><label>Password <input type="password" value="SHADOW-PW-2"></label><label>Topic <select><option>Billing</option><option selected>Sign-in help</option><option>Other topic</option></select></label></div><div style="display:contents"><p>Contents wrapper text</p></div>';
+r.getElementById('open').addEventListener('click', () => { r.getElementById('panel').hidden = false; });
+const c = document.getElementById('c').attachShadow({ mode: 'closed' }); c.innerHTML = '<p>CLOSED ROOT TEXT</p>';
+const inner = document.createElement('span'); const ir = inner.attachShadow({ mode: 'open' }); ir.innerHTML = '<em>Nested shadow text</em>'; r.appendChild(inner);

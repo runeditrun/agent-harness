@@ -1,0 +1,99 @@
+// Try a change to the shared walk, or to the test form, on these fixture pages before the pack takes it (skills/prove-it,
+// "The walk script").
+// usage: node try.mjs [WALK [FORM]]   run from the folder where Playwright is installed, as for walk.mjs; WALK is the walk
+//        to try (default: ../walk.mjs, the pack's own) and FORM the test form (default: test-form.mjs beside WALK).
+// It serves the pages in this folder on 127.0.0.1, on a free port, under a strict Content-Security-Policy (scripts
+// only from the page's own origin, no 'unsafe-eval'), runs WALK on must-find.txt and must-miss.txt at 1440 and 390,
+// both at once (a text is waited for up to 5 s in must-find.txt, whose late texts come 1.5 s after load or after a press
+// and whose late disclosure 2 s after load, and 3 s in must-miss.txt, whose pages never change), prints everything the
+// walk printed, and ends PASS (exit 0) only when:
+// - must-find.txt: the walk exits 0, with every line walked at every width;
+// - must-miss.txt: every line fails at every width and finds none of its texts (found=0), and the text of each
+//   `# prints:` line ends a line the walk prints at every width;
+// - neither walk prints the password of its basic-auth sign-in;
+// - must-find.txt's walk, run with --out, saves one text per line and width, each named `<width>-L<line>.txt` alone
+//   (never by a path or a pressed control's name, which can carry a record's name), and invite.html's link, a value in
+//   a field, only as [LINK], never its token.
+// - FORM on form-steps.txt (reveal.html: a key shown beside its own Copy, a test form that takes it by paste; paste.html:
+//   the checker's TEST page, opened on a second origin, localhost, given as --page; rows.html: rows whose own controls
+//   share one name) exits 0, every item passing at every width, the pasted field holding a value, the form and the TEST
+//   page accepting the key and the row's own panel opening; on form-miss.txt it exits 1 and prints each `# prints:` text
+//   at every width; neither run prints the fixture's key.
+// Both walks run with --time-zone America/New_York (zone.html prints the browser's zone).
+// Pages named basic* sit behind HTTP basic auth: basic.html answers only a sign-in this run makes up and writes into
+// a 0600 netrc file, given to both walks as --netrc-file; any other basic* page refuses every sign-in, with a 401
+// page reading "Unauthorized.". It reads and writes nothing else; at the end it deletes the file and stops the server.
+import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url)), walk = resolve(process.argv[2] || join(here, '..', 'walk.mjs'));
+const form = resolve(process.argv[3] || join(dirname(walk), 'test-form.mjs')), key = 'synthetic-walk-key-0001';   // reveal.js's key
+const widths = [1440, 390], types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const login = 'synthetic-walk-user', password = `synthetic-walk-${randomBytes(12).toString('hex')}`;
+const signedIn = `Basic ${Buffer.from(`${login}:${password}`).toString('base64')}`;
+const netrcDir = mkdtempSync(join(tmpdir(), 'try-walk-')), netrc = join(netrcDir, 'netrc'), outDir = join(netrcDir, 'out');
+writeFileSync(netrc, `machine 127.0.0.1 login ${login} password ${password}\n`, { mode: 0o600 });
+const server = createServer((req, res) => {
+  let file = '', body = null;
+  try { file = normalize(join(here, decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname))); } catch {}
+  if (basename(file).startsWith('basic') && (basename(file) !== 'basic.html' || req.headers.authorization !== signedIn)) {
+    res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'WWW-Authenticate': 'Basic realm="fixtures"', 'Cache-Control': 'no-store' });
+    return res.end('Unauthorized.');
+  }
+  if (file.startsWith(here + sep) && types[extname(file)]) try { body = readFileSync(file); } catch {}
+  res.writeHead(body ? 200 : 404, { 'Content-Type': types[extname(file)] || 'text/plain', 'Cache-Control': 'no-store',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" });
+  res.end(body ?? 'not found');
+});
+await new Promise(ok => server.listen(0, '127.0.0.1', ok));
+const base = `http://127.0.0.1:${server.address().port}`;
+const walkOn = (file, seconds, more = []) => new Promise(done => execFile(process.execPath,
+  [walk, '--base', base, '--pages', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--netrc-file', netrc, '--time-zone', 'America/New_York', ...more],
+  { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
+const formOn = (file, seconds) => new Promise(done => execFile(process.execPath,
+  [form, '--base', base, '--steps', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--page', base.replace('127.0.0.1', 'localhost')],
+  { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
+const [find, miss, formFind, formMiss] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]), walkOn('must-miss.txt', 3),
+  formOn('form-steps.txt', 5), formOn('form-miss.txt', 3)]);
+let saved = [];
+try { saved = readdirSync(outDir).map(name => ({ name, text: readFileSync(join(outDir, name), 'utf8') })); } catch {}
+server.close(); rmSync(netrcDir, { recursive: true, force: true });
+
+let playwright = '?';
+try { playwright = createRequire(join(process.cwd(), 'try.cjs'))('playwright-core/package.json').version; } catch {}
+const lines = file => readFileSync(join(here, file), 'utf8').split('\n').map(l => l.trim());
+const pageLines = file => lines(file).filter(l => l && !l.startsWith('#')).length;
+const results = out => out.split('\n').filter(l => / -> .* found=\d+\/\d+ /.test(l));   // one per line per width
+const failedCount = out => Number((out.match(/^pages \d+ at .*, failed (\d+),/m) || [])[1]);
+const verdict = [], check = (ok, what) => { verdict.push(`${ok ? 'ok  ' : 'FAIL'} ${what}`); return ok; };
+const nFind = pageLines('must-find.txt') * widths.length, nMiss = pageLines('must-miss.txt') * widths.length;
+const prints = lines('must-miss.txt').filter(l => l.startsWith('# prints: ')).map(l => l.slice('# prints: '.length));
+const printed = (text, width, out = miss.out) => out.split('\n').some(l => l.startsWith(`${width} `) && l.endsWith(text));
+const tested = out => out.split('\n').filter(l => / -> .* items=\d+ failed=\d+$/.test(l));   // one per test line per width
+const nForm = pageLines('form-steps.txt') * widths.length, nFormMiss = pageLines('form-miss.txt') * widths.length;
+const formPrints = lines('form-miss.txt').filter(l => l.startsWith('# prints: ')).map(l => l.slice('# prints: '.length));
+const ok = [
+  check(find.code === 0, `must-find.txt: the walk exits ${find.code} (0 wanted)`),
+  check(results(find.out).length === nFind, `must-find.txt: ${results(find.out).length} of ${nFind} line-widths walked`),
+  check(results(miss.out).length === nMiss, `must-miss.txt: ${results(miss.out).length} of ${nMiss} line-widths walked`),
+  check(failedCount(miss.out) === nMiss, `must-miss.txt: ${failedCount(miss.out)} of ${nMiss} line-widths failed (all wanted)`),
+  check(results(miss.out).every(l => / found=0\//.test(l)), `must-miss.txt: ${results(miss.out).filter(l => !/ found=0\//.test(l)).length} line-widths found a text (0 wanted)`),
+  ...prints.flatMap(text => widths.map(w => check(printed(text, w), `must-miss.txt at ${w} prints …${text.slice(-70)}`))),
+  check(![find.out, miss.out].some(o => o.includes(password)), `the netrc file's password: in the walks' output ${(find.out + miss.out).split(password).length - 1} times (0 wanted)`),
+  check(saved.length === nFind && saved.every(s => /^(1440|390)-L\d+\.txt$/.test(s.name)), `--out: ${saved.length} texts saved (${nFind} wanted), ${saved.filter(s => !/^(1440|390)-L\d+\.txt$/.test(s.name)).length} named by more than width and line (0 wanted)`),
+  check(saved.length > 0 && !saved.some(s => s.text.includes('synthetic-walk-invite-0001')) && saved.some(s => s.text.includes('[LINK]')), `--out: invite.html's link token in ${saved.filter(s => s.text.includes('synthetic-walk-invite-0001')).length} saved texts (0 wanted), [LINK] in ${saved.filter(s => s.text.includes('[LINK]')).length} (some wanted)`),
+  check(formFind.code === 0, `form-steps.txt: the test form exits ${formFind.code} (0 wanted)`),
+  check(tested(formFind.out).length === nForm && tested(formFind.out).every(l => / failed=0$/.test(l)), `form-steps.txt: ${tested(formFind.out).filter(l => / failed=0$/.test(l)).length} of ${nForm} line-widths passed every item`),
+  ...widths.flatMap(w => ['holds "Private key": yes', 'shows "Test event accepted": shown', 'holds "DSN": yes', 'shows "Test error accepted": shown', 'shows "Revoked TEST key B": shown'].map(text => check(printed(text, w, formFind.out), `form-steps.txt at ${w} prints …${text}`))),
+  check(formMiss.code === 1 && tested(formMiss.out).length === nFormMiss && tested(formMiss.out).every(l => !/ failed=0$/.test(l)), `form-miss.txt: the test form exits ${formMiss.code} (1 wanted), ${tested(formMiss.out).filter(l => !/ failed=0$/.test(l)).length} of ${nFormMiss} line-widths failed (all wanted)`),
+  ...formPrints.flatMap(text => widths.map(w => check(printed(text, w, formMiss.out), `form-miss.txt at ${w} prints …${text.slice(-70)}`))),
+  check(![find.out, miss.out, formFind.out, formMiss.out].some(o => o.includes(key)), `reveal.js's key: in the output ${[find.out, miss.out, formFind.out, formMiss.out].join('').split(key).length - 1} times (0 wanted)`),
+].every(Boolean);
+console.log(`== must-find.txt (walk ${walk}, Playwright ${playwright}, ${base})\n${find.out.trimEnd()}\n== must-miss.txt\n${miss.out.trimEnd()}\n== form-steps.txt (test form ${form})\n${formFind.out.trimEnd()}\n== form-miss.txt\n${formMiss.out.trimEnd()}\n== verdict\n${verdict.join('\n')}\n${ok ? 'PASS' : 'FAIL'}`);
+process.exitCode = ok ? 0 : 1;
