@@ -4,7 +4,9 @@ Pack version: **3**.
 
 **A coding agent asked for one tool** (set it up, change it for the company, bring it to a newer release): read the skill for each
 ask before you start it, not this whole file: a change is `skills/make-it-fit`, the deploy `skills/put-it-live`, a newer release
-`skills/take-update`, the owner's walk `skills/prove-it` (`skills/README.md` lists the rest).
+`skills/take-update`, the owner's walk `skills/prove-it` (`skills/README.md` lists the rest). Report on the Business as each
+one ends (`session.report` `working`: change made, deployed, its first mail, update live), not only at the end, so the owner's page
+never reads an old report while the work has moved on.
 
 ## Philosophy
 
