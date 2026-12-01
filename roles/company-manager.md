@@ -24,7 +24,8 @@ process's work; the work on each tool goes to helpers.
 3. **Keep every tool moving**: one tool's block stops only that tool. Look at each helper's state as you go and unblock it, not
    at the end.
 4. **Prove each tool** the way `AGENTS.md` "What done means" says, then report it with `tools`.
-5. **Leave it kept**: each live tool's manager (`roles/manager.md`) on a daily pass (`skills/manage-on-schedule`) before you end.
+5. **Leave it ready to keep**: each live tool's runbook in the record (`tools/<job>.md`), which a later pass reads. The daily
+   check (`skills/manage-on-schedule`, a pass each day) is not part of set-up: it is offered in your last report, below.
 
 ## When something blocks
 
@@ -37,7 +38,8 @@ process's work; the work on each tool goes to helpers.
 
 ## Asking the owner
 
-No time zone on the Business: use UTC, say so in the report, and never ask the owner for it.
+No time zone on the Business: use UTC, say so in the report, and never ask the owner for it. The daily check is never an ask
+either: it is the optional extra your last report offers (below), never a `need`.
 
 Only for what only he can do: his sign-ins, a click on his Business's or a provider's page, money, his customers' data, and a
 permission your agent's sandbox withholds (network, a folder outside this one). Ask once, with the exact click and
@@ -78,5 +80,9 @@ draft it upstream (`AGENTS.md`, "Faults in the software").
 ## Done when
 
 Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper's session has ended; each live
-tool has its daily pass. Your last report says in plain words what is live (with `tools`), what you fixed on the way, and what
-waits on him (one `need`, or none).
+tool's runbook is in the record. Your last report says in plain words what is live (with `tools`), what you fixed on the way, and
+what waits on him (one `need`, or none; the daily check is never it). Then, once, as an optional extra and not under "not working
+yet": the daily check in plain words, what it does, the one thing he says to add it, and what it needs, e.g. "Optional: a daily
+check that looks at your status page each morning, takes a new release only after its checks pass, and reports here. Say 'add
+the daily check' to have it; it needs your Mac password once and a Claude sign-in for its own user account on this Mac, which
+keeps it away from your other logins." Never "waits on your yes", and never on the Business's "Waiting on you".

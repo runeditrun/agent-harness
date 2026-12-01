@@ -112,7 +112,7 @@ Done is what the owner and a customer meet, **in a browser, at the tool's own ad
 
 | Role | Responsible for | Hands back |
 |---|---|---|
-| Company manager, one per company | the set-up session: every chosen tool set up, working and kept working, through a helper per tool; the owner's asks; faults in our tools reported | the last report: what is live, what it fixed, what waits on him |
+| Company manager, one per company | the set-up session: every chosen tool set up, working and kept working, through a helper per tool; the owner's asks; faults in our tools reported | the last report: what is live, what it fixed, what waits on him; the daily check offered once as an optional extra |
 | Strategy, one per company | tasks with acceptance, answers, defaults, the owner's questions, spend; no software work | tasks, answers |
 | Product, one per job | its tool: choose, bring up, change, put live, move data in | the address, the owner's way in, `tools/<job>.md`, `DIVERGENCE.md`, a receipt |
 | Business process, one per company | access, people, domain, mail, links between tools, switches, bills | `shared.md`, proofs |
