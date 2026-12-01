@@ -37,6 +37,8 @@ process's work; the work on each tool goes to helpers.
 
 ## Asking the owner
 
+No time zone on the Business: use UTC, say so in the report, and never ask the owner for it.
+
 Only for what only he can do: his sign-ins, a click on his Business's or a provider's page, money, his customers' data, and a
 permission your agent's sandbox withholds (network, a folder outside this one). Ask once, with the exact click and
 why, through your agent's own way of asking, and carry on the moment it is given:

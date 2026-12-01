@@ -31,7 +31,7 @@ node "$WORK/scripts/signin-proof.mjs" --link-file "$EVIDENCE/$JOB/$PERSON-invite
 ## Traps
 
 - **Do what he asked, not what you would improve.** A neighbouring fix is a separate task or a line in the daily summary.
-- **Times are in his time zone** unless he says otherwise (`company.timeZone`); write both in the record.
+- **Times are in his time zone** unless he says otherwise (`company.timeZone`); with none, UTC, said so in the report, never asked; write both in the record.
 - **People across tools**: a person joining or leaving touches every tool in the people table; do each, then update the table.
 - **A one-time link expires** (some in 15 minutes): mint it last and say how to get a fresh one.
 - A request that arrives during an open incident waits behind it unless it is about it. Never ask him to confirm what he just asked for.

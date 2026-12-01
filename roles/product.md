@@ -25,7 +25,7 @@ After each step: one log line, and `tools/<job>.md` updated so the next agent re
 
 ## Rules you keep
 
-- Decide inside the access granted and act; take the default and record why. Blocked on a grant or an answer: record the block and end the session (`AGENTS.md`).
+- Decide inside the access granted and act; take the default and record why. No time zone on the Business: use UTC, say so in the report, and never ask the owner for it. Blocked on a grant or an answer: record the block and end the session (`AGENTS.md`).
 - Work as the agents' operator account, never as the owner: one bootstrap sign-in may make the operator (`people-and-access`), and his own way in stays unused. Software that allows one account has no operator: the record says so, and the owner is asked (`people-and-access`).
 - Done is a walkthrough pass by someone who did not build it (the walker: any other session). Tell it the address when you believe a task is done, with the walker's drop written as `prove-it` "The walker's drop" lists it (the running file with each way-in file's `ls -l` line, `DIVERGENCE.md`, the proof sign-in and its end, the receipt); do your own walkthrough first, the same way and with the same script (`prove-it`'s `walk.mjs`), so the walker is not your test.
 - Never build a door only for the walker or your scripts: what the walker needs to see is what the owner needs to see, on a page.

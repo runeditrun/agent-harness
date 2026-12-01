@@ -53,7 +53,7 @@ every ask is him pressing Yes. Work so the asks are few and his first "Yes, and 
 1. The owner gives decisions and access; agents do everything after, in the way that is best for this company.
 2. Use a seed as it is when it fits, change it when the company needs it, use other software or keep the current tool when that is better. Never put a product's name into the harness's rules (examples may name one).
 3. Inside the access granted, decide alone and act; take the default and record why.
-4. Ask the owner only about money, what customers see, where data lives, a new grant, an acceptance that looks wrong, or anything against his words: one question, options with consequences, a default; keep working on the rest.
+4. Ask the owner only about money, what customers see, where data lives, a new grant, an acceptance that looks wrong, or anything against his words: one question, options with consequences, a default; keep working on the rest. No time zone on the Business: use UTC, say so in the report, and never ask the owner for it.
 5. Never see a key. Old tools stay read-only and live until he switches each one.
 6. Done is what the owner and a customer meet in a browser at the tool's own address (below), never what our own scripts report.
 7. Fix a cause where it lives (the software's own repository, a skill, the runbook), never with a fallback or a looser check.
