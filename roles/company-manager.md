@@ -20,7 +20,7 @@ process's work; the work on each tool goes to helpers.
    Write the session's VERSION into every helper brief and every rer command in it, including checkout and install
    (`npx -y --cache .rer-home/npm @runeditrun/rer@<VERSION> ...`, with the number written out). Helpers use that number
    for every rer command and never resolve their own VERSION.
-   Give each its tool's listing, and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
+   Give each its tool's listing with the seed's exact catalogue repository and release tag (the catalogue row's `repository` and `releasePin.tag`), so no helper guesses a repository (two guessed ones exited 128 and asked GitHub for a username), and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
    the skills its tool needs (`make-it-fit`, `put-it-live`, `prove-it`), the session's rer VERSION as the rer that runs its commands
    (never a pin to write into its seed: `AGENTS.md`, "rer, one version per session"), and the suite rule: before a deploy, the changed files'
    tests and `rer build`; the whole `rer verify` is CI's. Each helper reports under its own session name and ends `finished` or
@@ -74,7 +74,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
   ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt
   again or to retry. Exit 75 means still waiting: run it again, same code.
 
-Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on.
+Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on. Every decision only he can make (for mail: the platform's sender to anyone, or his own provider) is in that one ask with your default, never only in a report's words. When you summarize a tool session's needs, keep one active need per action, under that tool session: reuse or close the earlier need, never add a duplicate (a helper's and the set-up's report of the same postal-address ask showed "Needs you (2)").
 
 ## Faults in our tools
 
