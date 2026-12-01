@@ -7,7 +7,9 @@
 //   [["--base","http://127.0.0.1:8787","--pages","customer-pages.txt"],
 //    ["--state","owner-state","--base","http://127.0.0.1:8787","--pages","owner-pages.txt","--out","out/owner"]]
 // A track whose first argument is `run` is a command of the seed's own browser tests or a browser script of your own, run
-// with no shell from the seed's folder (the parent of .rer): ["run","node","tests/dispatch-browser.mjs"]. Inside the Codex
+// with no shell from the folder that holds this .rer (two above this file: the seed's checkout, or the company root when
+// the seeds sit in .rer/<seed>), or from the folder `--in` names, relative to that one: ["run","node","tests/x.mjs"] in
+// the first shape, ["run","--in",".rer/dispatch","node","tests/x.mjs"] in the second, so no wrapper changes folder. Inside the Codex
 // sandbox no browser starts (it dies there): its first run is the escalated one (AGENTS.md, "Few asks"). The local touched-test step and the hosted
 // proof so share the one approval and the one browser.env.
 // browser.env beside check.mjs (optional): NAME=VALUE lines (# comments) for what the browser needs on this computer,
@@ -47,8 +49,10 @@ let failed = 0;
 tracks.forEach((args, i) => {
   console.log(`# track ${i + 1} of ${tracks.length}`);
   const form = args[0] === 'test-form.mjs', cmd = args[0] === 'run';
-  const r = cmd ? spawnSync(args[1] === 'node' ? process.execPath : args[1], args.slice(2), { cwd: seed, env, stdio: 'inherit' })
+  const at = cmd && args[1] === '--in', dir = at ? resolve(seed, args[2]) : seed, run = args.slice(at ? 3 : 1);
+  const r = cmd ? spawnSync(run[0] === 'node' ? process.execPath : run[0], run.slice(1), { cwd: dir, env, stdio: 'inherit' })
     : spawnSync(process.execPath, [join(here, form ? 'test-form.mjs' : 'walk.mjs'), ...args.slice(form ? 1 : 0)], { cwd: here, env, stdio: 'inherit' });
+  if (r.error) console.error(`track ${i + 1}: ${r.error.code} starting ${run[0]} in ${dir}`);
   if (r.status !== 0) failed++;
 });
 console.log(`tracks ${tracks.length}, failed ${failed}`);
