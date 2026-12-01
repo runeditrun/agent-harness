@@ -17,9 +17,25 @@
 // only of pages that hold no customer's data. A step that opens a sign-in link or reveals a key should not echo the
 // error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files"),
 // with Playwright's own kind where it is one ("strict mode violation: <your locator> resolved to 2 elements", "Timeout
-// 8000ms exceeded"), which names your script's locator and never the page's text. Mail read from a recorder is two steps,
-// its row and then its message view (prove-it, "a browser script of your own"), so a mail that never came reads apart
-// from one that came and was read wrong.
+// 8000ms exceeded", "url: expected string, got object"), which names your script's locator or argument and never the
+// page's text.
+//
+// Signed out, wait for the sign-in control the page renders, never assert the path: a client-routed app answers /app
+// with 200 and reaches its sign-in page (or shows a form on /app itself) only after its script runs, so a path read
+// right after goto is still /app with no headings. Any final path passes once the control shows:
+//   const signIn = page.locator('form').filter({ hasText: /sign[ -]?in|log[ -]?in/i })
+//     .or(page.getByRole('button', { name: /sign[ -]?in|log[ -]?in/i })).or(page.getByRole('link', { name: /sign[ -]?in|log[ -]?in/i })).first();
+//   await step('signed-out workspace', signIn, async () => { await page.goto(origin + '/app'); await signIn.waitFor({ timeout: 15000 }); });
+//
+// Mail the proof causes, read in a recorder inbox, is newMail: it reads the rows there before the send, runs the send
+// and needs its receipt (the tool's answer, 2xx or 3xx), then polls the inbox for a row not there before whose text holds
+// the subject, opens that row's own message view (its href as a string), and passes only when the subject shows there as
+// text and a link in it goes to the tool's host. A subject your proof writes carries a stamp made fresh per run
+// (`TEST ${stamp}`); a subject the tool fixes ("Your sign-in link for ...") is fresh by its row being new. It never
+// presses, fetches or prints the link, and its errors name the subject and host only, so the step needs no quiet:
+//   const mail = await mailStep('sign-in mail', `new "${subject}" linking to ${host} at ${inbox}`, () => newMail(mailPage, {
+//     inbox, subject, host, send: () => afterResponse(page, r => r.url().endsWith('/auth/magic-link'), () => button.click()) }));
+//   // mail.path, mail.status; then the sign-in step reads the link from mailPage (on mail.path) and opens it, quiet
 // A local form view is the same: after the harness or `rer dev` is up, `step('turnovers open', () => page.goto(origin + '/app/turnovers'))`,
 // `step('TEST Cabin opens', () => summary.click())`, then `step('turnover form shows Check-out', checkOut, () => checkOut.waitFor())`,
 // never one `try`/`catch` around the lot that prints `error.name`. A failed step exits the process, so a server of your own
@@ -49,6 +65,30 @@ const say = m => String(m).split(/\n\s*Call log:/)[0].split('\n').map(l => l.tri
 export const afterResponse = (page, match, action, { timeout = 15000 } = {}) =>
   Promise.all([page.waitForResponse(match, { timeout }), action()]).then(([response]) => response);
 
+const hrefs = (page, rows) => page.locator(rows).evaluateAll(as => as.map(a => ({ href: a.getAttribute('href'), text: a.innerText })));
+
+export const newMail = async (page, { inbox, send, subject, host, rows = 'main li a[href]', timeout = 60000, every = 3000 }) => {
+  await page.goto(inbox);
+  const seen = new Set((await hrefs(page, rows)).map(r => r.href));
+  const receipt = await send(), status = receipt?.status?.();
+  if (status !== undefined && !(status >= 200 && status < 400)) throw Error(`the send answered HTTP ${status}, no receipt`);
+  const tried = new Set();
+  for (const end = Date.now() + timeout; ;) {
+    await page.goto(inbox);
+    for (const row of (await hrefs(page, rows)).filter(r => !seen.has(r.href) && !tried.has(r.href) && r.text.includes(subject))) {
+      tried.add(row.href);
+      const path = new URL(row.href, page.url()).href;
+      await page.goto(path);
+      await page.getByText(subject, { exact: true }).first().waitFor({ timeout: 15000 });
+      const hosts = [];
+      for (const frame of page.frames()) hosts.push(...await frame.locator('a[href]').evaluateAll(as => as.map(a => { try { return new URL(a.href).host; } catch { return ''; } })));
+      if (hosts.includes(host)) return { path: new URL(path).pathname, status };
+    }
+    if (Date.now() + every > end) throw Error(`no new mail "${subject}" with a link to ${host} at ${inbox} in ${timeout / 1000} s (${tried.size} new rows of that subject opened)`);
+    await page.waitForTimeout(every);
+  }
+};
+
 export const proofSteps = (page, { dir = '.rer/fail' } = {}) => async (what, awaited, fn, { quiet = false } = {}) => {
   if (typeof awaited === 'function') { fn = awaited; awaited = undefined; }
   try { const result = await fn(); console.log(`ok ${what}`); return result; }
@@ -59,7 +99,7 @@ export const proofSteps = (page, { dir = '.rer/fail' } = {}) => async (what, awa
     const waited = say(awaited !== undefined ? String(awaited) : call ?? 'nothing named');
     let shot = 'none';
     try { mkdirSync(dir, { recursive: true, mode: 0o700 }); shot = resolve(join(dir, `${what.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'step'}-${width}.png`)); await page.screenshot({ path: shot }); chmodSync(shot, 0o600); } catch { shot = 'not saved'; }
-    const kind = String(e.message).match(/^[\w.]+: (?:Error: )?(strict mode violation: .*? resolved to \d+ elements|Timeout \d+ms exceeded)/)?.[1];
+    const kind = String(e.message).match(/^[\w.]+: (?:Error: )?(strict mode violation: .*? resolved to \d+ elements|Timeout \d+ms exceeded|\w+: expected \w+, got \w+)/)?.[1];
     console.log(`FAILED ${what} at width ${width} (${e.name})${quiet ? (kind ? `: ${say(kind)}` : '') : `: ${say(e.message)}`} | on ${url} "${title}" headings ${JSON.stringify(headings)} awaited ${waited} screenshot ${shot}`);
     process.exit(1);
   }
