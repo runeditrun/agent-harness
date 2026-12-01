@@ -39,7 +39,7 @@ cp -p "$WORK/kuma-data/kuma.db" "$WORK/restore/kuma-$(date -u +%FT%H%MZ).db"   #
 printf '\n## Brand\nAccent colour and page name set for the company. Keep through upstream merges.\n' >> DIVERGENCE.md
 git commit -am "Company brand: accent colour and page name"
 export RER_SERVERS_DIR="$WORK/.rer/servers" RER_JOBS_DIR="$WORK/.rer/jobs" RER_DOOR_DIR="$WORK/.rer/door" && . "$TOOLS_ENV"   # step 7: the start block's exports and its tools environment file, before every check
-cp src/branding.json "$WORK/branding.setup.json" && git show "$TAG:src/branding.json" > src/branding.json   # step 7: setup's own output set aside, upstream's bytes for the re-lock
+cp src/branding.json "$WORK/branding.setup.json" && git show "${TAG}:src/branding.json" > src/branding.json   # step 7: setup's own output set aside, upstream's bytes for the re-lock
 rer run authoring lock && git commit -m "Re-lock sources" sources.lock.json && rer run source:check && cp "$WORK/branding.setup.json" src/branding.json   # re-locked; setup's file back before the start
 node --test tests/<the-file-you-changed>.test.mjs && rer build   # step 7: the touched files' tests and the build, not the whole suite
 uv run --frozen --group dev python manage.py test apps.alerts && uv run --frozen --group dev ruff check .   # other software: its own runner and dev group (GlitchTip's), its database in the work folder
