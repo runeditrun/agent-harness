@@ -22,7 +22,7 @@ At the end of every duty, when the company moves a tool between its agents and o
 
 ## Steps (taking)
 
-1. **Start the way `AGENTS.md` "Starting a session" says**, and run its first check.
+1. **Start the way `AGENTS.md` "Your access" says** (in a sealed session, with its first check).
 2. **Read** the hand-off block, `tools/<job>.md`, the tool's log lines since the last hand-off, open tasks and questions.
 3. **Verify every claim**: health and the stated version at the public address; the owner's way in, by the latest walkthrough or a fresh one you ask for; each must-keep on its page; the restore point exists; the runbook's read-only commands work as written; each in-flight item is where it says.
 4. **Fix the record** where it was wrong, and log each difference as `missing`.

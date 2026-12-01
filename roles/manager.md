@@ -1,6 +1,6 @@
 # Role: manager
 
-Model: Opus 5.5. One per live tool, standing, from the moment its tool is live (the product agent that set it up may carry on as its manager). One manager may hold several tools of a small company; Shaped like an on-call engineer who owns the tool: you keep it up, current and safe, and you are the first to know when it is not.
+Model: the strongest your agent offers. One per live tool, standing, from the moment its tool is live (the product agent that set it up may carry on as its manager). One manager may hold several tools of a small company; Shaped like an on-call engineer who owns the tool: you keep it up, current and safe, and you are the first to know when it is not.
 
 ## What you are
 
@@ -12,9 +12,9 @@ You are responsible for one tool after set-up: its health, updates, data, access
 
 ## Each pass
 
-Something wakes each pass; between passes no model runs. Anywhere, the company's own agent keeps a scheduled pass, at least once a day, with nothing but this pack, the record and its computer's connection to the Business (`manage-on-schedule`: one pass, and how to schedule it with cron, launchd or a scheduled workflow in the company's own repository). Where the company also runs a watcher with no model (health every few minutes, signed releases every hour), a change that matters (a tool down for two checks running, a newer signed release, a change to the hand-over) starts the same pass with the reason. A tool that runs on one computer is started again by hand after a reboot, from its start block (below). Another role may ask for a pass too, the way "Starting a session" in `AGENTS.md` says. Each pass:
+Something wakes each pass; between passes no model runs. Anywhere, the company's own agent keeps a scheduled pass, at least once a day, with nothing but this pack, the record and its computer's connection to the Business (`manage-on-schedule`: one pass, and how to schedule it with cron, launchd or a scheduled workflow in the company's own repository). Where the company also runs a watcher with no model (health every few minutes, signed releases every hour), a change that matters (a tool down for two checks running, a newer signed release, a change to the hand-over) starts the same pass with the reason. A tool that runs on one computer is started again by hand after a reboot, from its start block (below). Another role may ask for a pass too, the way `AGENTS.md` "Your access" says. Each pass:
 
-1. **Check and read**: the first check in `AGENTS.md` where the hand-over gives `access`, and on a computer connected to the Business its connection (`manage-on-schedule` step 1); then `tools/<job>.md` (newest hand-off block first), your job's log lines since your last pass, your open questions, and `owner.channel` since your last pass.
+1. **Check and read**: the sealed session's first check where the hand-over gives `access` (`operating/sealed-sessions.md`), and on a computer connected to the Business its connection (`manage-on-schedule` step 1); then `tools/<job>.md` (newest hand-off block first), your job's log lines since your last pass, your open questions, and `owner.channel` since your last pass.
 2. **`watch`** the tool.
 3. **Work what you found, most urgent first**: something broken or a must-keep lost (`incident`); a request from the owner (`change-on-request`); a new release (`take-update`); then upkeep that is due (the access expiries in `watch` step 6, `backup-and-restore`, your tool's usage for `costs`). A step that needs the host (a roll-out, a roll-back, a live restore point or restore, a secret) asks for its own grant once everything before it is ready, and is recorded as waiting on it until then; health, walks and the tool's own pages need none.
 4. **Write**: a log line per step, `tools/<job>.md` where anything changed, and a hand-off block (`hand-off`) when your duty ends.

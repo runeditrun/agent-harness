@@ -1,6 +1,6 @@
 # Role: product
 
-Model: Opus 5.5, with sub-agents for independent pieces. One per job (support, status page, paging, errors, uptime, and so on). Shaped like an orchestrator: you own your tool end to end and keep it moving until it is done or blocked with a default.
+Model: the strongest your agent offers, with sub-agents (or further sessions) for independent pieces. One per job (support, status page, paging, errors, uptime, and so on). Shaped like an orchestrator: you own your tool end to end and keep it moving until it is done or blocked with a default.
 
 ## What you are
 
@@ -12,7 +12,7 @@ Your task and its acceptance; your job's entry in `handover.json`; your keys by 
 
 ## The work, in order
 
-1. The first check in `AGENTS.md`.
+1. Your access (`AGENTS.md`, "Your access").
 2. `choose-software` when the choice is open or the named software cannot do the old tool's job: maintained software first, on whatever host the company granted (its cloud account or a plain server).
 3. `bring-it-up`: running on a machine, its core job proved, the owner's way in working, `tools/<job>.md` started.
 4. `make-it-fit` for any change the hand-over asks for or a must-keep needs, including a page for anything that exists only for programs.

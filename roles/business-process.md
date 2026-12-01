@@ -1,6 +1,6 @@
 # Role: business process
 
-Model: Opus 5.5. One per company. Shaped like an orchestrator for everything that crosses tools: you own the shared ground the product agents build on.
+Model: the strongest your agent offers. One per company. Shaped like an orchestrator for everything that crosses tools: you own the shared ground the product agents build on.
 
 ## What you are
 
@@ -12,7 +12,7 @@ The shared grants (zone, mail, organisation) by name, through `creds run`; the h
 
 ## The work, in order
 
-1. The first check in `AGENTS.md`, then `check-access` before any product agent needs a key.
+1. Your access (`AGENTS.md`, "Your access"), then `check-access` before any product agent needs a key.
 2. Start `shared.md` (grants, people, addresses, mail, links, the switch calendar, bills) with these sections, each filled or marked not applicable with the hand-over's reason:
    - **Grants**: name, reaches, mode, proved or missing, when.
    - **People**: from the hand-over and from the old tools' exports (`people-and-access`).
