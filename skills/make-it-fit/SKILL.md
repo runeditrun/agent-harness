@@ -53,10 +53,10 @@ cp src/branding.json "$WORK/branding.setup.json" && git show "${TAG}:src/brandin
 rer run authoring lock && git commit -m "Re-lock sources" sources.lock.json && rer run source:check && cp "$WORK/branding.setup.json" src/branding.json   # re-locked; setup's file back before the start
 node .rer/walk/check.mjs   # step 7, a seed's browser tests on Codex: the escalated command, exactly this, once (tracks.json lists ["run","node","tests/<file>-browser.mjs"]); see "A seed's browser test"
 rer deploy --dry-run --environment production --env-file "$ENVFILE" --non-interactive > "$WORK/dry-run.out" 2>&1; echo "rer exit $?"; grep -v -E "$LINK" "$WORK/dry-run.out" | tail -n 40   # step 7: the dry run direct, rer's own exit, its output through the link-shape filter, no wrapper stage
-node --test tests/<the-file-you-changed>.test.mjs && rer build   # step 7: the touched files' tests and the build, not the whole suite
+node --test $TESTFILES && rer build   # step 7: $TESTFILES holds the touched files' test paths, space-separated; the build after them, not the whole suite
 node --test --test-concurrency=1 --test-name-pattern="CARE-005|CARE-003" tests/plinth/warranties.test.mjs   # step 7: only the named journeys the change touches inside a large file (a regex on the titles)
 uv run --frozen --group dev python manage.py test apps.alerts && uv run --frozen --group dev ruff check .   # other software: its own runner and dev group (GlitchTip's), its database in the work folder
-git switch --detach "$TAG" && node --test tests/<the-failing-file> > "$WORK/check-at-$TAG.txt" 2>&1; git switch -   # step 7: a failing test of what you touched, the same command at the release first (tool stopped)
+git switch --detach "$TAG" && node --test "$FAILING" > "$WORK/check-at-$TAG.txt" 2>&1; git switch -   # step 7: a failing test of what you touched (its path in $FAILING), the same command at the release first (tool stopped)
 gh pr create --repo "$UPSTREAM" --title "Fix: …" --body "…"   # step 8: a general fix, upstream, under the grant that reaches that repository (its key through the company's store, AGENTS.md "The rules")
 ```
 

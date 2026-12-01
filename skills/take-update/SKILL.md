@@ -39,7 +39,7 @@ git worktree add -b "update/$TAG" "$WT" fit/company && git -C "$WT" merge --no-f
 git -C "$COPY" merge --ff-only "update/$TAG"   # only inside the stop, after the restore point
 rer run authoring lock && git commit -m "Re-lock sources after the merge" sources.lock.json && rer run source:check   # step 4, where a source lock exists
 git diff --name-only "$BASE" fit/company   # step 5: the files the company changed; with each file whose conflict you resolved, the test files of those files run at the merge
-node --test tests/<each-of-those-files>.test.mjs && rer build   # step 5: at the merge commit, before any deploy; the release's CI never ran the merged code
+node --test $TESTFILES && rer build   # step 5: $TESTFILES holds those files' test paths, space-separated; at the merge commit, before any deploy; the release's CI never ran the merged code
 diff -r "update-$TAG/before" "update-$TAG/after"   # step 5, after the same walk on the copy with --out "update-$TAG/after"
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER" --json   # step 3's live version id, under the update's grant; each Worker
 rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --environment production --env-file "$ENVFILE" --non-interactive   # step 6, behind the D1 wait (put-it-live step 6)
