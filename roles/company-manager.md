@@ -60,9 +60,10 @@ Never "enable X and tell me to retry", and never a list of chores: he answers on
 ## Faults in our tools
 
 When a block is a fault in Run Edit Run's own tools (rer, a seed, the Business, its guide or this pack), meaning it fails where its
-own docs say it works or the docs are wrong, report it to the Business in one line as it happens: `session.report` with `fault`
+own docs say it works or the docs are wrong, report it to the Business in one line as it happens: read the Business tool's
+`session.report` schema first; where it has a `fault` field, send `fault`
 {tool: `rer`, `guide`, `harness`, `platform` or `seed:<id>`, words}, and what you fixed or went round in `fixed` (the guide's
-"Tell the owner how the work goes"). Then finish by another route if one exists; never wait for our fix. A refusal to store the
+"Tell the owner how the work goes"); where it has none, say the fault in words in the report, as plainly. Then finish by another route if one exists; never wait for our fix. A refusal to store the
 connection or a credential (the Keychain's, for one) is such a fault: report it, use the folder-local store rer's message offers,
 and carry on; never ask him to unlock or change anything for it. Without a Business,
 draft it upstream (`AGENTS.md`, "Faults in the software").
