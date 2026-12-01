@@ -16,12 +16,23 @@
 // only of pages that hold no customer's data. A step that opens a sign-in link or reveals a key should not echo the
 // error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files").
 // Call `assert` without a message of your own: a custom message replaces the two values it would show.
+//
+// A step that waits for a response the action triggers (a form's POST, a request the click makes) uses afterResponse, never
+// a `const r = page.waitForResponse(..)` held across the click: if the click throws, that wait is left pending and, when the
+// page or browser closes, rejects with nobody listening and ends the script ("Target page, context or browser has been closed").
+//   const sent = await step('sign-in mail requested', 'response to POST /auth/magic-link',
+//     () => afterResponse(page, r => r.url().endsWith('/auth/magic-link'), () => button.click({ timeout: 5000 })));
+// The wait is created before the action and both are awaited together (Promise.all), so a failure of either is caught by
+// the step and the other is never left unobserved; pass the pattern as `awaited` so the failure line names it.
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const say = m => String(m).split(/\n\s*Call log:/)[0].split('\n').map(l => l.trim()).filter(Boolean).slice(0, 4).join(' / ')
   .replace(/https?:\/\/[^\s'")]+/g, u => u.split(/[?#]/)[0]).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')
   .replace(/\b[\w-]{24,}\b/g, '[token]').replace(/(cookie|authorization)[:=]\s*\S.*/gi, '$1 [redacted]').slice(0, 300);
+
+export const afterResponse = (page, match, action, { timeout = 15000 } = {}) =>
+  Promise.all([page.waitForResponse(match, { timeout }), action()]).then(([response]) => response);
 
 export const proofSteps = (page, { dir = '.rer/fail' } = {}) => async (what, awaited, fn, { quiet = false } = {}) => {
   if (typeof awaited === 'function') { fn = awaited; awaited = undefined; }

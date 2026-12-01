@@ -149,6 +149,6 @@ try {
       console.log(`${width} ${path} -> ${status} ${at(page.url())} items=${items.length} failed=${bad}`);
     }
   }
-} catch (e) { console.log(`test stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; } finally { await browser.close(); }
+} catch (e) { const w = String(e.message).match(/waiting for ([^\n]+)/)?.[1]; console.log(`test stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"${w ? ` awaited ${w.replace(/https?:\/\/[^\s'")]+/g, u => u.split(/[?#]/)[0]).slice(0, 200)}` : ''}`); failed++; } finally { await browser.close(); }
 console.log(`tests ${tests.length} at ${widths.join(' and ')}, failed ${failed}`);
 process.exitCode = failed ? 1 : 0;
