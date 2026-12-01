@@ -19,6 +19,8 @@ process's work; the work on each tool goes to helpers.
    the skills its tool needs (`make-it-fit`, `put-it-live`, `prove-it`), and the suite rule: before a deploy, the changed files'
    tests and `rer build`; the whole `rer verify` is CI's. Each helper reports under its own session name and ends `finished` or
    `stopped`. What tools share (the Cloudflare grant, the account's usage, mail senders, the owner's asks) stays with you.
+   One clone, one writer: while a helper works in a clone, you run no `git` or provenance command there (a second one hits
+   `.git/index.lock`); wait for its hand-back, then commit or lock.
 3. **Keep every tool moving**: one tool's block stops only that tool. Look at each helper's state as you go and unblock it, not
    at the end.
 4. **Prove each tool** the way `AGENTS.md` "What done means" says, then report it with `tools`.
@@ -36,7 +38,7 @@ process's work; the work on each tool goes to helpers.
 ## Asking the owner
 
 Only for what only he can do: his sign-ins, a click on his Business's or a provider's page, money, his customers' data, and a
-permission your agent's sandbox withholds (network, a folder outside this one, the Keychain). Ask once, with the exact click and
+permission your agent's sandbox withholds (network, a folder outside this one). Ask once, with the exact click and
 why, through your agent's own way of asking, and carry on the moment it is given:
 
 - **Codex**: run the refused command again with `sandbox_permissions: "require_escalated"`, a one-sentence `justification` (what
@@ -49,6 +51,9 @@ why, through your agent's own way of asking, and carry on the moment it is given
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
   page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
   says (`read_handover` again every 30 seconds). Not given when all else is done: `AGENTS.md`, "Blocked on the owner".
+- **A spent pairing** (the code was used, or the stored credential is missing): start one fresh `rer business connect --business
+  ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt
+  again or to retry. Exit 75 means still waiting: run it again, same code.
 
 Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on.
 
@@ -57,7 +62,9 @@ Never "enable X and tell me to retry", and never a list of chores: he answers on
 When a block is a fault in Run Edit Run's own tools (rer, a seed, the Business, its guide or this pack), meaning it fails where its
 own docs say it works or the docs are wrong, report it to the Business in one line as it happens: `session.report` with `fault`
 {tool: `rer`, `guide`, `harness`, `platform` or `seed:<id>`, words}, and what you fixed or went round in `fixed` (the guide's
-"Tell the owner how the work goes"). Then finish by another route if one exists; never wait for our fix. Without a Business,
+"Tell the owner how the work goes"). Then finish by another route if one exists; never wait for our fix. A refusal to store the
+connection or a credential (the Keychain's, for one) is such a fault: report it, use the folder-local store rer's message offers,
+and carry on; never ask him to unlock or change anything for it. Without a Business,
 draft it upstream (`AGENTS.md`, "Faults in the software").
 
 ## Done when
