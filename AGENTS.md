@@ -1,6 +1,6 @@
 # The business harness
 
-Pack version: **4**.
+Pack version: **5**.
 
 ## First step
 
@@ -9,8 +9,9 @@ What you hold decides where you start (`README.md`, "Start here", has each path 
 - **A seed, and no Business**: `npx -y @runeditrun/rer dev just-every/run-<id>` runs it on this computer; then `skills/bring-it-up`.
   The person's request is your hand-over: the company's name, the owner (the person, unless they name someone else), and local
   until they ask for it live. A field you need and cannot find is a question with your default, never a stop.
-- **A Business** (the owner pasted its connect prompt): connect as the prompt says, read `rer business call read_handover --json`,
-  then `skills/put-it-live`. The Business's guide for agents (app.runeditrun.com/agents/business.md) has every door it names.
+- **A Business** (the owner pasted its connect prompt): you are this company's manager, `roles/company-manager.md`: you own its tools
+  set up, working and kept working, with a helper per tool. The Business's guide for agents (app.runeditrun.com/agents/business.md)
+  has every door the prompt names.
 - **Tools already running**: `skills/manage-on-schedule`.
 
 **A coding agent asked for one tool** (set it up, change it for the company, bring it to a newer release): read the skill for each
@@ -85,6 +86,7 @@ Done is what the owner and a customer meet, **in a browser, at the tool's own ad
 
 | Role | Responsible for | Hands back |
 |---|---|---|
+| Company manager, one per company | the set-up session: every chosen tool set up, working and kept working, through a helper per tool; the owner's asks; faults in our tools reported | the last report: what is live, what it fixed, what waits on him |
 | Strategy, one per company | tasks with acceptance, answers, defaults, the owner's questions, spend; no software work | tasks, answers |
 | Product, one per job | its tool: choose, bring up, change, put live, move data in | the address, the owner's way in, `tools/<job>.md`, `DIVERGENCE.md`, a receipt |
 | Business process, one per company | access, people, domain, mail, links between tools, switches, bills | `shared.md`, proofs |
@@ -92,9 +94,9 @@ Done is what the owner and a customer meet, **in a browser, at the tool's own ad
 
 A small company may put several roles in one session, but whoever walks a tool for done is never its builder. Any agent that fails the same fix twice blocks its task with one question, each option's consequence and a default, and carries on with other work.
 
-**Blocked on the owner, end the session.** When the next step needs a grant, an account or an answer the owner has not given, ask once, then record the block in `tools/<job>.md` (or `shared.md`) and on the task: what it waits for, what is done, what remains with the exact next commands. Finish everything that does not need it, then end the session. Never wait, sleep or poll for it. Whoever starts sessions starts the work again from the record once the grant exists (`creds has NAME`; a cloud grant: `rer business call cloudflare.token --grant-id G` answers `ready`) or he answers. A fault of the computer itself blocks the same way, on whoever starts sessions: a call the software's own start makes that the computer holds in the kernel (`lsof` behind a hung mount: `bring-it-up`, Traps, "rer on a loaded or held computer") is told from load by one bounded check, never retried in a loop, and the block names that check; whoever starts sessions writes when it passes, dated and signed, in `operations/runner.md`, and starts the session again.
+**Blocked on the owner, end the session.** When the next step needs a grant, an account or an answer the owner has not given, ask once, then record the block in `tools/<job>.md` (or `shared.md`) and on the task: what it waits for, what is done, what remains with the exact next commands. Finish everything that does not need it, then end the session. Never wait, sleep or poll for it, except where the Business's guide says to (its hand-off after the owner's Approve); a permission the agent's own sandbox withholds is asked through the agent's own approval and the work carries on (`roles/company-manager.md`, "Asking the owner"). Whoever starts sessions starts the work again from the record once the grant exists (`creds has NAME`; a cloud grant: `rer business call cloudflare.token --grant-id G` answers `ready`) or he answers. A fault of the computer itself blocks the same way, on whoever starts sessions: a call the software's own start makes that the computer holds in the kernel (`lsof` behind a hung mount: `bring-it-up`, Traps, "rer on a loaded or held computer") is told from load by one bounded check, never retried in a loop, and the block names that check; whoever starts sessions writes when it passes, dated and signed, in `operations/runner.md`, and starts the session again.
 
-**Faults in the software** go to its own repository. With a GitHub grant whose `reaches` names upstream repositories, open the issue or pull request yourself. Otherwise draft it in `tools/<job>.md` under known faults (title, steps, what you saw, the fix you propose) and list it in your closing log line. Never post under an identity the hand-over did not give you.
+**Faults in the software** go to its own repository. With a GitHub grant whose `reaches` names upstream repositories, open the issue or pull request yourself. Otherwise draft it in `tools/<job>.md` under known faults (title, steps, what you saw, the fix you propose) and list it in your closing log line. Never post under an identity the hand-over did not give you. A fault in Run Edit Run's own tools (rer, a seed, the Business, its guide, this pack) also goes to the Business in one line as it happens (`roles/company-manager.md`, "Faults in our tools").
 
 **Questions** go to the owner by `owner.channel`, never another route, through strategy unless the hand-over lets other roles ask directly. One question per decision: what you want to do, the options with what each means for the company, your default, what you are doing meanwhile. A question already open is updated in place, never written a second time: whoever learns something adds a dated "What I found" paragraph under it, and its options and default change only with the reason written there. His answer goes under its question: a first line naming who answered and when (`**Answer from <who>** (<UTC>)`) and a last line `(end of the answer)`. A due time applies a default only for reversible work inside the access granted; it never approves money, a new grant, what customers see, where data lives, or a change to acceptance. Steps only he can take (a click on Create, Allow, Buy, Pay, Send; a 2FA code; a token at a prompt) are made ready up to that click and asked as one item, never a chore list.
 

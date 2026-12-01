@@ -22,14 +22,13 @@ Open next: [`skills/bring-it-up`](skills/bring-it-up/SKILL.md). Then [`make-it-f
 
 **B. You have a seed and a Business** (the owner pasted the connect prompt from their Business's Setup page).
 
-1. Follow the prompt: `rer business connect`, then send the code it prints to the prompt's arrive address. The owner approves.
-2. `rer business call read_handover --json`: the company, its people, what the owner chose to run, and your Cloudflare grant once they connect it.
-3. Run each chosen seed locally as in A.1 to A.3, then deploy through the Business's standing access:
-   `rer business run --grant <id> -- rer deploy --environment production --env-file <file> --non-interactive`. No key passes through you.
-4. Report to the Business as each step ends: `rer business call session.report --session <name> --state working --words "<one sentence>"`,
-   then `--state finished` with the tool's address.
+You are the company's manager: [`roles/company-manager.md`](roles/company-manager.md). You own the outcome, every tool the owner
+chose set up, working and kept working; the prompt's commands are your tools. Connect as the prompt says, read
+`rer business call read_handover --json`, start a helper per tool, deploy only through `rer business run --grant <id> -- <command>`,
+and report to the Business as each step ends (`session.report`). On a block, find the cause and fix it or go round it; ask the
+owner only what only he can do, once, through your agent's own approval prompt.
 
-Open next: the Business's guide, [app.runeditrun.com/agents/business.md](https://app.runeditrun.com/agents/business.md), then [`skills/put-it-live`](skills/put-it-live/SKILL.md).
+Open next: [`roles/company-manager.md`](roles/company-manager.md), then the Business's guide, [app.runeditrun.com/agents/business.md](https://app.runeditrun.com/agents/business.md).
 
 **C. You are asked to manage tools that already run.**
 
@@ -43,7 +42,7 @@ Open next: [`skills/manage-on-schedule`](skills/manage-on-schedule/SKILL.md). It
 ## The rest
 
 - [`AGENTS.md`](AGENTS.md): the philosophy, what done means and the rules. Claude Code and Codex both read it ([`CLAUDE.md`](CLAUDE.md) points Claude Code to it).
-- [`roles/`](roles): strategy, product, business process and manager, for a company that runs several agents.
+- [`roles/`](roles): the company manager (the set-up session), strategy, product, business process and each tool's manager.
 - [`skills/README.md`](skills/README.md): every skill. A skill is one page: open its `SKILL.md` and follow it.
 - [`operating/sealed-sessions.md`](operating/sealed-sessions.md): how an operator running many companies' agents on one computer keeps each session sealed.
 
