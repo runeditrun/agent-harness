@@ -189,7 +189,7 @@ try {
       }
       console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
       if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
-    } catch (e) { console.log(`sign-in failed (${e.name})`); failed++; }
+    } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   if (a.out) mkdirSync(a.out, { recursive: true, mode: 0o700 });
   for (const width of widths) {
@@ -257,6 +257,6 @@ try {
       }
     }
   }
-} catch (e) { console.log(`walk stopped (${e.name})`); failed++; } finally { await browser.close(); }
+} catch (e) { console.log(`walk stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; } finally { await browser.close(); }
 console.log(`pages ${pages.length} at ${widths.join(' and ')}, failed ${failed}, 429 ${n429}, 5xx ${n5xx}`);
 process.exitCode = failed ? 1 : 0;

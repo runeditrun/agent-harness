@@ -48,6 +48,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
   that one script and asks again next time.
 - **Claude Code**: the permission prompt is the ask; a command the sandbox refused runs again with the Bash tool's sandbox
   override, which shows him that prompt. Name the command's prefix so his "don't ask again" covers the rest.
+- **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent finishes first-run (confirm, name, continue) through the minted link itself; the sign-in email and the first-run steps are never handed to the owner.
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
   page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
   says (`read_handover` again every 30 seconds). Not given when all else is done: `AGENTS.md`, "Blocked on the owner".

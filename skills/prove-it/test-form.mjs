@@ -115,7 +115,7 @@ try {
         await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
       }
       console.log(`signed in: landed ${at(page.url())}`);
-    } catch (e) { console.log(`sign-in failed (${e.name})`); failed++; }
+    } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   for (const width of widths) {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
@@ -144,6 +144,6 @@ try {
       console.log(`${width} ${path} -> ${status} ${at(page.url())} items=${items.length} failed=${bad}`);
     }
   }
-} catch (e) { console.log(`test stopped (${e.name})`); failed++; } finally { await browser.close(); }
+} catch (e) { console.log(`test stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; } finally { await browser.close(); }
 console.log(`tests ${tests.length} at ${widths.join(' and ')}, failed ${failed}`);
 process.exitCode = failed ? 1 : 0;
