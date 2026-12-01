@@ -7,15 +7,17 @@ Take a seed (an open-source product from runeditrun.com, or any other software),
 
 Find your case. Each path ends with the tool running. Open the one skill it names. You do not need the rest of the pack first.
 
+**rer, one version per session.** Run rer as `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, from this folder, with one VERSION for the whole session: the newest rer npm has listed for at least 10 minutes. Print it once, first: `npm view @runeditrun/rer time dist-tags --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0)),t=p.time,l=t[p["dist-tags"].latest];console.log(Object.keys(t).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&t[v]<=l&&Date.now()-Date.parse(t[v])>=6e5).sort((a,b)=>t[a]<t[b]?-1:1).pop())'`; then write that number into every rer command (rer's own messages name it). Never `@latest`: for minutes after each publish it names a version npm cannot install yet.
+
 **A. You have a seed and an agent, and no Business.** Someone asked you to "set up run-uptime for Acme Plumbing".
 
 1. Clone the seed into `run-<id>/`, check out the catalogue tag (or its commit if there is no tag), and verify `git rev-parse HEAD`
    against the catalogue commit before editing, as [make-it-fit step 1](skills/make-it-fit/SKILL.md#steps) shows. Resolve any mismatch
-   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer dev` from the checkout (Node 22+ and Git). Wait for `RER_READY`. `RER_OPEN` is the owner's sign-in link:
+   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer@VERSION dev` from the checkout (VERSION as above) (Node 22+ and Git). Wait for `RER_READY`. `RER_OPEN` is the owner's sign-in link:
    give it to the person and keep it out of chat, logs and files.
-2. Read the seed's own `README.md` and `AGENTS.md` in `run-<id>/`, and run `npx -y @runeditrun/rer describe --json` there for setup, checks and deploy.
+2. Read the seed's own `README.md` and `AGENTS.md` in `run-<id>/`, and run `npx -y @runeditrun/rer@VERSION describe --json` there for setup, checks and deploy.
 3. Put the company's name on it through the seed's setup or settings, and make the one change the company needs.
-4. Deploy to the company's own Cloudflare account with `npx -y @runeditrun/rer deploy --dry-run`, then `npx -y @runeditrun/rer deploy`. The person's own
+4. Deploy to the company's own Cloudflare account with `npx -y @runeditrun/rer@VERSION deploy --dry-run`, then `npx -y @runeditrun/rer@VERSION deploy`. The person's own
    `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are in the environment they start you in, or they run the deploy themselves.
    Never ask them to paste a key to you.
 

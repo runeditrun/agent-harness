@@ -31,7 +31,7 @@ process's work; the work on each tool goes to helpers.
 
 - **Find the cause** from the command's own words and exit code and the tool's own docs, never from a guess.
 - **Fix it or go round it**: change what caused it and run it again; where that is not yours to change, take another route the
-  guide, the seed or this pack gives (`npx -y @runeditrun/rer` where the install script fails, a setting in this folder, the
+  guide, the seed or this pack gives (rer as `AGENTS.md` defines it, `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, where the install script fails, a setting in this folder, the
   next door the guide names). Never the same command again unchanged, and never a mock or a weaker check.
 - **Keep the rest moving** meanwhile. Two failed fixes on one block: report that tool `stopped` with its own words and your
   default, and carry on with the others.
@@ -49,7 +49,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
   other command is asked only once the sandbox has refused it.
 - **Codex**: run the refused command again with `sandbox_permissions: "require_escalated"`, a one-sentence `justification` (what
   it does and why the set-up needs it), and a `prefix_rule` that covers the commands of that kind still to come (`["rer",
-  "business"]`, `["npx", "-y", "@runeditrun/rer"]`), so he approves it once, not per command. Send that command on its own,
+  "business"]`, `["npx", "-y", "--cache", ".rer-home/npm", "@runeditrun/rer@VERSION"]` with the session's one VERSION written out), so he approves it once, not per command. Send that command on its own,
   starting with the prefix (the folder in `workdir`; no script, `cd`, `export` or `VAR=` in front), or Codex offers him only
   that one script and asks again next time. A shell script you wrote or changed is checked with `bash -n <file>` before you ask
   (`AGENTS.md`, Hygiene), and each seed's stage is its own approved command, not one script for all.

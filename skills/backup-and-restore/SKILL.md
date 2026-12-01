@@ -35,7 +35,7 @@ W d1 create "$DB-restore-test" && W d1 execute "$DB-restore-test" --remote --fil
 W d1 delete "$DB-restore-test" -y                         # only the scratch store you made
 # a local tool, held and stopped:
 df -k "$COPY" && ( umask 077; ditto "$COPY/.wrangler/state" "$WORK/restore/state-$T" ) && diff -rq "$COPY/.wrangler/state" "$WORK/restore/state-$T"
-npm install --cache "$WORK/.npm-cache" --prefix "$WORK/rer-$V" "@runeditrun/rer@$V" && ( cd "$COPY" && node "$WORK/rer-$V/node_modules/@runeditrun/rer/bin/rer.mjs" export --non-interactive --output "$WORK/restore/$JOB-$T.rer" )
+npm install --cache "$WORK/.npm-cache" --prefix "$WORK/rer-$V" "@runeditrun/rer@$V" && ( cd "$COPY" && node "$WORK/rer-$V/node_modules/@runeditrun/rer/bin/rer.mjs" export --non-interactive --output "$WORK/restore/$JOB-$T.rer" )   # $V: the session's one rer VERSION (AGENTS.md), never latest
 mv "$COPY/.wrangler/state/v3/observability" "$WORK/aside-$T"   # clean-up; delete it after the walk passes
 ```
 

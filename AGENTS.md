@@ -23,13 +23,16 @@ never reads an old report while the work has moved on.
 Claude Code and Codex both work from this file (Claude Code through `CLAUDE.md`). A skill is a plain page either agent opens and
 follows; a scheduled pass runs `claude -p` or `codex exec` (`skills/manage-on-schedule`).
 
+**rer, one version per session.** Run rer as `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, from this folder, with one VERSION for the whole session: the newest rer npm has listed for at least 10 minutes. Print it once, first: `npm view @runeditrun/rer time dist-tags --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0)),t=p.time,l=t[p["dist-tags"].latest];console.log(Object.keys(t).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&t[v]<=l&&Date.now()-Date.parse(t[v])>=6e5).sort((a,b)=>t[a]<t[b]?-1:1).pop())'`; then write that number into every rer command (rer's own messages name it). Never `@latest`: for minutes after each publish it names a version npm cannot install yet.
+
 **Few asks.** Where your agent asks the owner before a command (Claude Code in its default mode, Codex outside its sandbox),
 every ask is him pressing Yes. Work so the asks are few and his first "Yes, and don't ask again" covers the rest of their kind:
 - **Read with the file tools, not the shell**: read and search with your agent's own tools (Claude Code's Read, Grep and Glob),
   which do not ask inside this folder, never `cat`, `head`, `sed -n`, `grep`, `ls` or `node -e` in a shell command. Write a file
   with its Write tool, never `cat > file <<EOF`.
 - **One stable command per kind**: write each the same way every time, its prefix first and nothing in front (no `cd … &&`,
-  `export`, `VAR=` or a variable holding the command): rer as the prompt gives it (where it needs a setting the prompt's form
+  `export`, `VAR=` or a variable holding the command): rer as above, `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`
+  with the session's one VERSION written out, never the prompt's `@latest` (where it needs a setting that form
   lacks, one wrapper made once and always called by the same path, never a second one), every cloud step as
   `rer business run --grant "$G" -- …`, every report as `rer business call session.report …`.
 - **One command per stage, not per screen** (install, dry run, deploy, sign-in, console set-up, proof): a tool's console steps
