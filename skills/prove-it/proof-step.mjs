@@ -1,5 +1,6 @@
-// The step wrapper for a browser script of your own (only where no walk fits, e.g. a sign-in read from mail). Copy it to
-// .rer/walk/ beside walk.mjs and import it: `import { proofSteps } from './proof-step.mjs'`.
+// The step wrapper for a browser script of your own (only where no walk fits: a sign-in read from mail, a local view of a
+// form the seed's own test harness or `rer dev` serves). Copy it to .rer/walk/ beside walk.mjs and import it:
+// `import { proofSteps } from './proof-step.mjs'` (`'../walk/proof-step.mjs'` from a local script at .rer/local/<name>.mjs).
 //
 //   const step = proofSteps(page);                           // after the page exists; screenshots go to .rer/fail/
 //   await step('owner workspace', page.getByRole('heading', { name: 'Workspace' }),
@@ -15,6 +16,10 @@
 // fragment (a sign-in link lives there); headings are page chrome, never record names; the shot is 0600 and is kept
 // only of pages that hold no customer's data. A step that opens a sign-in link or reveals a key should not echo the
 // error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files").
+// A local form view is the same: after the harness or `rer dev` is up, `step('turnovers open', () => page.goto(origin + '/app/turnovers'))`,
+// `step('TEST Cabin opens', () => summary.click())`, then `step('turnover form shows Check-out', checkOut, () => checkOut.waitFor())`,
+// never one `try`/`catch` around the lot that prints `error.name`. A failed step exits the process, so a server of your own
+// is not stopped by a `finally` after it: an in-process harness dies with the script, `rer dev --stop` goes after the command.
 // Call `assert` without a message of your own: a custom message replaces the two values it would show.
 //
 // A step that waits for a response the action triggers (a form's POST, a request the click makes) uses afterResponse, never
