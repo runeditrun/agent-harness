@@ -82,7 +82,7 @@ node "$PACK/skills/prove-it/test-form.mjs" --state "$CHECKER_DIR/$JOB/owner-stat
 ( umask 077; { printf 'machine 127.0.0.1 login oncall password '; cat "$OWN/inbox-password"; } > "$OWN/inbox.netrc" )   # basic auth's sign-in as a netrc file, its value never on a command line
 node "$PACK/skills/prove-it/walk.mjs" --netrc-file "$OWN/inbox.netrc" --base "$INBOX" --pages "$JOB/inbox-pages.txt" > "$JOB/walk-inbox.txt"   # a page behind basic auth, on its own --base
 node "$PACK/skills/prove-it/fixtures/try.mjs" "$CHANGED/walk.mjs"   # a change to the walk, from your Playwright folder: PASS before the pack takes it
-curl -sS -o /dev/null -w '%{http_code}\n' "$HEALTH"   # supporting: the health address and answer tools/<job>.md names; its version from that answer (a seed's /health: jq .version) or the software's own page
+curl -sS -o /dev/null -w '%{http_code}\n' "$HEALTH"   # supporting, only after the deploy command exits: the health address and answer tools/<job>.md names; its version from that answer (a seed's /health: jq .version) or the software's own page
 ```
 
 ## Traps
@@ -97,6 +97,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$HEALTH"   # supporting: the health a
 - **A chat widget renders in a shadow root**, which a page's own text (`document.body.innerText`) leaves out. The walk reads open shadow roots; a script of your own finds the widget's texts with Playwright locators (`getByText`, `getByRole`), which pierce them, never with `innerText`.
 - **The walk matches a text as a substring**: a line's text passes when it appears anywhere inside a longer one, so `test-visitor@example.com` passed on `checker-test-visitor@example.com`, another record's address. Name a text only the intended record shows (its whole subject, an address no other record holds inside a longer one), or scope it with `in <role>`.
 - **A list's default view can change**: an earlier reply or assignment, your own test's among them, moves the view a list opens on (the inbox opened on "Yours" once the walker's own test conversation was assigned). Reach the view a check needs by pressing it (`press link "Open"`; at 390 its views button first), never by relying on the view the list opens on.
+- **A retry reads what the earlier attempt saved, and scopes form fills to one form.** When a hosted proof is retried after an earlier attempt failed, a create or setup submit before the failure may already have saved state on the server. First read the page for what the earlier attempt saved (for example, a saved draft and its preview on Pane's `/app` workspace) and continue from there instead of redoing a create step; do not branch on a generic button text (`getByRole('button', { name: 'Prepare draft revision' })`) that another form on the saved workspace shares. Scope both the form check and every fill or submit to that one form's own container (e.g. `const form = page.locator('section.start-card form'); if (await form.isVisible()) { await form.locator('input[name=name]').fill(…); }`), never page-wide field names (`page.locator('input[name=name]')`) that other forms share.
+- **Wait for a deploy to finish before probing health.** Outside health checks (`curl` or other probes against a deployed address) run only after the deploy command has exited, never in parallel with a background deploy or while upload is still underway: a 404 from a Worker address during upload is an unfinished deploy, not a proof failure.
 
 ## Done when
 
