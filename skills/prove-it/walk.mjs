@@ -2,7 +2,8 @@
 // signed out), visits each listed page at each width, presses the controls its line names, and prints only paths,
 // statuses, titles, counts, 429/5xx tallies and each control as opened or not found (with the names of the controls or
 // regions the page has, when one is not found). Never the link: a failed sign-in prints only the error's name.
-// usage: node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
+// usage: node walk.mjs --preflight [--from DIR]   (prints the Playwright it resolves and whether its chromium build is there; starts no browser)
+//        node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
 //          [--widths 1440,390] [--time-zone IANA] [--per-minute N] [--timeout SECONDS] [--out DIR [--shots]] [--save-state FILE]
 // --time-zone (the hand-over's, America/New_York) is the browser's time zone, so dates and times read as the owner reads
 // them; without it the computer's.
@@ -46,11 +47,20 @@
 // Run it from your own folder, where `npm install playwright` put Playwright, or give --from the folder of the seed's own test package (its pinned @playwright/test or playwright). Exits 1 when a page misses a text, or a
 // control or region it names is not found.
 import { createRequire } from 'node:module';
-import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const a = {}; const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) a[argv[i].replace(/^--/, '')] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
+const pw = (() => {   // Playwright as --from's folder (default: this one) holds it: playwright, else the seed's own @playwright/test
+  const from = resolve(a.from || process.cwd()), req = createRequire(join(from, 'walk.cjs'));
+  for (const n of ['playwright', '@playwright/test']) try { return { ...req(n), name: n, from, version: req(`${n}/package.json`).version }; } catch {}
+  console.error(`no playwright or @playwright/test resolves from ${from}: --from the folder of the seed's test package, or install its pinned version here`); process.exit(2); })();
+const { chromium } = pw;
+if (a.preflight) {   // the browser preflight: no browser starts, so it runs inside any sandbox; the same resolution as the walk
+  const exe = chromium.executablePath(), ok = existsSync(exe);
+  console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : 'missing'}`);
+  process.exit(ok ? 0 : 2); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
 const link = a['link-file'] ? locked(a['link-file']).split(/\s+/).find(w => /^https?:\/\//.test(w)) : null;
 const base = a.base || (link && new URL(link).origin);
@@ -116,10 +126,6 @@ const seen = ({ els, want }) => {
   return want ? want.every(t => text.includes(t)) : text;
 };
 
-const { chromium } = (() => {   // Playwright as --from's folder (default: this one) holds it: playwright, else the seed's own @playwright/test
-  const from = resolve(a.from || process.cwd()), req = createRequire(join(from, 'walk.cjs'));
-  for (const n of ['playwright', '@playwright/test']) try { return req(n); } catch {}
-  console.error(`no playwright or @playwright/test resolves from ${from}: --from the folder of the seed's test package, or install its pinned version here`); process.exit(2); })();
 const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
 const ctx = await browser.newContext({ ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}),

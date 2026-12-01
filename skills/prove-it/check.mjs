@@ -6,10 +6,14 @@
 // tracks.json: an array of tracks, each an array of walk.mjs arguments, paths relative to this folder or absolute:
 //   [["--base","http://127.0.0.1:8787","--pages","customer-pages.txt"],
 //    ["--state","owner-state","--base","http://127.0.0.1:8787","--pages","owner-pages.txt","--out","out/owner"]]
+// A track whose first argument is `run` is a command of the seed's own browser tests, run with no shell from the seed's
+// folder (the parent of .rer): ["run","node","tests/dispatch-browser.mjs"]. The local touched-test step and the hosted
+// proof so share the one approval and the one browser.env.
 // browser.env beside check.mjs (optional): NAME=VALUE lines (# comments) for what the browser needs on this computer,
 // PLAYWRIGHT_BROWSERS_PATH, TMPDIR, HTTPS_PROXY ... Every walk runs with them; a value starting ./ or ../ is relative to
 // this folder; a TMPDIR folder is made. They never go in front of the command and never as flags: the command is always
-// exactly `node .rer/walk/check.mjs`. Only the names are printed, never a value.
+// exactly `node .rer/walk/check.mjs`. In a value, $SEED is the seed's folder and $PATH the caller's PATH (a seed's own bin
+// folder: PATH=$SEED/.rer/node/node_modules/.bin:$PATH). Only the names are printed, never a value.
 // Copy this file, walk.mjs and test-form.mjs here once, never a second folder: several tools are several tracks in the one
 // tracks.json. The tracks hold what changes between runs, never this command.
 import { spawnSync } from 'node:child_process';
@@ -17,7 +21,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = dirname(fileURLToPath(import.meta.url)), seed = resolve(here, '..', '..');
 let tracks;
 try { tracks = JSON.parse(readFileSync(join(here, 'tracks.json'), 'utf8')); }
 catch (e) { console.error(`tracks.json beside check.mjs: ${e.name}`); process.exit(2); }
@@ -31,6 +35,7 @@ if (existsSync(join(here, 'browser.env'))) {
     if (!m) continue;
     let v = m[2].trim().replace(/^(["'])(.*)\1$/, '$2');
     if (/^\.\.?\//.test(v)) v = resolve(here, v);
+    v = v.replaceAll('$SEED', seed).replaceAll('$PATH', process.env.PATH || '');
     env[m[1]] = v; names.push(m[1]);
   }
   if (env.TMPDIR) mkdirSync(env.TMPDIR, { recursive: true });
@@ -39,8 +44,9 @@ if (existsSync(join(here, 'browser.env'))) {
 let failed = 0;
 tracks.forEach((args, i) => {
   console.log(`# track ${i + 1} of ${tracks.length}`);
-  const form = args[0] === 'test-form.mjs';
-  const r = spawnSync(process.execPath, [join(here, form ? 'test-form.mjs' : 'walk.mjs'), ...args.slice(form ? 1 : 0)], { cwd: here, env, stdio: 'inherit' });
+  const form = args[0] === 'test-form.mjs', cmd = args[0] === 'run';
+  const r = cmd ? spawnSync(args[1] === 'node' ? process.execPath : args[1], args.slice(2), { cwd: seed, env, stdio: 'inherit' })
+    : spawnSync(process.execPath, [join(here, form ? 'test-form.mjs' : 'walk.mjs'), ...args.slice(form ? 1 : 0)], { cwd: here, env, stdio: 'inherit' });
   if (r.status !== 0) failed++;
 });
 console.log(`tracks ${tracks.length}, failed ${failed}`);
