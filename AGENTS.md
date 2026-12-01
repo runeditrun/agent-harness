@@ -34,6 +34,17 @@ every ask is him pressing Yes. Work so the asks are few and his first "Yes, and 
   `rer business run --grant "$G" -- …`, every report as `rer business call session.report …`.
 - **One command per stage, not per screen** (install, dry run, deploy, sign-in, console set-up, proof): a tool's console steps
   and walks are tracks of the one `node .rer/walk/check.mjs` (`skills/prove-it`, "The owner allows the browser once").
+- **A browser is asked for before its first launch, never tried inside the sandbox first**: every command that starts a
+  browser (the hosted proof, a local check of a page, a seed's browser tests, a script of your own, which is the track
+  `["run","node","<its path from the seed>"]`) runs as a track of that one `node .rer/walk/check.mjs` (a walker's own
+  `walk.mjs` or `test-form.mjs` command likewise), and its first run is already the approved one. A browser started inside an agent's sandbox dies at start-up (`bootstrap_check_in` permission
+  denied, "Target page, context or browser has been closed", `kill EPERM`), and inside the Codex sandbox `check.mjs`,
+  `walk.mjs` and `test-form.mjs` start none and say so. Codex: run it as its own escalated command, `sandbox_permissions:
+  "require_escalated"`, a one-sentence `justification` ("opens a browser to check the page as a person sees it") and a
+  `prefix_rule` of `["node", ".rer/walk/check.mjs"]`, the seed in `workdir`, nothing wrapped around it. Claude Code: its
+  permission prompt for that command is the ask, answered "Yes, and don't ask again"; where its Bash sandbox is on, the run
+  takes the Bash tool's sandbox override, never a `sandbox-exec` of your own (macOS refuses a sandbox inside a sandbox).
+  Only `node .rer/walk/walk.mjs --preflight` runs inside the sandbox: it starts no browser.
 - **Keep investigations short**: one question per command, answered from files with the file tools; a long `cd … && …; …`
   chain is a new command every time, and no "don't ask again" covers it.
 

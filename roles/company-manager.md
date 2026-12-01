@@ -41,6 +41,8 @@ Only for what only he can do: his sign-ins, a click on his Business's or a provi
 permission your agent's sandbox withholds (network, a folder outside this one). Ask once, with the exact click and
 why, through your agent's own way of asking, and carry on the moment it is given:
 
+- **A browser is asked for before its first launch**, never tried inside the sandbox first (`AGENTS.md`, "Few asks"); every
+  other command is asked only once the sandbox has refused it.
 - **Codex**: run the refused command again with `sandbox_permissions: "require_escalated"`, a one-sentence `justification` (what
   it does and why the set-up needs it), and a `prefix_rule` that covers the commands of that kind still to come (`["rer",
   "business"]`, `["npx", "-y", "@runeditrun/rer"]`), so he approves it once, not per command. Send that command on its own,

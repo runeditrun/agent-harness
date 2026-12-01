@@ -6,8 +6,9 @@
 // tracks.json: an array of tracks, each an array of walk.mjs arguments, paths relative to this folder or absolute:
 //   [["--base","http://127.0.0.1:8787","--pages","customer-pages.txt"],
 //    ["--state","owner-state","--base","http://127.0.0.1:8787","--pages","owner-pages.txt","--out","out/owner"]]
-// A track whose first argument is `run` is a command of the seed's own browser tests, run with no shell from the seed's
-// folder (the parent of .rer): ["run","node","tests/dispatch-browser.mjs"]. The local touched-test step and the hosted
+// A track whose first argument is `run` is a command of the seed's own browser tests or a browser script of your own, run
+// with no shell from the seed's folder (the parent of .rer): ["run","node","tests/dispatch-browser.mjs"]. Inside the Codex
+// sandbox no browser starts (it dies there): its first run is the escalated one (AGENTS.md, "Few asks"). The local touched-test step and the hosted
 // proof so share the one approval and the one browser.env.
 // browser.env beside check.mjs (optional): NAME=VALUE lines (# comments) for what the browser needs on this computer,
 // PLAYWRIGHT_BROWSERS_PATH, TMPDIR, HTTPS_PROXY ... Every walk runs with them; a value starting ./ or ../ is relative to
@@ -21,6 +22,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (AGENTS.md, "Few asks")`); process.exit(3); }
 const here = dirname(fileURLToPath(import.meta.url)), seed = resolve(here, '..', '..');
 let tracks;
 try { tracks = JSON.parse(readFileSync(join(here, 'tracks.json'), 'utf8')); }
