@@ -16,7 +16,7 @@ process's work; the work on each tool goes to helpers.
 1. **Connect and read**: before any rer command or delegation, set the session's VERSION with the exact step in
    `AGENTS.md` ("rer, one version per session"). Connect as the prompt says, read `read_handover` (or the person's request),
    and report `started`.
-2. **One helper per tool, side by side**: your agent's sub-agents (Claude Code's agents, Codex's sub-agents) or further sessions.
+2. **One helper per tool, side by side**: your agent's sub-agents (Claude Code's agents, Codex's sub-agents) or further sessions. Where you do a tool's work yourself (one tool, say), you are its helper too: read the skills below before its first step, since they hold what set-up, proof and mail need (a manager that read only this file and `AGENTS.md` handed the clinic's set-up back and proved its change on a demo).
    Write the session's VERSION into every helper brief and every rer command in it, including checkout and install
    (`npx -y --cache .rer-home/npm @runeditrun/rer@<VERSION> ...`, with the number written out). Helpers use that number
    for every rer command and never resolve their own VERSION.
@@ -51,7 +51,7 @@ process's work; the work on each tool goes to helpers.
 No time zone on the Business: use UTC, say so in the report, and never ask the owner for it. The daily check is never an ask
 either: it is the optional extra your last report offers (below), never a `need`.
 
-Only for what only he can do: his sign-ins, a click on his Business's or a provider's page, money, his customers' data, and a
+Only for what only he can do: his sign-ins (the company's set-up behind them that needs no credential is yours: `AGENTS.md`, "The owner's way in"), a click on his Business's or a provider's page, money, his customers' data, and a
 permission your agent's sandbox withholds (network, a folder outside this one). Ask once, with the exact click and
 why, through your agent's own way of asking, and carry on the moment it is given:
 
@@ -74,7 +74,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
   ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt
   again or to retry. Exit 75 means still waiting: run it again, same code.
 
-Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on. Every decision only he can make (for mail: the platform's sender to anyone, or his own provider) is in that one ask with your default, never only in a report's words. When you summarize a tool session's needs, keep one active need per action, under that tool session: reuse or close the earlier need, never add a duplicate (a helper's and the set-up's report of the same postal-address ask showed "Needs you (2)").
+Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on. Every decision only he can make is in that one ask with your default, never only in a report's words; one the Business already settled (mail's sender, answered on Setup before Connect) is reported with where he changes it, never asked again. When you summarize a tool session's needs, keep one active need per action, under that tool session: reuse or close the earlier need, never add a duplicate (a helper's and the set-up's report of the same postal-address ask showed "Needs you (2)").
 
 ## Faults in our tools
 
