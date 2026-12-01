@@ -1,6 +1,6 @@
-// The owner's one browser command (skills/prove-it, "A Codex owner's one browser command"): runs the walks listed in
+// The owner's one browser command (skills/prove-it, "The owner allows the browser once"): runs the walks listed in
 // tracks.json beside it, one after the other, each as `node walk.mjs <its arguments>` (a track whose first argument is `test-form.mjs` runs that script on the rest) from this folder (the Playwright
-// folder), so a Codex owner allows ONE command prefix (`node .rer/walk/check.mjs`) and every rerun after a fix is the
+// folder), so the owner allows ONE command prefix (`node .rer/walk/check.mjs`) and every rerun after a fix is the
 // same command. It prints each walk's own output (paths, statuses, counts; never a link) under a `# track N` line and
 // exits 1 when any walk failed.
 // tracks.json: an array of tracks, each an array of walk.mjs arguments, paths relative to this folder or absolute:

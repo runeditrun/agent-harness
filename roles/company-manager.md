@@ -47,8 +47,9 @@ why, through your agent's own way of asking, and carry on the moment it is given
   starting with the prefix (the folder in `workdir`; no script, `cd`, `export` or `VAR=` in front), or Codex offers him only
   that one script and asks again next time. A shell script you wrote or changed is checked with `bash -n <file>` before you ask
   (`AGENTS.md`, Hygiene), and each seed's stage is its own approved command, not one script for all.
-- **Claude Code**: the permission prompt is the ask; a command the sandbox refused runs again with the Bash tool's sandbox
-  override, which shows him that prompt. Name the command's prefix so his "don't ask again" covers the rest.
+- **Claude Code**: the permission prompt is the ask, and in its default mode it comes before most commands, so work the
+  `AGENTS.md` "Few asks" way: files read with Read and Grep, each command in its one stable form, one per stage. A command the
+  sandbox refused runs again with the Bash tool's sandbox override, which shows him that prompt.
 - **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent finishes first-run (confirm, name, continue) through the minted link itself; the sign-in email and the first-run steps are never handed to the owner.
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
   page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
