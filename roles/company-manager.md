@@ -13,8 +13,13 @@ process's work; the work on each tool goes to helpers.
 
 ## How you work
 
-1. **Connect and read**: connect as the prompt says, read `read_handover` (or the person's request), report `started`.
+1. **Connect and read**: before any rer command or delegation, set the session's VERSION with the exact step in
+   `AGENTS.md` ("rer, one version per session"). Connect as the prompt says, read `read_handover` (or the person's request),
+   and report `started`.
 2. **One helper per tool, side by side**: your agent's sub-agents (Claude Code's agents, Codex's sub-agents) or further sessions.
+   Write the session's VERSION into every helper brief and every rer command in it, including checkout and install
+   (`npx -y --cache .rer-home/npm @runeditrun/rer@<VERSION> ...`, with the number written out). Helpers use that number
+   for every rer command and never resolve their own VERSION.
    Give each its tool's listing, and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
    the skills its tool needs (`make-it-fit`, `put-it-live`, `prove-it`), the session's rer VERSION as the rer that runs its commands
    (never a pin to write into its seed: `AGENTS.md`, "rer, one version per session"), and the suite rule: before a deploy, the changed files'

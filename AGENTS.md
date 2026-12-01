@@ -2,7 +2,11 @@
 
 Pack version: **5**.
 
-**Before any rer command: the VERSION step below ("rer, one version per session") replaces any `@runeditrun/rer@latest` in the prompt or guide that sent you here.** Run it first, before the prompt's first rer command, even when the prompt says every rer command is `@latest`; every rer command after it uses `@runeditrun/rer@$VERSION` (the number it printed, written out where your shell does not keep variables between commands), never `@latest`.
+**Use one rer VERSION for the session.** As manager or when working on your own, run the VERSION step below before any
+rer command or delegation. As a helper, skip the VERSION step and use the number from your brief for every rer command.
+Get it from the manager if it is missing. When you delegate, write the number into every helper brief, including the rer
+commands for checkout and install.
+Use this number in place of any `@runeditrun/rer@latest` in the prompt or guide that sent you here.
 
 ## First step
 
@@ -25,7 +29,7 @@ never reads an old report while the work has moved on.
 Claude Code and Codex both work from this file (Claude Code through `CLAUDE.md`). A skill is a plain page either agent opens and
 follows; a scheduled pass runs `claude -p` or `codex exec` (`skills/manage-on-schedule`).
 
-**rer, one version per session. This step replaces any `@runeditrun/rer@latest` in the prompt or guide that sent you here: run it first, before any rer command, and every rer command after it uses `@runeditrun/rer@$VERSION`, even when the prompt wrote `@latest`.** Run rer as `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, from this folder, with one VERSION for the whole session: the newest rer npm has listed for at least 10 minutes. Your first command, run exactly as written, sets it: `VERSION=$(npm view --cache .rer-home/npm @runeditrun/rer time dist-tags --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0)),t=p.time,l=t[p["dist-tags"].latest];console.log(Object.keys(t).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&t[v]<=l&&Date.now()-Date.parse(t[v])>=6e5).sort((a,b)=>t[a]<t[b]?-1:1).pop())'); echo VERSION=$VERSION`. Do not make your own query of npm (a hand-made one takes the newest version, which npm may have published minutes ago and cannot install yet). Write the number it prints into every rer command (`@runeditrun/rer@$VERSION` where your shell keeps variables between commands; rer's own messages name it). Never `@latest`, for the same reason. VERSION is the rer that runs your commands, never a pin to write into a seed: inside a seed's checkout it runs that checkout's own pinned rer, and the seed's `@runeditrun/rer` in its `package.json` and lock is never edited by hand (by you, or a helper you brief), only moved by `skills/take-update` when a release moves it.
+**rer, one version per session.** Run rer as `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`, from this folder, with one VERSION for the whole session: the newest rer npm has listed for at least 10 minutes. As manager or when working on your own, run this exact command first to set VERSION: `VERSION=$(npm view --cache .rer-home/npm @runeditrun/rer time dist-tags --json | node -e 'const p=JSON.parse(require("fs").readFileSync(0)),t=p.time,l=t[p["dist-tags"].latest];console.log(Object.keys(t).filter(v=>/^\d+\.\d+\.\d+$/.test(v)&&t[v]<=l&&Date.now()-Date.parse(t[v])>=6e5).sort((a,b)=>t[a]<t[b]?-1:1).pop())'); echo VERSION=$VERSION`. Do not make your own query of npm (a hand-made one takes the newest version, which npm may have published minutes ago and cannot install yet). Use the selected number in every rer command (`@runeditrun/rer@$VERSION` where your shell keeps variables between commands; rer's own messages name it). Never `@latest`, for the same reason. VERSION is the rer that runs your commands, never a pin to write into a seed: inside a seed's checkout it runs that checkout's own pinned rer, and the seed's `@runeditrun/rer` in its `package.json` and lock is never edited by hand (by you, or a helper you brief), only moved by `skills/take-update` when a release moves it.
 
 **Few asks.** Where your agent asks the owner before a command (Claude Code in its default mode, Codex outside its sandbox),
 every ask is him pressing Yes. Work so the asks are few and his first "Yes, and don't ask again" covers the rest of their kind:
