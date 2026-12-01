@@ -53,7 +53,7 @@ mkdir -p -m 700 "$WORK/lamp-rer-home" || exit 1
 export RER_HOME="$WORK/lamp-rer-home"
 ```
 
-Keep that same path in the seed's start block and use it for later seed commands. Run Business grant commands in the paired Business environment.
+Keep that same path in the seed's start block and use it for later seed commands. Business commands (`rer business run`, `rer business call`) run without it: pairing lives in the session's own rer home, so with the seed's `RER_HOME` set they answer "This computer is not paired". Unset it for the business command and hand it only to the seed command inside: `env -u RER_HOME npx -y @runeditrun/rer@<V> business run --grant "$G" -- env RER_HOME="$WORK/lamp-rer-home" npx -y @runeditrun/rer@<V> deploy …`.
 
 rer refuses a home that is a symlink, belongs to another user, or is something other than a directory. Until rer has marked the directory with its own `.gitignore`, it refuses any entry except `npm` (npx's cache). A checkout's `.git` or a proof file trips this contents check. Let rer write its own `.gitignore`.
 
