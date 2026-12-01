@@ -33,6 +33,12 @@
 //     () => afterResponse(page, r => r.url().endsWith('/auth/magic-link'), () => button.click({ timeout: 5000 })));
 // The wait is created before the action and both are awaited together (Promise.all), so a failure of either is caught by
 // the step and the other is never left unobserved; pass the pattern as `awaited` so the failure line names it.
+//
+// A form submit that navigates must settle before the next page.goto in the same page: submit.click() resolves while the
+// POST and redirect are still in flight, so an immediate page.goto(...) aborts with net::ERR_ABORTED. Await the click and
+// navigation together, then wait for the load state, before opening the next path:
+//   await Promise.all([page.waitForURL(u => u.pathname !== fromPath, { timeout: 15000 }), submit.click()]);
+//   await page.waitForLoadState('load');   // when a submit reloads/redirects to the same path, use page.waitForEvent('load', { timeout: 15000 }) instead of waitForURL
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
