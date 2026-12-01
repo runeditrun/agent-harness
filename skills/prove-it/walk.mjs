@@ -5,6 +5,11 @@
 // usage: node walk.mjs --preflight [--from DIR]   (with no --from, from the folder it is run in, else the first seed folder under it that holds Playwright; prints the Playwright it resolves and whether its chromium build is there; starts no browser)
 //        node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
 //          [--widths 1440,390] [--time-zone IANA] [--per-minute N] [--timeout SECONDS] [--out DIR [--shots]] [--save-state FILE]
+// --setup '{"<label>":"<value>"}' (first-run.mjs beside it): a fresh deployment sends the first page asked for to its
+// one-time setup route (/setup, /onboarding ...), and the walk finishes that setup as the signed-in owner, once, then reopens
+// the page asked for: required boxes (the confirm) ticked, fields the form holds left, an empty one filled from this JSON by its
+// label (the company's name, the owner's address: never a secret, never a customer's). A required field it has no value for
+// fails the run naming its label. The report ends `first-run setup done`. Values are never printed.
 // --time-zone (the hand-over's, America/New_York) is the browser's time zone, so dates and times read as the owner reads
 // them; without it the computer's.
 // --netrc-file FILE (0600, the file curl reads with the same flag) signs in to pages behind HTTP basic auth (a mail
@@ -49,6 +54,7 @@
 import { createRequire } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { firstRun } from './first-run.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) a[argv[i].replace(/^--/, '')] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
@@ -141,7 +147,15 @@ let minute = 0, used = 0, n429 = 0, n5xx = 0, failed = 0;
 page.on('request', () => { const m = Math.floor(Date.now() / 60000); if (m !== minute) { minute = m; used = 0; } used++; });
 page.on('response', r => { if (r.status() === 429) n429++; else if (r.status() >= 500) n5xx++; });
 const pace = async () => { const cap = Number(a['per-minute'] || 0); if (cap && used >= cap && Math.floor(Date.now() / 60000) === minute) await page.waitForTimeout(60500 - (Date.now() % 60000)); };
+let setup = null, tried = false;   // setup: the one line a first-run setup left, once done
 const timeout = 1000 * Number(a.timeout || 15), widths = String(a.widths || '1440,390').split(',').map(Number);
+const firstRunHere = async asked => {   // on a setup route that is not the page asked for: finish it once, say so
+  if (tried) return false;
+  const r = await firstRun(page, { asked, values: a.setup ? JSON.parse(a.setup) : {}, timeout });
+  if (!r) return false;
+  tried = true; console.log(r.said); if (r.ok) setup = r.said; else failed++;
+  return r.ok; };
+const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
 const named = (r, name, root = page) => root.getByRole(r, { name, exact: true }).filter({ visible: true });
 const region = scope => scope ? page.getByRole(scope.role, scope.name ? { name: scope.name, exact: true } : {}).filter({ visible: true }) : page;
 const summaries = async (name, root = page) => { const out = [];   // the visible disclosure summaries that read exactly name
@@ -194,6 +208,7 @@ try {
         await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
       }
       console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
+      await firstRunHere(null);   // a fresh deployment lands the sign-in on its setup page: finish it before the session is kept
       if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
@@ -202,7 +217,8 @@ try {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     for (const { line, path, controls, want, regions, orders } of pages) {
       await pace(); const b429 = n429, b5xx = n5xx; let status, unopened = 0;
-      try { status = (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { status = `error(${e.name})`; }
+      status = await open(path);
+      if (await firstRunHere(new URL(path, base).pathname)) status = await open(path);   // redirected to setup: done, then the page asked for
       if (controls.length) await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const [role, name, nth, scope] of controls) {
         await pace();
@@ -264,5 +280,5 @@ try {
     }
   }
 } catch (e) { const w = String(e.message).match(/waiting for ([^\n]+)/)?.[1]; console.log(`walk stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"${w ? ` awaited ${w.replace(/https?:\/\/[^\s'")]+/g, u => u.split(/[?#]/)[0]).slice(0, 200)}` : ''}`); failed++; } finally { await browser.close(); }
-console.log(`pages ${pages.length} at ${widths.join(' and ')}, failed ${failed}, 429 ${n429}, 5xx ${n5xx}`);
+console.log(`pages ${pages.length} at ${widths.join(' and ')}, failed ${failed}, 429 ${n429}, 5xx ${n5xx}${setup ? ', first-run setup done' : ''}`);
 process.exitCode = failed ? 1 : 0;

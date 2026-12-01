@@ -15,7 +15,7 @@
 // this folder; a TMPDIR folder is made. They never go in front of the command and never as flags: the command is always
 // exactly `node .rer/walk/check.mjs`. In a value, $SEED is the seed's folder and $PATH the caller's PATH (a seed's own bin
 // folder: PATH=$SEED/.rer/node/node_modules/.bin:$PATH). Only the names are printed, never a value.
-// Copy this file, walk.mjs and test-form.mjs here once, never a second folder: several tools are several tracks in the one
+// Copy this file, walk.mjs, test-form.mjs and first-run.mjs here once, never a second folder: several tools are several tracks in the one
 // tracks.json. The tracks hold what changes between runs, never this command.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
