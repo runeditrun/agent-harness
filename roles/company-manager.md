@@ -16,7 +16,8 @@ process's work; the work on each tool goes to helpers.
 1. **Connect and read**: connect as the prompt says, read `read_handover` (or the person's request), report `started`.
 2. **One helper per tool, side by side**: your agent's sub-agents (Claude Code's agents, Codex's sub-agents) or further sessions.
    Give each its tool's listing, and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
-   the skills its tool needs (`make-it-fit`, `put-it-live`, `prove-it`), and the suite rule: before a deploy, the changed files'
+   the skills its tool needs (`make-it-fit`, `put-it-live`, `prove-it`), the session's rer VERSION as the rer that runs its commands
+   (never a pin to write into its seed: `AGENTS.md`, "rer, one version per session"), and the suite rule: before a deploy, the changed files'
    tests and `rer build`; the whole `rer verify` is CI's. Each helper reports under its own session name and ends `finished` or
    `stopped`. What tools share (the Cloudflare grant, the account's usage, mail senders, the owner's asks) stays with you.
    One clone, one writer: while a helper works in a clone, you run no `git` or provenance command there (a second one hits
