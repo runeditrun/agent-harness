@@ -25,6 +25,10 @@ process's work; the work on each tool goes to helpers.
    (never a pin to write into its seed: `AGENTS.md`, "rer, one version per session"), and the suite rule: before a deploy, the changed files'
    tests and `rer build`; the whole `rer verify` is CI's. Each helper reports under its own session name and ends `finished` or
    `stopped`. What tools share (the Cloudflare grant, the account's usage, mail senders, the owner's asks) stays with you.
+   If a seed release moves its rer pin, give the helper [take-update](../skills/take-update/SKILL.md) and its install
+   command, `npx -y --cache <npm-cache> @runeditrun/rer@<VERSION> install`, with the seed's existing npm cache path
+   and the session's version written out. Run it from the seed's checkout after merging the release tag, with the same
+   `RER_HOME` so rer uses its own pnpm store. Never call pnpm directly (including `pnpm.cjs`) or pass `--store-dir`.
    One clone, one writer: while a helper works in a clone, you run no `git` or provenance command there (a second one hits
    `.git/index.lock`); wait for its hand-back, then commit or lock.
 3. **Keep every tool moving**: one tool's block stops only that tool. Look at each helper's state as you go and unblock it, not
