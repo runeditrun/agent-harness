@@ -41,7 +41,9 @@ why, through your agent's own way of asking, and carry on the moment it is given
 
 - **Codex**: run the refused command again with `sandbox_permissions: "require_escalated"`, a one-sentence `justification` (what
   it does and why the set-up needs it), and a `prefix_rule` that covers the commands of that kind still to come (`["rer",
-  "business"]`, `["npx", "-y", "@runeditrun/rer"]`), so he approves it once, not per command.
+  "business"]`, `["npx", "-y", "@runeditrun/rer"]`), so he approves it once, not per command. Send that command on its own,
+  starting with the prefix (the folder in `workdir`; no script, `cd`, `export` or `VAR=` in front), or Codex offers him only
+  that one script and asks again next time.
 - **Claude Code**: the permission prompt is the ask; a command the sandbox refused runs again with the Bash tool's sandbox
   override, which shows him that prompt. Name the command's prefix so his "don't ask again" covers the rest.
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
