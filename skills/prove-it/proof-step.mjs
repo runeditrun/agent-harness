@@ -15,7 +15,11 @@
 // a redirect that never landed (the path is another page). The address is its origin and path only, never its query or
 // fragment (a sign-in link lives there); headings are page chrome, never record names; the shot is 0600 and is kept
 // only of pages that hold no customer's data. A step that opens a sign-in link or reveals a key should not echo the
-// error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files").
+// error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files"),
+// with Playwright's own kind where it is one ("strict mode violation: <your locator> resolved to 2 elements", "Timeout
+// 8000ms exceeded"), which names your script's locator and never the page's text. Mail read from a recorder is two steps,
+// its row and then its message view (prove-it, "a browser script of your own"), so a mail that never came reads apart
+// from one that came and was read wrong.
 // A local form view is the same: after the harness or `rer dev` is up, `step('turnovers open', () => page.goto(origin + '/app/turnovers'))`,
 // `step('TEST Cabin opens', () => summary.click())`, then `step('turnover form shows Check-out', checkOut, () => checkOut.waitFor())`,
 // never one `try`/`catch` around the lot that prints `error.name`. A failed step exits the process, so a server of your own
@@ -49,7 +53,8 @@ export const proofSteps = (page, { dir = '.rer/fail' } = {}) => async (what, awa
     const waited = say(awaited !== undefined ? String(awaited) : call ?? 'nothing named');
     let shot = 'none';
     try { mkdirSync(dir, { recursive: true, mode: 0o700 }); shot = resolve(join(dir, `${what.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'step'}-${width}.png`)); await page.screenshot({ path: shot }); chmodSync(shot, 0o600); } catch { shot = 'not saved'; }
-    console.log(`FAILED ${what} at width ${width} (${e.name})${quiet ? '' : `: ${say(e.message)}`} | on ${url} "${title}" headings ${JSON.stringify(headings)} awaited ${waited} screenshot ${shot}`);
+    const kind = String(e.message).match(/^[\w.]+: (?:Error: )?(strict mode violation: .*? resolved to \d+ elements|Timeout \d+ms exceeded)/)?.[1];
+    console.log(`FAILED ${what} at width ${width} (${e.name})${quiet ? (kind ? `: ${say(kind)}` : '') : `: ${say(e.message)}`} | on ${url} "${title}" headings ${JSON.stringify(headings)} awaited ${waited} screenshot ${shot}`);
     process.exit(1);
   }
 };
