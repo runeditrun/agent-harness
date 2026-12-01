@@ -16,9 +16,9 @@ What you hold decides where you start (`README.md`, "Start here", has each path 
   has every door the prompt names.
 - **Tools already running**: `skills/manage-on-schedule`.
 
-**A coding agent asked for one tool** (set it up, change it for the company, bring it to a newer release): read the skill for each
+**A coding agent asked for one tool** (set it up, change it for the company, bring it to a newer release, take its data out and back): read the skill for each
 ask before you start it, not this whole file: a change is `skills/make-it-fit`, the deploy `skills/put-it-live`, a newer release
-`skills/take-update`, the owner's walk `skills/prove-it` (`skills/README.md` lists the rest). With a Business, report on it as each
+`skills/take-update`, an export, backup or restore `skills/backup-and-restore`, the owner's walk `skills/prove-it` (`skills/README.md` lists the rest). With a Business, report on it as each
 one ends (`session.report` `working`: change made, deployed, its first mail, update live), not only at the end, so the owner's page
 never reads an old report while the work has moved on.
 
