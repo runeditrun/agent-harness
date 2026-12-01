@@ -22,7 +22,7 @@
 // locator error carries what it matched). Exits 1 when an item fails. Run it from your Playwright folder, as walk.mjs;
 // a change to it passes fixtures/try.mjs before the pack takes it.
 import { createRequire } from 'node:module';
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const a = {}; const argv = process.argv.slice(2);
@@ -38,10 +38,15 @@ const forms = {
   value: /^(fill|choose) "(.+?)" "(.*)"$/, shows: /^shows "(.+)"$/, open: /^open "(\/[^"]*)"$/ };
 const tests = readFileSync(a.steps, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
   .map(l => { const [path, ...items] = l.split('|').map(s => s.trim()); return { path, items: items.filter(Boolean) }; });
-const { chromium } = (() => {   // Playwright as --from's folder (default: this one) holds it: playwright, else the seed's own @playwright/test
-  const from = resolve(a.from || process.cwd()), req = createRequire(join(from, 'walk.cjs'));
-  for (const n of ['playwright', '@playwright/test']) try { return req(n); } catch {}
-  console.error(`no playwright or @playwright/test resolves from ${from}: --from the folder of the seed's test package, or install its pinned version here`); process.exit(2); })();
+const { chromium } = (() => {   // Playwright as --from's folder holds it: playwright, else the seed's own @playwright/test. With no --from: this folder, else the first seed folder (or its test package folder) the company set up that holds it
+  const find = from => { const req = createRequire(join(from, 'walk.cjs'));
+    for (const n of ['playwright', '@playwright/test']) try { return req(n); } catch {} };
+  const kids = d => { try { return readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith('.')).map(e => join(d, e.name)); } catch { return []; } };
+  const cwd = process.cwd(), roots = [...new Set([cwd, join(cwd, '.rer'), resolve(import.meta.dirname, '..')])];
+  const seeds = a.from ? [] : roots.flatMap(kids).flatMap(d => [d, ...kids(d).filter(k => existsSync(join(k, 'package.json')))]);
+  const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
+  if (got) return got;
+  console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
 const ctx = await browser.newContext({ ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}) });
