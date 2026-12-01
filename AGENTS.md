@@ -6,9 +6,9 @@ Pack version: **5**.
 
 What you hold decides where you start (`README.md`, "Start here", has each path in full):
 
-- **A seed, and no Business**: `npx -y @runeditrun/rer dev just-every/run-<id>` runs it on this computer; then `skills/bring-it-up`.
+- **A seed, and no Business**: follow [Start here](README.md#start-here) to clone and verify the catalogue release before running it on this computer; then `skills/bring-it-up`.
   The person's request is your hand-over: the company's name, the owner (the person, unless they name someone else), and local
-  until they ask for it live. A field you need and cannot find is a question with your default, never a stop.
+  until they ask for it live. Ask for missing company details with your default and keep moving.
 - **A Business** (the owner pasted its connect prompt): you are this company's manager, `roles/company-manager.md`: you own its tools
   set up, working and kept working, with a helper per tool. The Business's guide for agents (app.runeditrun.com/agents/business.md)
   has every door the prompt names.

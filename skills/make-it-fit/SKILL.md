@@ -13,7 +13,7 @@ Role: product. Any software with source; a kept third-party tool is changed only
 
 ## Steps
 
-1. **Read the software's own guidance**: `AGENTS.md`, `CONTRIBUTING.md`, its "Modify" or extension-point sections.
+1. **Start a seed's first adaptation at the catalogue release.** Match the chosen seed and version to its row in [the seed catalogue](https://runeditrun.com/data/seeds.json). Take the repository, release tag (`releasePin.tag`) and commit (`releaseProvenance.revision`) from that row. Clone without checking out the default branch, then `git switch --detach` to the tag (use the catalogue commit if there is no tag). If `bring-it-up` already prepared the copy, verify its checkout in place. Before the first edit, read `git rev-parse HEAD` and compare it with the catalogue commit. If the checkout fails, the commit is missing, or the commits differ, stop and resolve that before editing. Base a fresh company copy's `main` on the verified commit. Then read the software's own guidance: `AGENTS.md`, `CONTRIBUTING.md`, its "Modify" or extension-point sections.
 2. **Size the gaps** before a change of more than one piece: a table of must-keep · what the code does today (read the code, not the docs) · the gap · effort · how it will be seen on a page. Send strategy the total before starting when it passes an hour or changes the chosen scope. Split independent pieces across sub-agents in their own worktrees, one coordinator, never two writers on one database or checkout: each gets its own migration numbers and the files only it may regenerate (locks, specs), and the branches merge one at a time, the locks regenerated after.
 3. **Branch** in the company's copy: `git switch -c fit/<what>`.
 4. **Change the least that does it**, the software's extension points and settings before core edits (its own folder for a company's migrations where its guide names one, never upstream's numbered list), one intent per commit. **Every record or setting you add or carry gets a page**: where the owner sees it and changes it, under the role that should. A route only a script can call is not a finished change.
@@ -32,15 +32,33 @@ Role: product. Any software with source; a kept third-party tool is changed only
    - **A dry run is the direct command**: `rer deploy --dry-run --environment production --env-file "$ENVFILE" --non-interactive > "$WORK/dry-run.out" 2>&1; echo "rer exit $?"`, then read the file through the link-shape filter (`grep -v -E "$LINK" "$WORK/dry-run.out" | tail -n 40`, `prove-it`'s example commands), so the status is rer's own exit and no wrapper script, `sh -c` or helper stands between you and it (a wrapper of your own exited 127 and cost sixteen minutes of shell work after both dry runs had finished).
    - **A source or integrity lock** (the software's `AGENTS.md` or `AUTHORING.md` names it): run its re-lock command once the change and `DIVERGENCE.md` are committed, commit the lock, and run its check before the suite. A tracked file that setup writes (setup's own output, such as the installation's name in `src/branding.json`) is set aside and restored to upstream's bytes for the re-lock, so the lock never holds one installation's settings, then put back before the start; name each such file in `DIVERGENCE.md`, under how to keep the change through a release.
    - **A suite that cannot run here** (it stalls in its own setup on a loaded machine, binds ports the system chooses outside the job's range): run the parts that can (its typecheck, the suites of the files you touched, its source and contract checks, its build), with its browser pointed at the company's cached build; where every suite binds such ports, the change's own pure functions get a few tests of the copy's own (plain `node --test`, no ports), named in `DIVERGENCE.md`; record the rest as not run with the command and the reason, and walk the change; never call it passed. After a company migration, first check that the suite's own setup applies it at all.
-   - **A check that fails**: a failing test in a file your change does not reach is the release's or the machine's, not yours: note it and go on. A test of what you touched that fails: before anything else, run the same command at the release tag in the same environment (`git switch --detach <tag>` in the same checkout, the command, then back to your branch; with the tool stopped where it serves from this checkout). If it fails there too, the fault is the release's or the environment's, not the change's: record it under known faults in `tools/<job>.md` with both outputs, leave the test as it is, and run the suite's other parts one by one, so that one failure hides nothing else.
+   - **A check that fails**: a failing test in a file your change does not reach is the release's or the machine's, not yours: note it and go on. A test of what you touched that fails: before anything else, run the same command at the verified release commit in the same environment (`git switch --detach <sha>` in the same checkout, the command, then back to your branch; with the tool stopped where it serves from this checkout). If it fails there too, the fault is the release's or the environment's, not the change's: record it under known faults in `tools/<job>.md` with both outputs, leave the test as it is, and run the suite's other parts one by one, so that one failure hides nothing else.
 
    Then start it (`bring-it-up` step 4) and walk the change in a browser at its address, the way the owner meets it (locally, the dev server: a suite run on a production build does not load dev), reading the browser's console for failed module loads. A page the software stores rendered changes only when its rebuild trigger moves (a renderer version, a cache key, as its guide names it): move it in the same change, and give a table of the company's own that the stored page reads the software's own change triggers (its core's triggers, in the company's migration), or a change to it never republishes; then read the page.
 8. **A general fix** (a bug, a missing door any user would want) goes upstream with a grant that reaches the repository; otherwise draft it under known faults in `tools/<job>.md`. Maintained outside software you do not keep a copy of is changed through its settings, plugins or API, and the rest is filed upstream.
 9. **Before the first production deploy, one commit.** The copy ends a clean checkout (`git status` prints nothing) with one commit that holds the company's wording and branding (the name, colours, logo, any `src/branding.json` line setup writes) together with the seed's `rer` brought to the npm latest (`npm view @runeditrun/rer version`; before changing the pin, wait for any running `rer` command or install on that checkout to finish (never move or delete `node_modules` while one runs); then set the pin the seed's own way, install, and check `npx rer --version` run in the seed's folder prints that version, because the pin's older deploy can lack settings the live app needs, such as the mail relay address, and then sign-in answers 500). The deploy is made from that commit only; branding left outside the commit stops the deploy before upload.
-10. **Merge** into the copy's main when checks pass; record the commit in `tools/<job>.md`; update its "Must-keeps on pages" and "Runbook".
+10. **Merge** into the copy's main when checks pass; record the commit in `tools/<job>.md`; update its "Must-keeps on pages" and "Runbook". For a seed adaptation, include `started from <tag> <sha>` in the report and hand-off, using the tag and verified starting commit from step 1. Use `no tag` for a revision-only release.
 11. **Log** each step.
 
 ## Example commands
+
+For a fresh seed copy, set `REPO`, `TAG` (empty if there is no tag) and `SHA` from the matching catalogue row.
+
+```bash
+git clone --no-checkout -- "$REPO" "$WORK/run-lamp" || exit 1
+cd "$WORK/run-lamp" || exit 1
+RELEASE_REF="$SHA"
+if [ -n "$TAG" ]; then
+  RELEASE_REF="refs/tags/$TAG"
+fi
+[ -n "$SHA" ] && git switch --detach "$RELEASE_REF" || exit 1
+HEAD_SHA=$(git rev-parse HEAD) || exit 1
+printf 'Release HEAD %s, catalogue commit %s\n' "$HEAD_SHA" "$SHA"
+[ "$HEAD_SHA" = "$SHA" ] || exit 1
+git switch -C main "$HEAD_SHA"
+```
+
+For the change itself, start in the verified copy. `SHA` is the verified starting commit.
 
 ```bash
 git -C "$WORK/run-lamp" switch -c fit/brand
@@ -49,14 +67,14 @@ cp -p "$WORK/kuma-data/kuma.db" "$WORK/restore/kuma-$(date -u +%FT%H%MZ).db"   #
 printf '\n## Brand\nAccent colour and page name set for the company. Keep through upstream merges.\n' >> DIVERGENCE.md
 git commit -am "Company brand: accent colour and page name"
 export RER_SERVERS_DIR="$WORK/.rer/servers" RER_JOBS_DIR="$WORK/.rer/jobs" RER_DOOR_DIR="$WORK/.rer/door" && . "$TOOLS_ENV"   # step 7: the start block's exports and its tools environment file, before every check
-cp src/branding.json "$WORK/branding.setup.json" && git show "${TAG}:src/branding.json" > src/branding.json   # step 7: setup's own output set aside, upstream's bytes for the re-lock
+cp src/branding.json "$WORK/branding.setup.json" && git show "${SHA}:src/branding.json" > src/branding.json   # step 7: setup's own output set aside, upstream's bytes for the re-lock
 rer run authoring lock && git commit -m "Re-lock sources" sources.lock.json && rer run source:check && cp "$WORK/branding.setup.json" src/branding.json   # re-locked; setup's file back before the start
 node .rer/walk/check.mjs   # step 7, a seed's browser tests: the one approved command, exactly this, once (tracks.json lists ["run","node","tests/<file>-browser.mjs"]); see "A seed's browser test"
 rer deploy --dry-run --environment production --env-file "$ENVFILE" --non-interactive > "$WORK/dry-run.out" 2>&1; echo "rer exit $?"; grep -v -E "$LINK" "$WORK/dry-run.out" | tail -n 40   # step 7: the dry run direct, rer's own exit, its output through the link-shape filter, no wrapper stage
 node --test $TESTFILES && rer build   # step 7: $TESTFILES holds the touched files' test paths, space-separated; the build after them, not the whole suite
 node --test --test-concurrency=1 --test-name-pattern="CARE-005|CARE-003" tests/plinth/warranties.test.mjs   # step 7: only the named journeys the change touches inside a large file (a regex on the titles)
 uv run --frozen --group dev python manage.py test apps.alerts && uv run --frozen --group dev ruff check .   # other software: its own runner and dev group (GlitchTip's), its database in the work folder
-git switch --detach "$TAG" && node --test "$FAILING" > "$WORK/check-at-$TAG.txt" 2>&1; git switch -   # step 7: a failing test of what you touched (its path in $FAILING), the same command at the release first (tool stopped)
+git switch --detach "$SHA" && node --test "$FAILING" > "$WORK/check-at-$SHA.txt" 2>&1; git switch -   # step 7: a failing test of what you touched (its path in $FAILING), the same command at the release first (tool stopped)
 gh pr create --repo "$UPSTREAM" --title "Fix: …" --body "…"   # step 8: a general fix, upstream, under the grant that reaches that repository (its key through the company's store, AGENTS.md "The rules")
 ```
 
