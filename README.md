@@ -11,7 +11,7 @@ Find your case. Each path ends with the tool running. Open the one skill it name
 
 1. Clone the seed into `run-<id>/`, check out the catalogue tag (or its commit if there is no tag), and verify `git rev-parse HEAD`
    against the catalogue commit before editing, as [make-it-fit step 1](skills/make-it-fit/SKILL.md#steps) shows. Resolve any mismatch
-   before continuing. From that checkout run `npx -y @runeditrun/rer dev` (Node 22+ and Git). Wait for `RER_READY`. `RER_OPEN` is the owner's sign-in link:
+   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer dev` from the checkout (Node 22+ and Git). Wait for `RER_READY`. `RER_OPEN` is the owner's sign-in link:
    give it to the person and keep it out of chat, logs and files.
 2. Read the seed's own `README.md` and `AGENTS.md` in `run-<id>/`, and run `npx -y @runeditrun/rer describe --json` there for setup, checks and deploy.
 3. Put the company's name on it through the seed's setup or settings, and make the one change the company needs.
