@@ -17,6 +17,7 @@ Role: product. Any software with source; a kept third-party tool is changed only
 2. **Size the gaps** before a change of more than one piece: a table of must-keep · what the code does today (read the code, not the docs) · the gap · effort · how it will be seen on a page. Send strategy the total before starting when it passes an hour or changes the chosen scope. Split independent pieces across sub-agents in their own worktrees, one coordinator, never two writers on one database or checkout: each gets its own migration numbers and the files only it may regenerate (locks, specs), and the branches merge one at a time, the locks regenerated after.
 3. **Branch** in the company's copy: `git switch -c fit/<what>`.
 4. **Change the least that does it**, the software's extension points and settings before core edits (its own folder for a company's migrations where its guide names one, never upstream's numbered list), one intent per commit. **Every record or setting you add or carry gets a page**: where the owner sees it and changes it, under the role that should. A route only a script can call is not a finished change.
+   - **Patch small source edits directly.** Use your agent's Edit or `apply_patch` tool on the seed's file, or write a unified diff with the file tool and run `git apply <patch-file>` from the seed checkout. Keep source text in the patch and out of shell command strings.
 5. **Write the intent** in `DIVERGENCE.md` at the copy's root: what changed, why, for whom, which files, how to keep it through an upstream release. Where the software's docs build classifies every tracked Markdown file (a seed's `docs/site.json`), list it there in the same commit, in its GitHub-only list with a reason, or the build refuses it.
 6. **Rehearse on the loaded data**: take a restore point of the local database first, run new migrations on a copy that holds the imported data (same constraints and triggers) as well as on a fresh one, and check the records and their relations survived. Then run the software's export once, and its import into an empty copy at the same commit: a migration that breaks either (a ledger value the archive refuses; an import that predicts the schema from the core migrations alone) is found while the earlier restore point is still current, and until it is fixed (a known fault, drafted upstream) each restore point is a copy of the stopped database folder (`backup-and-restore` step 3). For rules and thresholds, try values just below, at and above each boundary, and read which comparison each metric really uses; match the old tool's behaviour, not its field names.
 7. **Run the software's own checks** for what you touched: for a seed, its typecheck, `rer build` and the test files of the code you changed (`node --test <file>`, or the seed's own script for that path, as its `AGENTS.md` names it), never the whole `rer verify` before a deploy: the whole suite is the seed's CI's, and on a laptop it can take most of an hour and fail on load alone, in files the change never touched, while the deploy waits; other software's own test runner with its pinned dev dependencies (a `pyproject.toml` dev group, `devDependencies`), its lint and its build, against a test database in the work folder (GlitchTip: `manage.py test` on the app you changed, ruff, its frontend's production build and eslint).
@@ -43,11 +44,23 @@ Role: product. Any software with source; a kept third-party tool is changed only
 
 ## Example commands
 
+For a dashboard label, make this hunk with your file-edit tool, or save a unified diff and apply it as in step 4:
+
+```diff
+--- a/src/views/dashboard.ts
++++ b/src/views/dashboard.ts
+@@ -1,3 +1,3 @@
+ export function renderSources(rows: SourceRow[]) {
+-  return shortTable('Sources', 'Source', rows);
++  return shortTable('How guests found us', 'Source', rows);
+ }
+```
+
 ```bash
 git -C "$WORK/run-lamp" switch -c fit/brand
 rer dev --stop && rer export --output "$WORK/restore/lamp-$(date -u +%FT%H%MZ).rer"   # restore point of the loaded local copy, kept in the work folder, never in evidence
 cp -p "$WORK/kuma-data/kuma.db" "$WORK/restore/kuma-$(date -u +%FT%H%MZ).db"   # other software with no export of its own: its database file, copied with the tool stopped
-printf '\n## Brand\nAccent colour and page name set for the company. Keep through upstream merges.\n' >> DIVERGENCE.md
+# Use the file tools for the brand edit (step 4) and its intent in DIVERGENCE.md (step 5).
 git commit -am "Company brand: accent colour and page name"
 export RER_SERVERS_DIR="$WORK/.rer/servers" RER_JOBS_DIR="$WORK/.rer/jobs" RER_DOOR_DIR="$WORK/.rer/door" && . "$TOOLS_ENV"   # step 7: the start block's exports and its tools environment file, before every check
 cp src/branding.json "$WORK/branding.setup.json" && git show "${TAG}:src/branding.json" > src/branding.json   # step 7: setup's own output set aside, upstream's bytes for the re-lock
