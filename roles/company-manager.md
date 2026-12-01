@@ -56,7 +56,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
 - **Claude Code**: the permission prompt is the ask, and in its default mode it comes before most commands, so work the
   `AGENTS.md` "Few asks" way: files read with Read and Grep, each command in its one stable form, one per stage. A command the
   sandbox refused runs again with the Bash tool's sandbox override, which shows him that prompt.
-- **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent finishes first-run (confirm, name, continue) through the minted link itself; the sign-in email and the first-run steps are never handed to the owner.
+- **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent never ticks or presses the first-run screen that link lands on (its confirm and **Finish setup** are the owner's: `put-it-live` step 9), and the report names his way in as `<address>/signin` with his email.
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
   page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
   says (`read_handover` again every 30 seconds). Not given when all else is done: `AGENTS.md`, "Blocked on the owner".

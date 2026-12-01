@@ -1,8 +1,8 @@
 // The test form (skills/prove-it, "Things that act"): a key the tool reveals on its own page goes by the page's own Copy
 // into a form's field inside one headless browser context with clipboard permission, never through this script.
 // usage: node test-form.mjs --steps FILE --base ORIGIN [--link-file FILE | --state FILE] [--page ORIGIN] [--widths 1440]
-//          [--time-zone IANA] [--timeout SECONDS] [--setup JSON]
-// --setup: as walk.mjs's (first-run.mjs): a first-run setup page the sign-in or a page lands on is finished once, then the page reopened.
+//          [--time-zone IANA] [--timeout SECONDS]
+// A first-run setup page the sign-in or a page lands on is the owner's, as in walk.mjs (first-run.mjs): never pressed.
 // --page: the origin of the checker's own TEST page, a loopback address on its port in shared.md; the browser's
 // clipboard is granted there too, as on the base.
 // FILE: one test per line, `<path> | <item> | …`, run in the line's order; lines starting with # are skipped. Items:
@@ -112,12 +112,9 @@ const step = async (item, root) => {   // { ok, said }; anything it cannot find 
 };
 let failed = 0, tried = false;
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
-const firstRunHere = async asked => {   // on a setup route that is not the page asked for: finish it once, say so
-  if (tried) return false;
-  const r = await firstRun(page, { asked, values: a.setup ? JSON.parse(a.setup) : {}, timeout });
-  if (!r) return false;
-  tried = true; console.log(r.said); if (!r.ok) failed++;
-  return r.ok; };
+const firstRunHere = asked => {   // on a setup route that is not the page asked for: the owner's, said once, never pressed
+  const r = tried ? null : firstRun(page, { asked });
+  if (r) { tried = true; console.log(r.said); failed++; } };
 try {
   if (link) {
     try {
@@ -130,7 +127,7 @@ try {
         await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
       }
       console.log(`signed in: landed ${at(page.url())}`);
-      await firstRunHere(null);
+      firstRunHere(null);
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   for (const width of widths) {
@@ -138,7 +135,7 @@ try {
     for (const { path, items } of tests) {
       let status, bad = 0, scope = null;
       status = await open(path);
-      if (await firstRunHere(new URL(path, base).pathname)) status = await open(path);   // redirected to setup: done, then the page asked for
+      firstRunHere(new URL(path, base).pathname);   // redirected to setup: the owner's, left as it is
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const item of String(status).startsWith('error') ? [] : items) {
         const m = item.match(forms.in);
