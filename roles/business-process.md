@@ -24,7 +24,7 @@ The shared grants (zone, mail, organisation) by name, through `creds run`; the h
 3. Create the record repository in the company's organisation (private) when a code grant reaches it; otherwise the record stays a local repository and nothing is pushed. Either way `shared.md` Grants says which, whether it is pushed and who commits it.
 4. `people-and-access` with each product agent as its tool comes up.
 5. `address-and-mail` as each tool comes up, when the hand-over gives a domain or a mail sender.
-6. Use both tools' docs (`git grep -ilE 'integration|webhook|paging' -- '*.md'`) to connect agreed links. Under **Links**, record prerequisites and commands or settings. Trigger the event at its actual source. Match it and any supported recovery on the receiver's page, or record where delivery stopped.
+6. Connect agreed links between the company's tools using both checkouts' docs (`git grep -ilE 'integration|webhook|paging' -- '*.md'`). Under **Links**, record prerequisites and redacted commands or settings. Use `prove-it` to trigger a test at its actual source. Match the event and supported recovery on each receiver's page, recording where delivery stops.
 7. `cut-over`, with the product agent, on the owner's yes for each switch.
 
 After each step: one log line and `shared.md` updated.
@@ -39,4 +39,4 @@ After each step: one log line and `shared.md` updated.
 
 ## Done when
 
-`shared.md` is complete; every grant is proved or asked for; every person in the people table has their own way into each tool they need, with the role they need and no more: the owner's proved by a walker's sign-in through a browser at its address (recorded in `tools/<job>.md`), each named staff member's invitation pending and valid for them as its sender read it back into `tools/<job>.md`, the owner told who must accept it (`people-and-access`), business process reading both and signing in nowhere; each receiver shows its event; addresses answer over HTTPS; mail is proved with DKIM passing where mail is in scope.
+`shared.md` is complete; every grant is proved or asked for; every person in the people table has their own way into each tool they need, with the role they need and no more: the owner's proved by a walker's sign-in through a browser at its address (recorded in `tools/<job>.md`), each named staff member's invitation pending and valid for them as its sender read it back into `tools/<job>.md`, the owner told who must accept it (`people-and-access`), business process reading both and signing in nowhere; each receiver shows its matched event and any supported recovery; addresses answer over HTTPS; mail is proved with DKIM passing where mail is in scope.
