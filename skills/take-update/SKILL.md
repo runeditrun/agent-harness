@@ -31,9 +31,9 @@ From the original checkout (`COPY`), use a fresh `UPDATE_BRANCH` and worktree pa
 ```bash
 cd "$COPY" && git fetch "$UPSTREAM" tag "$TAG" &&
   release_commit=$(git rev-parse "refs/tags/$TAG^{commit}") &&
-  [ "$release_commit" = "$RELEASE_COMMIT" ]   # commit whose publication, signature and checks were verified
-git log --oneline "$BASE..$RELEASE_COMMIT"
-git diff --name-only "$BASE" "$COMPANY_BRANCH"
+  [ "$release_commit" = "$RELEASE_COMMIT" ] &&  # commit whose publication, signature and checks were verified
+  git log --oneline "$BASE..$RELEASE_COMMIT" &&
+  git diff --name-only "$BASE" "$COMPANY_BRANCH"
 ```
 
 Create the rehearsal worktree at the backup's commit.
@@ -63,11 +63,15 @@ For a code rollback, after checking schema compatibility:
 git -C "$COPY" switch --detach --no-overwrite-ignore "$RECORDED_COMMIT"
 ```
 
-After successful rollout, advance the branch from its recorded tip and reattach without changing the running files.
+After successful rollout, advance the unused company branch from its recorded tip and reattach from the tested checkout.
 
 ```bash
-git -C "$COPY" update-ref "refs/heads/$COMPANY_BRANCH" "$TESTED_COMMIT" "$RECORDED_COMMIT" &&
-  git -C "$COPY" switch "$COMPANY_BRANCH"
+CURRENT_COMMIT=$(git -C "$COPY" rev-parse HEAD) &&
+  test "$CURRENT_COMMIT" = "$TESTED_COMMIT" &&
+  WORKTREES=$(git -C "$COPY" worktree list --porcelain) &&
+  ! grep -Fx "branch refs/heads/$COMPANY_BRANCH" <<< "$WORKTREES" &&
+  git -C "$COPY" update-ref "refs/heads/$COMPANY_BRANCH" "$TESTED_COMMIT" "$RECORDED_COMMIT" &&
+  git -C "$COPY" switch --no-overwrite-ignore "$COMPANY_BRANCH"
 ```
 
 ## Traps

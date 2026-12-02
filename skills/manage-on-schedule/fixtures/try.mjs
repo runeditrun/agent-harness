@@ -80,7 +80,7 @@ test('the stopped-state copy is private, verified and refuses a reused destinati
 });
 
 test('the release gate rejects a published tag that does not match the checked commit', async t => {
-  const fetchAndCheck = examples(update).match(/^.*git .*fetch .*\n(?:^ +[^\n]*\n)*/m)[0];
+  const fetchAndCheck = examples(update);
   assert.doesNotMatch(fetchAndCheck, /\bgh\b/);
 
   const directory = await scratch(t);
@@ -95,7 +95,10 @@ test('the release gate rejects a published tag that does not match the checked c
   await git(upstream, ...identity, 'commit', '--quiet', '--allow-empty', '-m', '[skip ci] published');
   const published = await git(upstream, 'rev-parse', 'HEAD');
   await git(upstream, ...identity, 'tag', '-a', 'v2', '-m', 'Release v2');
-  const fetch = commit => bash(fetchAndCheck, { COPY: copy, UPSTREAM: upstream, TAG: 'v2', RELEASE_COMMIT: commit });
+  const fetch = commit => bash(fetchAndCheck, {
+    COPY: copy, UPSTREAM: upstream, TAG: 'v2', RELEASE_COMMIT: commit,
+    BASE: checked, COMPANY_BRANCH: published,
+  });
   await assert.rejects(fetch(checked), { code: 1 });
   await fetch(published);
 });

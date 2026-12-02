@@ -269,14 +269,21 @@ try {
           if (!nth && (found.length > 1 || (found.length && !opened))) panels = ` (${open} of ${found.length} panels open)`;
         } else {
           const all = role === 'text' ? root.getByText(name, { exact: true }).filter({ visible: true }) : named(role, name, root);
+          const control = all.nth(Math.max(nth, 1) - 1);
           const until = Date.now() + timeout;
-          // Pin the control to the document found by the wait. The locator can also match after a redirect.
-          const target = await all.nth(Math.max(nth, 1) - 1).elementHandle({ timeout }).catch(() => null);
-          const onSetup = firstRunHere(null);
-          opened = !onSetup && target !== null &&
-            await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
-          await target?.dispose();
-          if (onSetup) continue walkLines;
+          opened = false;
+          do {
+            // Pin the click to this element. Retry only when the same document replaced it.
+            const target = await control.elementHandle({ timeout: Math.max(1, until - Date.now()) }).catch(() => null);
+            try {
+              if (firstRunHere(null)) continue walkLines;
+              if (!target) break;
+              opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
+              if (opened || !await target.evaluate(el => !el.isConnected).catch(() => false)) break;
+            } finally {
+              await target?.dispose();
+            }
+          } while (Date.now() < until);
           if (!opened) count = await all.count().catch(() => 0);
         }
         const beyond = !opened && nth > 0 && count > 0 && nth > count;   // the control is there, fewer times than #<n>
@@ -290,7 +297,13 @@ try {
       const all = [...want, ...regions.flatMap(r => r.want)];
       await page.waitForFunction(seen, { els: null, want: all }, { timeout }).catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
-      const linkChecks = links.map(({ name, destination, scope }) => ({ name, destination, scope, matches: named('link', name, region(scope)) }));
+      const linkChecks = links.map(check => {
+        const { name, scope } = check;
+        const namedLinks = named('link', name);
+        const root = region(scope);
+        const matches = scope ? named('link', name, root).or(root.and(namedLinks)) : namedLinks;
+        return { ...check, matches };
+      });
       await Promise.all(linkChecks.map(({ matches }) => matches.first().waitFor({ state: 'visible', timeout }).catch(() => {})));
       if (firstRunHere(asked)) continue;
       if ((links.length || absences.length) && typeof status === 'number') {

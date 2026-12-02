@@ -44,6 +44,8 @@ function company(t) {
 const passed = result => assert.equal(result.status, 0, result.stderr || result.stdout);
 const activate = blocks.find(block => /switch --detach[^\n]* "\$TESTED_COMMIT"\n/.test(block));
 assert.ok(activate, 'missing activation example');
+const record = blocks.find(block => block.includes('update-ref'));
+assert.ok(record, 'missing branch advancement example');
 
 test('a dry rehearsal needs no release tag and leaves the company branch at its recorded commit', t => {
   const { worktree, recorded, run } = company(t);
@@ -95,11 +97,38 @@ test('activate the exact commit, preserve data, and advance the branch only on s
   assert.equal(readFileSync(join(copy, 'data.txt'), 'utf8'), 'Original records\nLater records\n');
 
   passed(run(activate, { TESTED_COMMIT: tested }));
-  const record = blocks.find(block => block.includes('update-ref'));
-  assert.ok(record, 'missing branch advancement example');
   passed(run(record, { TESTED_COMMIT: tested }));
   assert.equal(git(copy, 'symbolic-ref', '--short', 'HEAD'), 'company');
   assert.equal(git(copy, 'rev-parse', 'company'), tested);
+});
+
+test('recording the release refuses a checkout that moved after verification', t => {
+  const { copy, recorded, run } = company(t);
+  git(copy, 'commit', '--allow-empty', '-qm', 'Tested update');
+  const tested = git(copy, 'rev-parse', 'HEAD');
+  git(copy, 'reset', '--hard', recorded);
+  git(copy, 'switch', '--detach', tested);
+  git(copy, 'commit', '--allow-empty', '-qm', 'Later checkout change');
+  const later = git(copy, 'rev-parse', 'HEAD');
+
+  assert.notEqual(run(record, { TESTED_COMMIT: tested }).status, 0);
+  assert.equal(git(copy, 'rev-parse', 'HEAD'), later);
+  assert.equal(git(copy, 'rev-parse', 'company'), recorded);
+});
+
+test('recording the release leaves the branch alone when another worktree uses it', t => {
+  const { copy, worktree, recorded, run } = company(t);
+  git(copy, 'switch', '-c', 'tested');
+  writeFileSync(join(copy, 'release.txt'), 'New release\n');
+  git(copy, 'add', 'release.txt');
+  git(copy, 'commit', '-qm', 'Tested update');
+  const tested = git(copy, 'rev-parse', 'HEAD');
+  git(copy, 'switch', '--detach', tested);
+  git(copy, 'worktree', 'add', worktree, 'company');
+
+  assert.notEqual(run(record, { TESTED_COMMIT: tested }).status, 0);
+  assert.equal(git(worktree, 'rev-parse', 'HEAD'), recorded);
+  assert.equal(git(worktree, 'status', '--porcelain'), '');
 });
 
 test('switching versions refuses to overwrite an ignored data path', t => {

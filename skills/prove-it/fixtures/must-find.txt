@@ -46,3 +46,7 @@
 /links.html | Service status | absent "Internal console" | in contentinfo | absent "Service status" | link "Help centre" to "/help" | link "Email support" to "mailto:care@example.invalid"
 # A nested footer has no contentinfo role. Open only its Contacts panel.
 /nested-footer.html | absent "Office directory" | in element "footer" | press summary "Contacts" | Help centre | link "Help centre" to "/help"
+# A disabled placeholder is replaced when the interactive page is ready.
+/late-press.html | press button "Show office hours" | Office hours loaded
+# An element scope includes a matching link at the root of the scope.
+/links.html | in element "a" | link "Email support" to "mailto:care@example.invalid"
