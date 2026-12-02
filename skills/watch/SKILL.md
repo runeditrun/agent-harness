@@ -14,7 +14,7 @@ Every manager pass, scheduled (`manage-on-schedule`) or woken. A tool in the com
 ## Steps
 
 1. **Read what you know**: `tools/<job>.md` (address, live version, known-red list, runbook), your job's log lines since your last pass, your open questions.
-2. **Outside first.** From a separate client, use HTTPS for public addresses. Open the customer page signed out and check the runbook's `Health:` URL, expected status and any redirect target (a seed returns 200 at `/health`). Compare the deployed version and commit with the record, using the tool's version page and deployment record if health omits them. Recheck a failure a minute later before calling it down.
+2. **Outside first.** Check any customer page signed out and the runbook's `Health:` URL from a separate client (HTTPS for public addresses). Compare the status (200 by default), any recorded redirect target, and the version and commit from health or the deployment record. Recheck failure a minute later before calling it down.
 3. **The owner's way in still works**: read the latest walkthrough result for it in `tools/<job>.md`, and ask someone who did not make the change to walk it after any change that touches sign-in. A broken way in is an incident.
 4. **The tool's own signals since your last pass**: alerts, open outages or incidents, failed or held deliveries, dead-lettered jobs, the last scheduled run, errors in its log stream (a short sample, never while a link is in use).
 5. **Must-keeps still hold**: one cheap read per must-keep on the page that shows it (counts only grow; the public page is still public; the person on call now is the one the rota says). A walkthrough by someone who did not build the tool is the full proof; you catch drift between.
@@ -30,10 +30,12 @@ Every token, sign-in, invitation, key between tools, certificate and domain is r
 
 ```bash
 set -o pipefail
-curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{time_total}\n' "$HEALTH_URL"   # the runbook's full Health: URL
-curl -fsS --max-time 10 "$HEALTH_URL" | jq -ec '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'   # for seed JSON
+probe=$(curl -q -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$HEALTH_URL") &&
+  [ "${probe%% *}" = "${EXPECTED_STATUS:-200}" ] &&
+  { [ -z "${EXPECTED_REDIRECT:-}" ] || [ "${probe#* }" = "$EXPECTED_REDIRECT" ]; }   # absolute redirect
+curl -q -fsS --max-time 10 "$HEALTH_URL" | jq -ec '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'   # JSON health
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER"   # only while a grant is open
-git ls-remote --exit-code "$UPSTREAM" "refs/tags/$TAG" "refs/tags/$TAG^{}"   # upstream URL and candidate tag from the runbook and release; ^{} peels annotated tags
+git ls-remote --exit-code "$UPSTREAM" "refs/tags/$TAG" "refs/tags/$TAG^{}"   # published tag; use the peeled commit for an annotated tag
 jq -c '.running[] | {pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
 ```
 
