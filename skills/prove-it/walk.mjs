@@ -70,7 +70,7 @@ if (a.preflight) {   // the browser preflight: no browser starts, so it runs ins
   const exe = chromium.executablePath(), ok = existsSync(exe);
   console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : 'missing'}`);
   process.exit(ok ? 0 : 2); }
-if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (AGENTS.md, "Few asks")`); process.exit(3); }
+if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
 const link = a['link-file'] ? locked(a['link-file']).split(/\s+/).find(w => /^https?:\/\//.test(w)) : null;
 const base = a.base || (link && new URL(link).origin);

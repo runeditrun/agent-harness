@@ -17,7 +17,7 @@ Before any product agent needs a key or the company's cloud account; again whene
 2. **List**: `creds list --json` for keys: each should appear routed and `present`. Where the hand-over grants a cloud account through the company's Business, that access is a grant, not a key (below): `rer business call read_handover --json` lists this computer's grants with their state and gap. A key missing from the store, a key not routed, or a cloud account not yet connected (no `hand_off`, or one `pending` with a gap only he can close) goes into the question (step 5). Never try another way in.
 3. **Prove each grant with one read-only call** (examples below); a grant with no key (a folder and ports on this computer or a server) by a probe file written and removed in the folder, the granted ports free and bindable from inside the session (`nc -z`, then one bind), and the platform's and runtime's versions (the computer's `rer` among them: one that does not load is a host fault, told to whoever starts sessions, `bring-it-up` Traps, "Version drift"); where several jobs share a range, business process writes one band per job in `shared.md` (Addresses) for every range the hand-over fences, local work and a server alike, and one port for the walker's own test targets, before any product agent starts: that table is the one source. Record in `shared.md`: grant, what it reached (account id, organisation, sender domains), mode, proved at.
 4. **Do readiness by API** where the access allows (a cloud grant: as one `rer business run --grant` command): a workers.dev subdomain, a bucket to prove storage is on, a sending domain at the mail provider. Each is a write inside the company's own test account, allowed without asking.
-5. **One question** for everything still missing (a missing key the hand-over's own words already speak to, "carry on without it", is not asked again: his words are the answer, recorded in `shared.md` Grants with the `creds has` check that shows when it arrives): each item with where it opens, the owner's exact click, a check you run without seeing a value (`creds has NAME`; for a cloud account `rer business call read_handover --json`, its `hand_off` state), and what continues after. Record the block (`AGENTS.md`, "Blocked on the owner"), do everything that needs none of it, and end the session: never wait or poll for the key or the access (whoever starts sessions starts a later one).
+5. **One question** for everything still missing (a missing key the hand-over's own words already speak to, "carry on without it", is not asked again: his words are the answer, recorded in `shared.md` Grants with the `creds has` check that shows when it arrives): each item with where it opens, the owner's exact click, a check you run without seeing a value (`creds has NAME`; for a cloud account `rer business call read_handover --json`, its `hand_off` state), and what continues after. Record the block (`operating/record.md`, "Blocked on the owner"), do everything that needs none of it, and end the session: never wait or poll for the key or the access (whoever starts sessions starts a later one).
 6. **Log** one line per grant and one for the question.
 
 ## A cloud grant
@@ -66,6 +66,50 @@ creds run T=CLOUDFLARE_API_TOKEN -- sh -c 'printf "Authorization: Bearer %s\n" "
 ```
 
 Any secret a command takes goes by stdin or a 0600 file it reads, never as an argument, so it never appears in a process list: a header through `printf … | curl -H @-` (`printf` is the shell's own and starts no process), HTTP basic auth from a 0600 netrc file (`curl --netrc-file "$F"`, the file `walk.mjs --netrc-file` reads too). A non-secret setting whose name the store also carries goes after `--` with `env`. Under a grant the wrapper sets `CLOUDFLARE_ACCOUNT_ID` itself, to the grant's account; never pass it, or a token, another way.
+
+
+## Asking through your agent
+
+Where your agent asks the owner before a command (Claude Code in its default mode, Codex outside its sandbox),
+- **Read with the file tools, not the shell**: read and search with your agent's own tools (Claude Code's Read, Grep and Glob),
+  which do not ask inside this folder, never `cat`, `head`, `sed -n`, `grep`, `ls` or `node -e` in a shell command. Write a file
+  with its Write tool, never `cat > file <<EOF`.
+- **One stable command per kind**: write each the same way every time, its prefix first and nothing in front (no `cd … &&`,
+  `export`, `VAR=` or a variable holding the command): rer as above, `npx -y --cache .rer-home/npm @runeditrun/rer@VERSION`
+  with the session's one VERSION written out, never the prompt's `@latest` (where it needs a setting that form
+  lacks, one wrapper made once and always called by the same path, never a second one), every cloud step as
+  `rer business run --grant "$G" -- …`, every report as `rer business call session.report …`.
+- **One command per stage, not per screen** (install, dry run, deploy, sign-in, console set-up, proof): a tool's console steps
+  and walks are tracks of the one `node .rer/walk/check.mjs` (`skills/prove-it`, "The owner allows the browser once").
+- **A browser is asked for before its first launch, never tried inside the sandbox first**: every command that starts a
+  browser (the hosted proof, a local check of a page, a seed's browser tests, a script of your own, which is the track
+  `["run","node","<its path from the folder holding .rer>"]`, its paths checked to exist first) runs as a track of that one `node .rer/walk/check.mjs` (a walker's own
+  `walk.mjs` or `test-form.mjs` command likewise), and its first run is already the approved one. A browser started inside an agent's sandbox dies at start-up (`bootstrap_check_in` permission
+  denied, "Target page, context or browser has been closed", `kill EPERM`), and inside the Codex sandbox `check.mjs`,
+  `walk.mjs` and `test-form.mjs` start none and say so. Codex: run it as its own escalated command, `sandbox_permissions:
+  "require_escalated"`, a one-sentence `justification` ("opens a browser to check the page as a person sees it") and a
+  `prefix_rule` of `["node", ".rer/walk/check.mjs"]`, the folder holding that `.rer` in `workdir`, nothing wrapped around it. Claude Code: its
+  permission prompt for that command is the ask, answered "Yes, and don't ask again"; where its Bash sandbox is on, the run
+  takes the Bash tool's sandbox override, never a `sandbox-exec` of your own (macOS refuses a sandbox inside a sandbox).
+  Only `node .rer/walk/walk.mjs --preflight` runs inside the sandbox: it starts no browser.
+- **Keep investigations short**: one question per command, answered from files with the file tools; a long `cd … && …; …`
+  chain is a new command every time, and no "don't ask again" covers it.
+- **Codex**: run the refused command again with `sandbox_permissions: "require_escalated"`, a one-sentence `justification` (what
+  it does and why the set-up needs it), and a `prefix_rule` that covers the commands of that kind still to come (`["rer",
+  "business"]`, `["npx", "-y", "--cache", ".rer-home/npm", "@runeditrun/rer@VERSION"]` with the session's one VERSION written out), so he approves it once, not per command. Send that command on its own,
+  starting with the prefix (the folder in `workdir`; no script, `cd`, `export` or `VAR=` in front), or Codex offers him only
+  that one script and asks again next time. A shell script you wrote or changed is checked with `bash -n <file>` before you ask
+  (`operating/record.md`, Hygiene), and each seed's stage is its own approved command, not one script for all.
+- **Claude Code**: the permission prompt is the ask, and in its default mode it comes before most commands, so work the
+  `check-access` "Asking through your agent" way: files read with Read and Grep, each command in its one stable form, one per stage. A command the
+  sandbox refused runs again with the Bash tool's sandbox override, which shows him that prompt.
+- **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent never ticks or presses the first-run screen that link lands on (its confirm and **Finish setup** are the owner's: `put-it-live` step 9), and the report names his way in as `<address>/signin` with his email.
+- **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
+  page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
+  says (`read_handover` again every 30 seconds). Not given when all else is done: `operating/record.md`, "Blocked on the owner".
+- **A spent pairing** (the code was used, or the stored credential is missing): start one fresh `rer business connect --business
+  ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt
+  again or to retry. Exit 75 means still waiting: run it again, same code.
 
 ## Traps
 

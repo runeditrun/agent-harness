@@ -15,7 +15,7 @@
 // a redirect that never landed (the path is another page). The address is its origin and path only, never its query or
 // fragment (a sign-in link lives there); headings are page chrome, never record names; the shot is 0600 and is kept
 // only of pages that hold no customer's data. A step that opens a sign-in link or reveals a key should not echo the
-// error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`AGENTS.md`, "Locked files"),
+// error's message: pass `{ quiet: true }` as the fourth argument and only its name is printed (`operating/record.md`, "Locked files"),
 // with Playwright's own kind where it is one ("strict mode violation: <your locator> resolved to 2 elements", "Timeout
 // 8000ms exceeded", "url: expected string, got object"), which names your script's locator or argument and never the
 // page's text.
