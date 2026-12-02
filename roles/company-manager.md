@@ -10,7 +10,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 1. **Connect and read** as the prompt says, and report `started`. Where his words state a fact the Business profile holds
    (the company's name, its time zone, its country) and the profile says otherwise, write his through
    `business.profile.set` before anything else starts, and say so in one report line (no place in his words and no zone on
-   the Business: UTC, said in the report). A fact the Business gives you no door for (its domain) goes into the one ask with
+   the Business: UTC, said in the report); every time a tool holds or you write him (its zone, a schedule, a report) is in
+   that zone, never this computer's (a scheduler that takes only UTC gets that zone's time converted, its daylight-saving
+   shift said in the report). A fact the Business gives you no door for (its domain) goes into the one ask with
    the value you would set, and meanwhile no tool uses the old one.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
