@@ -19,9 +19,12 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name, and the company's website (`read_handover`'s `website.address`) for any start-URL setting its deploy env declares, and the drafts rule of step 3.
    What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Start the helpers first; then,
-   in the background, install one browser into the run's one `PLAYWRIGHT_BROWSERS_PATH` (in every helper's brief, beside
-   its one `RER_HOME`), bounded (`perl -e 'alarm 300; exec @ARGV' …`, one retry). No helper waits for it: until it is
-   there, the walk uses the machine's Chrome.
+   in the background, install the browser into the run's one `PLAYWRIGHT_BROWSERS_PATH` (in every helper's brief, beside
+   its one `RER_HOME`) for each Playwright the checkouts pin, one after another, each bounded (`perl -e 'alarm 300; exec
+   @ARGV' …`, one retry) and with `PLAYWRIGHT_SKIP_BROWSER_GC=1` (a second pin's build then sits beside the first; without
+   it Playwright deletes every build in the folder that no finished install of its own version lists, which took a
+   helper's chromium away mid-run). No helper waits for it: until it is there, the walk uses the machine's Chrome. A
+   helper only reads that folder and installs into it only a build its preflight reports missing, never without that variable.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
    {`address`, `read_by_start`} is the company's live site, written by Start (you cannot write it): fill each seed's
