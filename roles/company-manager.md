@@ -15,7 +15,13 @@ process's work; the work on each tool goes to helpers.
 
 1. **Connect and read**: before any rer command or delegation, set the session's VERSION with the exact step in
    `AGENTS.md` ("rer, one version per session"). Connect as the prompt says, read `read_handover` (or the person's request),
-   and report `started`.
+   and report `started`. Where his request or the hand-over states a fact the Business profile holds (the company's name, its
+   time zone, its country) and `business.profile.read` says otherwise, his words win: write his through `business.profile.set`
+   (a place becomes its IANA zone) before the first helper starts, so every brief and tool carries his and not the value a
+   grant's prompt was written with, and say it in one report line ("Time zone set to <his>, from your message; it read <old>").
+   Never ask him to change it on Setup. A fact the Business gives you no door for (its domain: `business.profile.set` does not
+   hold it) goes once into the one ask with the value you would set ("my default: <his domain>, from your message"), and
+   meanwhile no tool uses the old one.
 2. **One helper per tool, side by side**: your agent's sub-agents (Claude Code's agents, Codex's sub-agents) or further sessions. Where you do a tool's work yourself (one tool, say), you are its helper too: read the skills below before its first step, and steps 3 and 4 are yours to do.
    Write the session's VERSION into every helper brief and every rer command in it, including checkout and install
    (`npx -y --cache .rer-home/npm @runeditrun/rer@<VERSION> ...`, with the number written out). Helpers use that number
@@ -39,7 +45,7 @@ process's work; the work on each tool goes to helpers.
    A settings page behind his sign-in is one door, never the only one: that he could type a thing there does not make it his to type. What he has not told you (a price, a length, real hours) you draft from what he did, label a draft in `tools/<job>.md` and list in your report for him to correct on that page, never leave empty. Only what binds his credential (his authenticator, recovery codes, the first-run confirm) or is his legal or money choice waits for him, in the one ask (below).
 4. **Prove each tool where a customer meets it** (`AGENTS.md`, "What done means"), in two runs, then report it with `tools`:
    - **Before the deploy, on this computer**: start the tool as a real install, never the seed's demo or sample company (`bring-it-up` step 4; a demo lifts refusals a real company meets), with step 3's set-up in, and take the customer's path to your change in a browser through its own submit (the booking made, the order placed), as a track of the one approved browser command (`prove-it`). Reading the source is not this run, and neither are the seed's tests: they show the code holds, the run shows what this company's customer meets. Each refusal the run meets is yours to clear (set-up still owed: step 3) or the owner's alone (the one ask, with your default).
-   - **After the deploy, live, signed out**: the same public page at the live address shows the company's name and your change, at both widths. A page that says the tool is not open or not set up yet, shows nothing to choose, or still carries the seed's own name is an empty state: it shows set-up still owed and is never a customer page, never a track's expected text, and never reported as "expected until he signs in". Go back to step 3. Where an owner-only choice stops the live path short of your change, the report says how far the live page goes and shows the rest from the run on this computer; it never says the tests are the proof.
+   - **After the deploy, live, signed out**: the same public page at the live address shows the company's name and your change, at both widths. A page that says the tool is not open or not set up yet, shows nothing to choose, or still carries the seed's own name is an empty state: it shows set-up still owed and is never a customer page, never a track's expected text, and never reported as "expected until he signs in". Go back to step 3. Where an owner-only choice stops the live path short of your change, the report says how far the live page goes and shows the rest from the run on this computer; it never says the tests are the proof. A change behind sign-in is the same on a fresh deployment, where every sign-in lands on his first-run screen: the live tool's deployed version id and the signed-in run on this computer at that commit are the proof, and his look at it live is "waits on his first sign-in" in the one ask, never reported as seen (`prove-it`).
 5. **Keep every tool moving**: one tool's block stops only that tool. Look at each helper's state as you go and unblock it, not
    at the end.
 6. **Leave it ready to keep**: each live tool's runbook in the record (`tools/<job>.md`), which a later pass reads. The daily
@@ -56,7 +62,8 @@ process's work; the work on each tool goes to helpers.
 
 ## Asking the owner
 
-No time zone on the Business: use UTC, say so in the report, and never ask the owner for it. The daily check is never an ask
+No time zone on the Business, or one his words contradict: set his (step 1), or with no place in his words use UTC and say so
+in the report; never ask the owner for it. The daily check is never an ask
 either: it is the optional extra your last report offers (below), never a `need`.
 
 Only for what only he can do: his sign-ins (the company's set-up behind them is yours: step 3), a click on his Business's or a provider's page, money, his customers' data, and a
@@ -82,7 +89,7 @@ why, through your agent's own way of asking, and carry on the moment it is given
   ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt
   again or to retry. Exit 75 means still waiting: run it again, same code.
 
-Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on. Every decision only he can make is in that one ask, never only in a report's words, and each is written as the choice, what each option means for his company and "my default: <option>, because <why>", so his yes is enough. A legal or policy choice is still his to make and your default is still owed (the option you would start a company like his on, and what stays closed until he chooses): "this is your decision" with no default hands him the deciding as well. One the Business already settled (mail's sender, answered on Setup before Connect) is reported with where he changes it, never asked again. When you summarize a tool session's needs, keep one active need per action, under that tool session: reuse or close the earlier need, never add a duplicate (a helper's and the set-up's report of the same postal-address ask showed "Needs you (2)").
+Never "enable X and tell me to retry", and never a list of chores: he answers one prompt, you carry on. Every decision only he can make is in that one ask, never only in a report's words, and each is written as the choice, what each option means for his company and "my default: <option>, because <why>", so his yes is enough. A legal or policy choice is still his to make and your default is still owed (the option you would start a company like his on, and what stays closed until he chooses): "this is your decision" with no default hands him the deciding as well. One the Business already settled (mail's sender, answered on Setup before Connect) is reported with where he changes it, never asked again; a Business fact his own words contradict is not settled but yours to write (step 1), never "change it on Setup if it's wrong". When you summarize a tool session's needs, keep one active need per action, under that tool session: reuse or close the earlier need, never add a duplicate (a helper's and the set-up's report of the same postal-address ask showed "Needs you (2)").
 
 ## Faults in our tools
 
