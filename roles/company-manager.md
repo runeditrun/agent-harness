@@ -17,7 +17,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    If the domain cannot be set, record the refusal and use temporary addresses. Keep tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
-   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name, and the company's website (`read_handover`'s `website.address`) for any start-URL setting its deploy env declares.
+   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name, and the company's website (`read_handover`'s `website.address`) for any start-URL setting its deploy env declares, and the drafts rule of step 3.
    What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Start the helpers first; then,
    in the background, install one browser into the run's one `PLAYWRIGHT_BROWSERS_PATH` (in every helper's brief, beside
    its one `RER_HOME`), bounded (`perl -e 'alarm 300; exec @ARGV' …`, one retry). No helper waits for it: until it is
@@ -33,7 +33,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    is deployed, then proved on the deployed copy before anyone is told it is live (`prove-it`). Software from outside
    the catalogue is started here as a real install (`bring-it-up` steps 4 to 9), proved, deployed, then seen live,
    signed out, as the company's page with its change on it.
-   Publish the first usable service, timetable or product through the tool's own setup. Preserve existing customer records.
+   Put the first usable service, timetable or product in through the tool's own setup, as drafts (or the seed's own pending state) wherever the seed holds an owner approval over it (read its README and record states to find them); never set an approved or published state yourself, and list in your report what waits on his approval. Preserve existing customer records.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
    wide. Verify it live at both widths with a proof sign-in for the page's role
    (`put-it-live` step 9). Finish each tool's first run through its bootstrap and set customer mail as

@@ -34,7 +34,7 @@ Done is what the owner and a customer meet in a browser at the tool's own addres
 and never stand in for it.
 
 - **Signed out, a customer** finds the company's own page and can use it through its submit (the booking made, the order
-  placed).
+  placed: on the local copy, never as a test record in a live tool).
 - **The change he asked for** works at both widths on the tool's own page. Before any deploy, prove it as `put-it-live`'s 'When' says. Prove a signed-in change with a separate proof sign-in at the role the page requires.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
 - **Mail is proved** by opening the tool's own message itself, never the inbox list: in the recorder or test inbox the set-up named, open the message's own page (the list's link to it: `curl -sS "$INBOX/" | grep -o 'href="[^"]*"'`, then `curl -sS "$INBOX<that link>"`) and check its sender, recipient and subject there; never follow its link. Listing the inbox, the relay's `handed_on` or `mail.sends` is no proof, and no proof mail goes to his address (a tool's own "Email a sign-in link" with it mails his inbox); with no message opened, say "sent, receipt not confirmed".
