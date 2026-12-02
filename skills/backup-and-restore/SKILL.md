@@ -30,11 +30,18 @@ W() { rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh node_modul
 W d1 time-travel info "$DB" --json                        # the current bookmark: the restore point
 W d1 export "$DB" --remote --output "$SCRATCH/$DB-$T.sql"
 W r2 object put "$BUCKET/backups/$DB-$T.sql" --file "$SCRATCH/$DB-$T.sql" --remote
-# With local writers stopped, DATA is one verified physical state directory, separate from WORK.
+```
+
+With local writers stopped, copy each verified physical state directory:
+
+```bash
 POINT="$WORK/restore/state-$T"
 LINKS=$(find "$DATA" -type l -print) && test -d "$DATA" && test -z "$LINKS" &&
   df -k "$WORK" && mkdir -p "$WORK/restore" && mkdir -m 700 "$POINT" &&
   cp -Rp "$DATA" "$POINT/data" && diff -rq "$DATA" "$POINT/data" >/dev/null
+```
+
+```bash
 npm install --cache "$WORK/.npm-cache" --prefix "$WORK/rer-$V" "@runeditrun/rer@$V" &&
   RER_BIN="$WORK/rer-$V/node_modules/@runeditrun/rer/bin/rer.mjs"
 # After preparing the archive CLI, stop dev or preview before exporting.
