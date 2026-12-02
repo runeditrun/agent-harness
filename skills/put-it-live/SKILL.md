@@ -9,7 +9,7 @@ Role: product. Any software, any host the company granted.
 
 ## When
 
-The job's `scope` is `live`, `check-access` proved the host access (for a cloud account connected to the company's Business: the computer paired with its deploy action and the standing access `approved` in `read_handover`'s `hand_off`, its id `$G`), and the software runs locally with its must-keeps on its pages (a real install with the company's set-up in, not the seed's demo). A deploy into the company's test account is allowed without asking; a name customers use today is a `cut-over`, not this.
+The job's `scope` is `live`, `check-access` proved the host access (for a cloud account connected to the company's Business: the computer paired with its deploy action and the standing access `approved` in `read_handover`'s `hand_off`, its id `$G`), and the company's set-up is in the copy, never the seed's demo: for a catalogue release whose clone adds nothing to its tag but the set-up the seed declares (setup answers, deploy settings, the company's own migration, which the deploy applies; `--owner-name` where `rer setup` would have given his name), installed (`rer install`), with no `rer setup` or local start first (`prove-it` proves it on the deployed copy); for any other change or software, also running locally with its must-keeps on its pages. A deploy into the company's test account is allowed without asking; a name customers use today is a `cut-over`, not this.
 
 ## Steps
 
@@ -33,7 +33,7 @@ The job's `scope` is `live`, `check-access` proved the host access (for a cloud 
    - `uncertain-migration-claim`: the cut fell inside a D1 migration (rer runs such a migration again by itself only when it can prove none of it applied; this message means it cannot). Compare the migration's SQL with the database first, then make the repair the message names, through the access.
    - Any other stop names its own next step; where it says to inspect something in the Cloudflare dashboard, read it through the grant instead.
 
-   **A deploy that fails during a D1 migration or import**: fix the cause and run the same deploy again (rer runs the migration again once it proves none of it applied), and never edit `d1_migrations` or run SQL against the tool's database by hand to clear it, except the one repair rer's own message names above. A deploy that fails twice the same way: stop and report it.
+   **A deploy that fails during a D1 migration or import**: fix the cause and run the same deploy again (rer runs the migration again once it proves none of it applied; a company's own migration that no local copy ran first meets the real D1 here, on the tool's first deploy, while it holds no real data: a failed one is fixed in the company's clone and deployed again; one that applied is never edited, and a correction is a new company migration numbered after it; say so in the report), and never edit `d1_migrations` or run SQL against the tool's database by hand to clear it, except the one repair rer's own message names above. A deploy that fails twice the same way: stop and report it.
 
    A command can also wait before it starts. Where the environment sets rer's job-queue load limit, a command that stops `Not started: this computer is busy …` (exit 75), or that its child's expiry cuts while it waits, is the same command run again, through the same access when it ran under one; record the minutes it waited in `tools/<job>.md` and the log.
 

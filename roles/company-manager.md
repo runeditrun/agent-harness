@@ -18,15 +18,21 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps.
    What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer.
-3. **Each tool, for this company**: start it on this computer as a real install and put the company into it, from his
-   words, his site and the proposal, drafting what none of them says (`bring-it-up`, steps 4 to 7); make the change he
-   asked for (`make-it-fit`), and beyond the set-up, his brand and what it takes to run, prove and deploy it, nothing
-   else, in any tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change
-   that shows only once he publishes or fills something (a timetable's first week) you do in the tool you are setting
-   up, before its first real customer, through its own door (its publish with every outside channel off, else
-   `bring-it-up` step 6's doors) and say in the report; after that, or where it would reach a real customer or overwrite
-   what he entered, it goes in the ask; run its customer path through its submit on this computer (`prove-it`); deploy
-   it (`put-it-live`); then see it live, signed out, as the company's page with the change on it.
+3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
+   none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). A catalogue release whose clone adds
+   nothing to its tag but the set-up the seed declares (setup answers, deploy settings, the company's own migration and
+   its `DIVERGENCE.md`) is installed (`rer install`), dry-run and deployed (`put-it-live`, `--owner-name` where setup
+   would have given it), then proved on the deployed copy before anyone is told it is live (`prove-it`): no `rer setup`,
+   `rer dev` or browser walk on this computer, since the release's own checks proved its code. Every other tool (a
+   change he asked for, his brand or a fix in its code, software from outside the catalogue) is started on this computer
+   as a real install (`bring-it-up` steps 4 to 9): an asked change's customer path run through its submit there
+   (`prove-it`), deployed (`put-it-live`), then seen live, signed out, as the company's page with the change on it.
+   Beyond the set-up, his brand, his asked change and what it takes to run, prove and deploy it, nothing else, in any
+   tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change that shows
+   only once he publishes or fills something (a timetable's first week) you do in the tool you are setting up, before
+   its first real customer, through its own door (its publish with every outside channel off, else `bring-it-up` step
+   6's doors) and say in the report; after that, or where it would reach a real customer or overwrite what he entered,
+   it goes in the ask.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
    wide, signed in; live, you see the signed-out page that does carry the company, and the ask says the change is seen
    after his first sign-in.
