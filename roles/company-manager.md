@@ -37,7 +37,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    wide, signed in; live, it is seen at both widths signed in as the agents' operator through `rer signin --as operator`
    (`put-it-live` step 9), never through his first-run screen; only where rer refuses that link is it "waits on his
    first sign-in" in the ask, with the refusal.
-   A page that is not open yet or offers nothing to choose sends you back to the set-up.
+   A page that is not open yet or offers nothing to choose sends you back to the set-up; the tool's `open` in your
+   finished report is `true` only once he has done its finish step and that page takes a customer through, else `false`, and
+   your one ask names that step.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
