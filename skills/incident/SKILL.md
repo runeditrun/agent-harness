@@ -13,26 +13,26 @@ Role: manager of the tool involved; business process when it crosses tools; stra
 
 ## Steps
 
-1. **Log the first signal** with its time and the time you noticed it.
-2. **Confirm from outside.** Safely check the affected path alongside a control (health or another page) twice, a minute apart. For pages, use `prove-it` to check what customers or staff should see on each. Record what failed and what worked. Use the tool's history to bound when it began.
-3. **Find the cause.** Start with recent changes in the record, deployments, settings and audit log. Read the affected resource's state and allow-listed log lines (application and supervisor logs for a local tool). If they point to a dependency, check its state before changing it.
-4. **Reach who must know** under the company's paging policy. Confirm the incident in the pager, opening it there if the integration missed it. If the pager is down or absent, start the incident record (step 9) and use an independent company channel if available. Record who was reached.
+1. **Log the first signal** with its time and when you noticed it in one incident record (step 9).
+2. **Confirm from outside.** Check the failing behaviour alongside a control twice, a minute apart. Keep live checks read-only and rehearse writes in isolation. For pages, use `prove-it` for the affected company and role. Check expected statuses, destinations and visible results. Record both outcomes and bound the onset from history.
+3. **Find the cause.** Check recent changes in the record, deployments, settings and audit log, then resource state and redacted logs, including supervisor logs for local tools. Check implicated dependencies before changing them.
+4. **Reach who must know** under company policy. Link the matching pager incident or open one if due. If the pager is unavailable when a page is due, use an approved independent channel if available. Record who was reached.
 5. **Stabilise with the smallest reversible step**: roll back a deploy, turn a setting back, restart a stuck job, rotate a broken key (`watch`, Access expiries). A restore point before anything that touches data (`backup-and-restore`).
-6. **Catch up what the gap lost.** Count missed alerts, messages or jobs against those recovered. Reuse the sender's dedup key for any alert sent again.
-7. **Customer notice.** When customers were affected, draft what they met in the status tool or, if unavailable, in the incident record. If the owner must approve, send strategy the unpublished draft and a default. Publish only as his policy allows.
-8. **Resolve** once a walker confirms recovery with the same outside checks. Close the tool's incident when reachable. When the pager returns, reconcile the written record without paging again. Close the matching entry or enter it once as resolved.
+6. **Catch up the gap.** Reconcile missed alerts, messages and jobs against delivery and downstream state. Replay only missing work. Reuse original dedup keys and hold any replay that could duplicate an effect. Count recovered and unresolved work.
+7. **Customer notice.** If customers were affected, draft what they met in the status tool or, if unavailable, in the incident record. Where approval is required, send strategy the draft and a default, and wait for the owner's yes. Follow his publication policy.
+8. **Resolve** after a walker repeats the outside checks and confirms recovery. Close matching incidents. Reconcile the pager without re-paging. Create a resolved entry only if it can be done silently. Carry pending pager and status updates in the record and hand-off to the next pass.
 9. **Write what happened** in `incidents/<YYYY-MM-DD>-<slug>.md`: timeline with real times (first signal, noticed, confirmed, stabilised, resolved), cause, what customers met, every change and its undo, what was caught up, follow-ups (an upstream draft, a runbook line, a new `watch` read).
 10. **Tell the owner**, through strategy, one line, no answer needed, for anything customers met or that touched his must-keeps.
 
-**A tool on one computer.** If it still answers, repair the cause in place where possible. If it needs starting, check whether the runbook's start block applies migrations (step 5), then use that block. Compare data counts and the sign-in key's size and modification time with the baseline. Keep the key file and owner's link unopened. Write the record even if someone else restored the tool. See `roles/manager.md` for keeping it up between passes.
+**A tool on one computer.** Use its runbook start when needed. Capture available data counts and the sign-in key's size and modification time before starting. Take a restore point first if startup can migrate (step 5). Compare with pre-start evidence and record gaps. Keep the key file and owner's link unopened. Write up restarts by others. See `roles/manager.md` for keeping it up.
 
 Two failed fix rounds: one question with each option's consequence and a default, and carry on with what you can.
 
 ## Example commands
 
 ```bash
-# In $PAGES, list the affected path and control, one /path | expected text per line. $PW holds Playwright.
-node "$PACK/skills/prove-it/walk.mjs" --from "$PW" --base "$ADDRESS" --pages "$PAGES"
+# $PW is the Playwright folder. In $PAGES list the affected page and control, one /path | expected text per line.
+node "$PACK/skills/prove-it/walk.mjs" --from "$PW" --base "$ADDRESS" --pages "$PAGES"  # add --state "$PROOF_STATE" for a signed-in proof
 rer business run --grant "$G" -- wrangler versions list --name "$WORKER"
 grep -E 'stopped|idle timeout|exit' "$RER_SERVERS_DIR/launches/$LAUNCH_ID/server.log" | tail -5   # a local tool's own stop record, allow-list only
 git switch --detach "$RECORDED_COMMIT"   # roll back a tool deployed with rer: its recorded commit (take-update step 7), then
@@ -52,4 +52,4 @@ rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --env
 
 ## Done when
 
-In a fresh browser at the tool's address, the owner's way in and every must-keep page work again and a signed-out customer meets the right page; the paging tool, where the company has one, shows one incident for the outage, resolved; `incidents/` holds the write-up with real times.
+A fresh browser proves recovery at the tool's address, including the owner's way in, every must-keep and any signed-out customer page. The write-up records real times and the outcome of pager and status updates. Where the pager supports silent reconciliation, it shows one resolved incident.
