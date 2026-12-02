@@ -58,7 +58,7 @@ and never stand in for it.
   never through his first-run screen; where rer refuses that link or the page refuses a member, the ask says it waits
   on his first sign-in, with the refusal quoted.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
-- **Mail is proved** by the message arriving: open the message, never follow its link.
+- **Mail is proved** by the agent itself opening one recorded message per tool that sent mail, never a listing or the relay's `handed_on`: read its recipient and host, never follow its link.
 - **The report says only what you saw**, and its first line is the live-look state. What you did is listed as done and
   never asked of him again; it asks him only for what is his alone or what you could not do. What you assumed is named
   as assumed. A failing check stands and is never loosened.

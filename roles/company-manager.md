@@ -45,6 +45,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
    that tool `stopped` with its own words and your default, and carry on with the others.
 6. **Leave it ready to keep**: each live tool's runbook, `tools/<job>.md`, which a later pass reads.
+7. **His sign-ins, last**: no helper and not you mints an owner sign-in link during set-up (a proof uses its own proof sign-in, `prove-it`); after the final `session.report`, mint one fresh sign-in per tool (`put-it-live` step 9) into his 0600 files, or where a tool mints none, leave its `<address>/signin` in the report, so nothing waiting for him has lapsed when he reads it; the report never says a link expired or tells him to ask each tool for a fresh one.
 
 ## Asking the owner
 
@@ -58,7 +59,7 @@ How to ask through Codex's or Claude Code's own approval, and a spent pairing: `
 
 Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper has ended and every
 helper session you opened is closed (`finished`, or `stopped` with its reason) before your last report, so his page shows
-no agent at work once you report finished; each live tool's runbook is written. Your last report says in plain words
+no agent at work once you report finished; each tool that sent mail has one recorded message an agent opened (`prove-it`, Traps); each live tool's runbook is written. Your last report says in plain words
 what is live (with `tools`), what you and your helpers did, what you assumed (each default you chose, where he changes
 it), what you fixed on the way, and what waits on him (one `need`, or none): only what is his alone (`AGENTS.md`) or
 what no agent could do, never a step a helper's report hands him that was already done. Then, once, as an optional

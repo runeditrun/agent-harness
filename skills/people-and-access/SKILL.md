@@ -40,7 +40,7 @@ node "$WORK/scripts/signin-proof.mjs" --link-file "$EVIDENCE/$JOB/$PERSON-invite
 ## Traps
 
 - **An invitation is the person's own step.** No agent opens one a named person was sent: it is done when read back pending and valid for that person with their role, and their own first sign-in is theirs. Only the owner's and the operator's ways in are proved by a sign-in, landing under the company's name (its workspace, organisation or instance) with the right role.
-- **Links lapse** (15 minutes for some owner grants, 24 hours to 7 days for invitations): record each lifetime; mint the owner's last, when he is told.
+- **Links lapse** (15 minutes for some owner grants, 24 hours to 7 days for invitations): record each lifetime; mint the owner's last, after the final report, one per tool (`roles/company-manager.md` step 7), never during set-up.
 - **A local link is not a live sign-in**: mint again at the live address.
 - **A stand-in owner** (a tool claimed for `<company>-owner@example.com` because the owner's email was not known): when his
   verified email arrives (`read_handover`'s `owner_email`), move each tool's owner to him through the tool's own door, signed in
