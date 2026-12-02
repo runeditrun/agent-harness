@@ -37,7 +37,8 @@ report:
 - **His credentials**: his sign-ins, his authenticator, passkeys and recovery codes, and the confirm and **Finish setup**
   on a tool's first-run screen. An agent never ticks or presses them.
 - **His clicks** on his own pages: approving this computer, connecting a provider, anything that buys.
-- **Money, a new grant, his customers' data and where it lives, and a legal or policy choice.** Your default is still owed.
+- **Money, a new grant, his customers' data and where it lives, and a legal or policy choice.** Your default is still owed,
+  and any money you draft (a price's tax flag, a rate, a currency) already follows it; the choice goes live only on his answer.
 - **A fact only he can know** that nothing he gave states.
 
 Everything else is yours. A fact his words state and the Business has wrong, you correct (`business.profile.set`). A
@@ -52,7 +53,8 @@ and never stand in for it.
 - **Signed out, a customer** finds the company's own page and can use it through its submit (the booking made, the order
   placed).
 - **The change he asked for** shows on the page he asked for it, live, at both widths. Before the deploy, its customer path
-  ran through its submit on this computer on a real install, never the seed's demo.
+  ran in a browser at both widths through its submit on this computer on a real install, never the seed's demo; one only
+  behind his sign-in is seen there signed in, and the ask says he sees it live after his first sign-in.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
 - **Mail is proved** by the message arriving: open the message, never follow its link.
 - **The report says only what you saw**, and its first line is the live-look state. What you assumed is named as assumed. A failing check stands and is never

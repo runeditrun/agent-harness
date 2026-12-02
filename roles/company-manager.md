@@ -19,8 +19,10 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 3. **Each tool, for this company**: start it on this computer as a real install and put the company into it, from his
    words, his site and the proposal, drafting what none of them says (`bring-it-up`, steps 4 to 7); make the change he
    asked for (`make-it-fit`); run its customer path through its submit on this computer (`prove-it`); deploy it
-   (`put-it-live`); then see it live, signed out, as the company's page with the change on it. A page that is not open
-   yet or offers nothing to choose sends you back to the set-up.
+   (`put-it-live`); then see it live, signed out, as the company's page with the change on it. A change only on his
+   signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390 wide, signed in; live,
+   you see the signed-out page that does carry the company, and the ask says the change is seen after his first sign-in.
+   A page that is not open yet or offers nothing to choose sends you back to the set-up.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
