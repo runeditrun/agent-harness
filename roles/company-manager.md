@@ -51,7 +51,8 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    first sign-in" in the ask, with the refusal.
    A page that is not open yet or offers nothing to choose sends you back to the set-up; the tool's `open` in your
    finished report is `true` only once he has done its finish step and that page takes a customer through, else `false`, and
-   your one ask names that step. Say in words how far a signed-out customer got.
+   your one ask names that step; send `open` in the tool's row with `checked_at` and `answered: true` from the check you just
+   ran (`open: true` without them refuses the whole report). Say in words how far a signed-out customer got.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
