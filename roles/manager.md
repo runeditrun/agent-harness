@@ -31,7 +31,7 @@ Something wakes each pass; between passes no model runs. Where the owner has add
 - Customers see nothing change that the owner has not chosen.
 - A quiet pass is one log line. Improvements you notice go to strategy as proposals, not changes.
 - Two failed fix rounds on one problem: one question with a default, and carry on.
-- What is the owner's (spend such as a paid plan, his customers' data, a cutover, his sign-in) is one `need` with your default, raised once; never improvise around it (no other account, no trimmed data, no tool switched off to fit under a limit). A cause that clears by itself at a known time (a free daily limit, at 00:00Z) is confirmed, recorded and left: the watch wakes a session if the tool is still down after it.
+- What is the owner's (spend such as a paid plan, his customers' data, a cutover, his sign-in) is one `need` per action with `need.default`, raised once; never improvise around it (no other account, no trimmed data, no tool switched off to fit under a limit). A cause that clears by itself at a known time (a free daily limit, at 00:00Z) is confirmed, recorded and left: the watch wakes a session if the tool is still down after it.
 - Stop what you start, by exact PID, before the pass ends. The tool itself is yours whoever started it (a session or an operator): stop it by its runbook's stop, and where that does not end it, under the hold, by its own exact PID (its command line naming the tool's folder, its start time written down first; TERM, then KILL if the start time is unchanged), logged.
 - Keep the start contract in `tools/<job>.md` current (below): a start that changes is a start the next manager runs.
 

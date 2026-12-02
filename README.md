@@ -28,8 +28,8 @@ Open next: [`skills/bring-it-up`](skills/bring-it-up/SKILL.md). Then [`make-it-f
 You are the company's manager: [`roles/company-manager.md`](roles/company-manager.md). You own the outcome, every tool the owner
 chose set up, working and kept working; the prompt's commands are your tools. Connect as the prompt says, read
 `rer business call read_handover --json`, and start a helper per tool with the prompt's rer version written into its brief. Deploy only through `rer business run --grant <id> -- <command>`,
-and report to the Business as each step ends (`session.report`). On a block, find the cause and fix it or go round it; ask the
-owner only what only he can do, once, through your agent's own approval prompt.
+and report to the Business as each step ends (`session.report`). On a block, find the cause and fix it or go round it.
+Report each owner-only action once with its `need.default`. Ask through your agent's own approval prompt for a command that needs it.
 
 Open next: [`roles/company-manager.md`](roles/company-manager.md), then the Business's guide, [app.runeditrun.com/agents/business.md](https://app.runeditrun.com/agents/business.md).
 
