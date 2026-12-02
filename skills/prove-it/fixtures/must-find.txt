@@ -42,3 +42,7 @@
 /repeat.html | in article "Imogen Example" | press summary "Contact methods and notification rules" | imogen-sms (test)
 /repeat.html | press button "Edit Checkout errors" #2 | Rule form open
 /repeat.html | in region "Per-project rules" | press button "Edit Checkout errors" | Rule form open
+# Read visible contacts at their destination without following them. Text can be absent in one region and present elsewhere.
+/links.html | Service status | absent "Internal console" | in contentinfo | absent "Service status" | link "Help centre" to "/help" | link "Email support" to "mailto:care@example.invalid"
+# A nested footer has no contentinfo role. Open only its Contacts panel.
+/nested-footer.html | absent "Office directory" | in element "footer" | press summary "Contacts" | Help centre | link "Help centre" to "/help"
