@@ -12,8 +12,12 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    `business.profile.set` before anything else starts, and say so in one report line (no place in his words and no zone on
    the Business: UTC, said in the report); every time a tool holds or you write him (its zone, a schedule, a report) is in
    that zone, never this computer's (a scheduler that takes only UTC gets that zone's time converted, its daylight-saving
-   shift said in the report). A fact the Business gives you no door for (its domain) goes into the one ask with
-   the value you would set, and meanwhile no tool uses the old one.
+   shift said in the report). If he gave the company's domain and `read_handover` shows `primary_domain` empty or wrong,
+   set it with `rer business call business.domain.set --domain <name>` (bare domain). It returns the TXT record for proof.
+   If the door refuses for a missing Domains tick, report the permission ask in `check-access`. If it refuses a
+   proven domain, report the mismatch and default to temporary addresses. Point him to Settings → Domain to review
+   the saved name. The owner can change an email-proven domain there. DNS TXT or Cloudflare proof locks the change.
+   Keep the tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps.
@@ -45,9 +49,8 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    wide, signed in; live, it is seen at both widths signed in as the agents' operator through `rer signin --as operator`
    (`put-it-live` step 9), never through his first-run screen; only where rer refuses that link is it "waits on his
    first sign-in" in the ask, with the refusal.
-   A page that is not open yet or offers nothing to choose sends you back to the set-up; the tool's `open` in your
-   finished report is `true` only once he has done its finish step and that page takes a customer through, else `false`, and
-   your one ask names that step.
+   If the customer page is closed or offers nothing to choose, finish the set-up within your access. Say in words how
+   far a signed-out customer got and name any finish step the owner still owes.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
@@ -57,20 +60,20 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 
 ## Asking the owner
 
-Only what `AGENTS.md` names as his alone, once, as one need, each choice written from `bring-it-up` step 6's template
-(`<the step he takes>; <the choice>: my default: <X>, because <Y>`, the because never empty), the steps being those he
-takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by running the
-customer path. The need's `because` is required (the Business refuses a need without it, at `need.because`): in the
-owner's words, why this waits on him and not on you, one line per tool when the tools wait for different reasons; it
-shows as "Why you: ..." on his Setup and Overview. A move-in the seed's own import door blocks for lack of access you do not hold (a workspace session, an Import permission) is this need too, naming the grant or export, never a report of prose (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+Gather the steps that are his alone from the customer path and name the tool when the action is for one. Report each
+action once with its `need.default` and `need.because` (`check-access`, "A need"). Explain in his words why the action
+waits on him, one line per tool when the reasons differ. The Business refuses a missing `need.because` and shows the
+reason as "Why you: ..." on Setup and Overview. If an import is blocked, name the missing grant or export
+(`move-data-in` step 1). Carry on with the rest, checking again every 30 seconds where the guide says to.
 How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
 
 ## Done when
 
-Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper has ended and every
-helper session you opened is closed (`finished`, or `stopped` with its reason) before your last report, so his page shows
-no agent at work once you report finished; each tool that sent mail has one recorded message an agent opened (`prove-it`, Traps); each live tool's runbook is written. Your last report says in plain words
+Every chosen tool is live and proved or has a reported hold. If only the owner's action remains, report `finished`
+with its `need` and default. If the work failed, report `stopped` with the reason. Close each helper's session before
+your last report, so his page shows no agent at work once you report finished. Keep each live runbook and open one recorded message per tool that sent mail (`prove-it`).
+Your last report says in plain words
 what is live (with `tools`), what you and your helpers did, what you assumed (each default you chose, where he changes
-it), what you fixed on the way, and what waits on him (one `need`, or none): only what is his alone (`AGENTS.md`) or
-what no agent could do, never a step a helper's report hands him that was already done. Then, once, as an optional
+it), what you fixed on the way, and what waits on him. Include only what is his alone (`AGENTS.md`) or what no agent
+could do, and leave out steps a helper has already done. Then, once, as an optional
 extra and never a need: the daily check (`skills/manage-on-schedule`), what it does and the one thing he says to add it.

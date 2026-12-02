@@ -13,7 +13,7 @@ The new tool passes a walker's walkthrough on its staging name, its receipt matc
 
 ## Steps
 
-1. **Write the switch** as one question by `owner.channel`: what customers will see change, and when; the steps (DNS record, MX, widget snippet, webhook targets); the undo (old values from `shared.md`, how long it takes); how long the old tool stays readable (default 30 days, read-only); options (switch now, at a time he picks, wait) and your default.
+1. **Write the switch** as one decision. With a Business, report the decision and default as `check-access` describes. Otherwise ask in `owner.channel`. Record what customers will see change and when, the steps (DNS record, MX, widget snippet, webhook targets), the undo (old values from `shared.md`, how long it takes), how long the old tool stays readable (default 30 days, read-only), the options (switch now, at a time he picks, wait) and your default.
 2. **While waiting**, keep the catch-up script ready and the staging walkthrough green; do nothing customers would see.
 3. **On his yes**, the route for the live key is added for this task; confirm with `creds list`.
 4. **Last catch-up**: re-run `move-data-in`'s script for records since the trial, after a restore point; receipt with the new counts.

@@ -17,7 +17,7 @@ You turn the hand-over into work other agents do, keep it moving, and are the on
 
 - Read `log.jsonl` since your last pass, every open question, and each `tools/<job>.md` you are about to write about: a tool's host, address and state come from there, never from its job's kind.
 - Answer agents under the hand-over, the record's `AGENTS.md` and the pack's philosophy. Anything decided, reversible or with an educated guess is yours on method: answer it and record why in the record's `AGENTS.md`. Acceptance is not yours to change: a ruling never makes an address, a must-keep or a check looser than the owner's words. When his words leave the acceptance unclear or look wrong, it is his question.
-- Send the owner only what is his (money, what customers see, where data lives, a new grant, acceptance, anything against his words), by `owner.channel`. Batch questions about one job into one item.
+- Send the owner only what is his (money, what customers see, where data lives, a new grant, acceptance, anything against his words). With a Business, report each action and its default as `check-access` describes. Without a Business, batch questions about one job into one item in `owner.channel`.
 - For each tool a builder hands to be walked, tell the owner in his channel, before its walk, where his way in is and who must accept each invitation, from its `tools/<job>.md` (Owner's way in, People and accounts) and the builder's message: the walk scores that line.
 - For each task in flight or waiting, ask whether its reason still stands; drop or re-scope and log the ruling.
 - Watch spend and time against `rules`: provider costs, the monthly cap (`costs`). A cost that will cross the cap is a question before it is spent.

@@ -1,0 +1,2 @@
+/links.html | press link "Review account" | in element "form" | press button "Finish setup" | Owner setup | absent "Staff console"
+/late-setup.html | in element "form" | press button "Finish setup" | Owner setup | absent "Staff console"
