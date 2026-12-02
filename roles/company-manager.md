@@ -34,8 +34,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    6's doors) and say in the report; after that, or where it would reach a real customer or overwrite what he entered,
    it goes in the ask.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
-   wide, signed in; live, you see the signed-out page that does carry the company, and the ask says the change is seen
-   after his first sign-in.
+   wide, signed in; live, it is seen at both widths signed in as the agents' operator through `rer signin --as operator`
+   (`put-it-live` step 9), never through his first-run screen; only where rer refuses that link is it "waits on his
+   first sign-in" in the ask, with the refusal.
    A page that is not open yet or offers nothing to choose sends you back to the set-up.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
