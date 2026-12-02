@@ -24,10 +24,10 @@ Role: manager (`roles/manager.md`). Use each tool's runbook for its commands and
    - **Red** means any completed run concluded otherwise. Hold it and name the release and verdict in the report.
    - **Pending** covers the rest, including a missing release run. Check again next pass.
 
-   If publication or workflow evidence is unavailable, record what you verified and hold the update. A Git tag alone proves neither. If the repository runs no workflows, read the notes' checks and ask once, default hold. Leave upstream runs to the maintainer.
+   If publication or workflow evidence is unavailable, record what you verified and hold the update. A Git tag alone proves neither. If the repository runs no workflows, read the notes' checks and report the decision once. Default to keeping the installed version because the release lacks a workflow verdict. Leave upstream runs to the maintainer.
 6. **Take a green release** at its verified commit when the tool is healthy, no runbook hold applies and, for cloud tools, usage is under half of each daily plan limit (`costs` step 2). Follow `take-update` one tool at a time, with its restore point logged before any change. Use the runbook's update under the applicable access and on failure follow `take-update` step 7. Keep the notice and watch for a tool in use (`roles/manager.md`). A customer-visible change his policy reserves waits on his answer.
 7. **Take backups due.** Follow `backup-and-restore` step 3 for the company's recovery window, including a verified stopped-state copy where a local export fails. Record the restore point's path or id in the runbook.
-8. **Report and record.** Report `working` after each change. Use `finished` when there are no unresolved failures or owner decisions, otherwise `stopped` with the outstanding problem. Check the record and Business sessions before raising one `need` with your default. Summarize in words and record each tool's version, changes, holds and restore points. Include every tool's `name`, `product`, `address`, `checked_at` (actual check time) and `answered` (recorded health check passed). Without a Business, write these rows in the local report. With a Business, carry forward `"sign_in_door": true` from its `reported.json` row and omit `sign_in`. Include `open` per `check-access` when the schema (`rer business tools --json`) supports it, and only ask for setup still undone. Send accepted rows as `--tools @<0600 file>`, delete the file and record reporting limits. Keep any unsent rows in the local report. Update `log.jsonl` and affected runbooks, then commit the record.
+8. **Report and record.** Report `working` after each change. Finish when the work is done or only his action remains. Use `stopped` for unresolved failures and say why. Check the record and `read_handover.sessions` before asking. Keep each outstanding action and its default in its own session (`check-access`). Report every tool’s version, customer proof in words, changes, holds and restore point. Send its `name`, `product`, `address`, actual `checked_at` and `answered` (the recorded health check passed). Carry forward `"sign_in_door": true` from its `reported.json` row and omit `sign_in`. Send Business rows with `--tools @<0600 file>`, then delete the file. Keep local or unsent rows in the company record and log any reporting limit. Update the runbooks and commit the record.
 9. **End** temporary checks by their PIDs. Leave a recovered company tool running. A quiet pass takes one log line and one final report.
 
 ## Schedule it
@@ -43,7 +43,7 @@ The computer must be awake at that hour (macOS runs a missed launchd job at the 
 1. On the owner's computer, in a new empty 0700 folder `<f>`: `RER_BUSINESS_STATE_DIR=<f>/state RER_BUSINESS_CREDENTIAL_DIR=<f>/credentials rer business connect --business <id>`, approved in his browser with read and deploy. Business › Computers then lists it; disconnecting it there ends the workflow's access.
 2. `tar -C <f> -c state credentials | base64 | gh secret set RER_BUSINESS_COMPUTER --repo <org>/<repo>`: the credential goes from rer's files into the repository's secrets by a pipe, never shown. Then delete `<f>`.
 3. The model's sign-in, set by the owner in the repository's secrets: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) for Claude Code, or `OPENAI_API_KEY` for Codex.
-4. Run it once from the Actions tab (Run workflow) and read its report on the Business's Setup page.
+4. Run it once from the Actions tab (Run workflow) and read its report on the Business Overview.
 The computer's credential ends after 30 idle days; a daily pass keeps it in use.
 
 ## Traps
@@ -56,4 +56,4 @@ The computer's credential ends after 30 idle days; a daily pass keeps it in use.
 
 ## Done when
 
-The owner's Business Setup and Tools pages, or the local record, show the final report and every tool's check. Each address answers at the recorded version or the report names the outstanding problem. The record holds the pass log and the references to its restore points.
+The Business Overview and Tools page, or the local record, show the report, outstanding actions with defaults and every tool’s check. Each address answers at the recorded version or the report names the outstanding problem. The record holds the pass log and the references to its restore points.
