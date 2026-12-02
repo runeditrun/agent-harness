@@ -17,7 +17,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    If the domain cannot be set, record the refusal and use temporary addresses. Keep tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
-   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name.
+   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name, and the company's website (`read_handover`'s `website.address`) for any start-URL setting its deploy env declares.
    What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Start the helpers first; then,
    in the background, install one browser into the run's one `PLAYWRIGHT_BROWSERS_PATH` (in every helper's brief, beside
    its one `RER_HOME`), bounded (`perl -e 'alarm 300; exec @ARGV' …`, one retry). No helper waits for it: until it is
@@ -25,9 +25,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
    {`address`, `read_by_start`} is the company's live site, written by Start (you cannot write it): fill each seed's
-   set-up answers it answers (a site to watch or embed in, such as an uptime check's start URL) from it and the company's
-   facts before the first deploy, never leaving one empty because the tools' DNS is unchanged. It is live, and it is
-   not a tool's address. A catalogue release whose clone carries
+   set-up answers and any start-URL setting its deploy env declares (read the seed's own env example or README for the name; a site to watch or embed in, such as an uptime check's) from it and the company's
+   facts before the first deploy, never asking him for an address Start read and never leaving one empty because the tools' DNS is unchanged. It is live, and it is
+   not a tool's address. Where the deploy prints a line saying what is now watched, repeat it to him. A catalogue release whose clone carries
    the company's changes (setup answers, deploy settings, content, the company's own migration, his brand, a small code
    change, and its `DIVERGENCE.md`) is installed (`rer install`), passes `put-it-live`'s proof before deploy (its 'When'; never skipped),
    is deployed, then proved on the deployed copy before anyone is told it is live (`prove-it`). Software from outside
