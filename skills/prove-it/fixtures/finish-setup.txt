@@ -1,0 +1,2 @@
+/setup | press checkbox "Account ready" | press button "Finish setup" | Company workspace
+/setup | Company workspace

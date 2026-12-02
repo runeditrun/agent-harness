@@ -13,13 +13,10 @@ Find your case. Each path ends with the tool running. Open the one skill it name
 
 1. Clone the seed into `run-<id>/`, check out the catalogue tag (or its commit if there is no tag), and verify `git rev-parse HEAD`
    against the catalogue commit before editing, as [make-it-fit step 1](skills/make-it-fit/SKILL.md#steps) shows. Resolve any mismatch
-   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer@VERSION dev` from the checkout (VERSION as above) (Node 22+ and Git). Wait for `RER_READY`. `RER_OPEN` is the owner's sign-in link:
-   give it to the person and keep it out of chat, logs and files.
+   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer@VERSION dev` from the checkout (Node 22+ and Git). Wait for `RER_READY` and keep sign-in links in private files.
 2. Read the seed's own `README.md` and `AGENTS.md` in `run-<id>/`, and run `npx -y @runeditrun/rer@VERSION describe --json` there for setup, checks and deploy.
-3. Put the company's name on it through the seed's setup or settings, and make the one change the company needs.
-4. Deploy to the company's own Cloudflare account with `npx -y @runeditrun/rer@VERSION deploy --dry-run`, then `npx -y @runeditrun/rer@VERSION deploy`. The person's own
-   `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` are in the environment they start you in, or they run the deploy themselves.
-   Never ask them to paste a key to you.
+3. Complete first run with the company's settings, make the requested change and prove the customer path.
+4. Run `npx -y @runeditrun/rer@VERSION deploy --dry-run`, then `npx -y @runeditrun/rer@VERSION deploy` with the company's cloud access.
 
 Open next: [`skills/bring-it-up`](skills/bring-it-up/SKILL.md). Then [`make-it-fit`](skills/make-it-fit/SKILL.md) for the change and [`put-it-live`](skills/put-it-live/SKILL.md) for the deploy.
 
@@ -29,13 +26,12 @@ You are the company's manager: [`roles/company-manager.md`](roles/company-manage
 chose set up, working and kept working; the prompt's commands are your tools. Connect as the prompt says, read
 `rer business call read_handover --json`, and start a helper per tool with the prompt's rer version written into its brief. Deploy only through `rer business run --grant <id> -- <command>`,
 and report to the Business as each step ends (`session.report`). On a block, find the cause and fix it or go round it.
-Report each owner-only action once with its `need.default`. Ask through your agent's own approval prompt for a command that needs it.
 
 Open next: [`roles/company-manager.md`](roles/company-manager.md), then the Business's guide, [app.runeditrun.com/agents/business.md](https://app.runeditrun.com/agents/business.md).
 
 **C. You are asked to manage tools that already run.**
 
-Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. For a paired Business whose owner wants a daily schedule, the same skill includes the runner and templates. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
+Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. Set up the daily pass using the runner and templates. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
 
 ## The rest
 

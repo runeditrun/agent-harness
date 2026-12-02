@@ -2,7 +2,7 @@
 // into a form's field inside one headless browser context with clipboard permission, never through this script.
 // usage: node test-form.mjs --steps FILE --base ORIGIN [--link-file FILE | --state FILE] [--page ORIGIN] [--widths 1440]
 //          [--time-zone IANA] [--timeout SECONDS]
-// A first-run setup page the sign-in or a page lands on is the owner's, as in walk.mjs (first-run.mjs): never pressed.
+// To fill and submit setup, name the setup page as the path in the steps file.
 // --page: the origin of the checker's own TEST page, a loopback address on its port in shared.md; the browser's
 // clipboard is granted there too, as on the base.
 // FILE: one test per line, `<path> | <item> | …`, run in the line's order; lines starting with # are skipped. Items:
@@ -25,7 +25,7 @@
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { firstRun } from './first-run.mjs';
+import { confirmSignIn, firstRun } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
@@ -50,7 +50,6 @@ const { chromium } = (() => {   // Playwright as --from's folder holds it: playw
   const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
-if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
 const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch });
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
@@ -69,20 +68,23 @@ const following = async (all, text, nth) => {   // the nth of all after the firs
   for (const h of await all.elementHandles())
     if (await h.evaluate((e, x) => !!(x.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING), anchor) && ++k === Math.max(nth, 1)) return h;
   return 'not found after it'; };
-const step = async (item, root) => {   // { ok, said }; anything it cannot find within --timeout throws, printed by name
+const step = async (item, root, asked) => {   // { ok, said }; anything it cannot find within --timeout throws, printed by name
   let m;
   if ((m = item.match(forms.press))) {
     const [, role, name, n, after] = m, nth = Number(n || 0);
     if (role !== 'summary') {
       const all = (role === 'text' ? root.getByText(name, { exact: true }) : root.getByRole(role, { name, exact: true })).filter({ visible: true });
-      if (after) {
-        await all.first().waitFor({ timeout });
-        const h = await following(all, after, nth);
-        if (typeof h === 'string') return { ok: false, said: h };
-        await h.click({ timeout });
-        return { ok: true, said: 'opened' };
+      if (after) await all.first().waitFor({ timeout });
+      const button = after ? await following(all, after, nth) : await all.nth(Math.max(nth, 1) - 1).elementHandle({ timeout });
+      if (typeof button === 'string') return { ok: false, said: button };
+      try {
+        await button.click({ trial: true, timeout });
+        const redirect = firstRun(page, { asked });
+        if (redirect) return redirect;
+        await button.click({ timeout });
+      } finally {
+        await button.dispose();
       }
-      await all.nth(Math.max(nth, 1) - 1).click({ timeout });
       return { ok: true, said: 'opened' };
     }
     await page.waitForFunction(t => [...document.querySelectorAll('details > summary')].some(e => e.checkVisibility()
@@ -94,17 +96,25 @@ const step = async (item, root) => {   // { ok, said }; anything it cannot find 
     for (const s of pick) if (!await s.evaluate(e => e.parentElement.open)) await s.click({ timeout });
     return pick.length ? { ok: true, said: 'opened' } : { ok: false, said: 'not found' };
   }
-  if ((m = item.match(forms.field))) {
-    const [, verb, label] = m, f = field(root, label);
-    if (verb === 'holds') { const v = await f.evaluate(e => typeof e.value === 'string' && e.value.length > 0, null, { timeout }); return { ok: v, said: v ? 'yes' : 'no' }; }
-    if (verb === 'clear') { await f.fill('', { timeout }); return { ok: true, said: 'cleared' }; }
-    await f.click({ timeout }); await page.keyboard.press('ControlOrMeta+V');
-    return { ok: true, said: 'pasted' };
-  }
-  if ((m = item.match(forms.value))) {
-    const [, verb, label, text] = m, f = field(root, label);
-    if (verb === 'fill') await f.fill(text, { timeout }); else await f.selectOption({ label: text }, { timeout });
-    return { ok: true, said: verb === 'fill' ? 'filled' : 'chosen' };
+  if ((m = item.match(forms.field) || item.match(forms.value))) {
+    const [, verb, label, text] = m;
+    const input = await field(root, label).elementHandle({ timeout });
+    try {
+      if (verb !== 'holds') await input.click({ trial: true, timeout });
+      const redirect = firstRun(page, { asked });
+      if (redirect) return redirect;
+      if (verb === 'holds') {
+        const filled = await input.evaluate(e => typeof e.value === 'string' && e.value.length > 0);
+        return { ok: filled, said: filled ? 'yes' : 'no' };
+      }
+      if (verb === 'paste') await input.press('ControlOrMeta+V', { timeout });
+      else if (verb === 'choose') await input.selectOption({ label: text }, { timeout });
+      else await input.fill(verb === 'clear' ? '' : text, { timeout });
+      const said = { paste: 'pasted', choose: 'chosen', clear: 'cleared', fill: 'filled' };
+      return { ok: true, said: said[verb] };
+    } finally {
+      await input.dispose();
+    }
   }
   if ((m = item.match(forms.shows))) {
     const shown = await root.getByText(m[1]).filter({ visible: true }).first().waitFor({ timeout }).then(() => true, () => false);
@@ -112,24 +122,21 @@ const step = async (item, root) => {   // { ok, said }; anything it cannot find 
   }
   return { ok: false, said: 'not understood' };
 };
-let failed = 0, tried = false;
+let failed = 0, reportedSetup = false;
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
-const firstRunHere = asked => {   // on a setup route that is not the page asked for: the owner's, said once, never pressed
-  const r = tried ? null : firstRun(page, { asked });
-  if (r) { tried = true; console.log(r.said); failed++; } };
+const firstRunHere = asked => {
+  const result = firstRun(page, { asked });
+  if (result && !reportedSetup) { reportedSetup = true; console.log(result.said); }
+  return Boolean(result);
+};
 try {
   if (link) {
     try {
-      const linkPath = new URL(link).pathname;
       await page.goto(link, { waitUntil: 'load', timeout: 60000 });
       await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-      const form = page.locator('form[method="post" i]');   // still on the link's page: a confirm step, press its one button
-      if (new URL(page.url()).pathname === linkPath && await form.count() === 1) {
-        await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), form.locator('button, input[type="submit"]').first().click()]);
-        await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-      }
-      console.log(`signed in: landed ${at(page.url())}`);
-      firstRunHere(null);
+      await confirmSignIn(page, link, timeout);
+      if (firstRunHere(tests[0] ? new URL(tests[0].path, base) : null)) failed++;
+      else console.log(`signed in: landed ${at(page.url())}`);
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   for (const width of widths) {
@@ -137,25 +144,28 @@ try {
     for (const { path, items } of tests) {
       let status, bad = 0, scope = null;
       status = await open(path);
-      firstRunHere(new URL(path, base).pathname);   // redirected to setup: the owner's, left as it is
+      let asked = new URL(path, base);
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const item of String(status).startsWith('error') ? [] : items) {
+        if (firstRunHere(asked)) { bad++; break; }
         const m = item.match(forms.in);
         if (m) { scope = { role: m[1], name: m[2] }; console.log(`${width} ${path} ${item}`); continue; }
         const o = item.match(forms.open);
         if (o) {   // another page in the same tab and context: the TEST page on --page's origin
           let said;
-          try { const s = (await page.goto(new URL(o[1], other?.origin ?? base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-';
+          try { asked = new URL(o[1], other?.origin ?? base);
+            const s = (await page.goto(asked.href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-';
             await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); said = `${s} ${at(page.url())}`; if (!(Number(s) < 400)) bad++;
           } catch (e) { said = `error (${e.name})`; bad++; }
           scope = null; console.log(`${width} ${path} ${item}: ${said}`); continue;
         }
         const root = scope ? page.getByRole(scope.role, scope.name ? { name: scope.name, exact: true } : {}).filter({ visible: true }) : page;
         let r;
-        try { r = await step(item, root); } catch (e) { r = { ok: false, said: e.name === 'TimeoutError' ? 'not found' : `error (${e.name})` }; }
+        try { r = await step(item, root, asked); } catch (e) { r = { ok: false, said: e.name === 'TimeoutError' ? 'not found' : `error (${e.name})` }; }
         if (!r.ok) bad++;
         console.log(`${width} ${path} ${item.replace(forms.value, (s, verb, label) => verb === 'fill' ? `fill "${label}"` : s)}: ${r.said}`);
       }
+      if (!bad && firstRunHere(asked)) bad++;
       if (bad || String(status).startsWith('error')) failed++;
       console.log(`${width} ${path} -> ${status} ${at(page.url())} items=${items.length} failed=${bad}`);
     }

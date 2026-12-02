@@ -1,0 +1,2 @@
+/same-document-setup.html | press button "Finish setup"
+/same-document-setup.html | fill "Company name" "Fixture company"

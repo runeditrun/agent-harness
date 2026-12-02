@@ -14,14 +14,11 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    that zone, never this computer's (a scheduler that takes only UTC gets that zone's time converted, its daylight-saving
    shift said in the report). If he gave the company's domain and `read_handover` shows `primary_domain` empty or wrong,
    set it with `rer business call business.domain.set --domain <name>` (bare domain). It returns the TXT record for proof.
-   If the door refuses for a missing Domains tick, report the permission ask in `check-access`. If it refuses a
-   proven domain, report the mismatch and default to temporary addresses. Point him to Settings → Domain to review
-   the saved name. The owner can change an email-proven domain there. DNS TXT or Cloudflare proof locks the change.
-   Keep the tools off a domain you know is wrong.
+   If the domain cannot be set, record the refusal and use temporary addresses. Keep tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus the mail proof in `AGENTS.md`'s words: the test inbox the owner's words or the set-up name, and that a Business-guide step to send a test mail for his address and take `handed_on` as working is not the proof (no helper presses a tool's own "Email a sign-in link" for him).
-   What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
+   What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
    every helper's brief, so no helper downloads a browser.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
@@ -39,41 +36,16 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    (`put-it-live`), then seen live, signed out, as the company's page with its change on it. For a fresh tool nobody
    reaches yet, its deploy starts once the change is committed and its build passes, with the local run alongside it
    and the live proof cited in the report; for a tool people already use, the local run comes first (`prove-it`).
-   Beyond the set-up, his brand, his asked change and what it takes to run, prove and deploy it, nothing else, in any
-   tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change that shows
-   only once he publishes or fills something (a timetable's first week) you do in the tool you are setting up, before
-   its first real customer, through its own door (its publish with every outside channel off, else `bring-it-up` step
-   6's doors) and say in the report; after that, or where it would reach a real customer or overwrite what he entered,
-   it goes in the ask.
+   Publish the first usable service, timetable or product through the tool's own setup. Preserve existing customer records.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
-   wide, signed in; live, it is seen at both widths signed in as the agents' operator through `rer signin --as operator`
-   (`put-it-live` step 9), never through his first-run screen; only where rer refuses that link is it "waits on his
-   first sign-in" in the ask, with the refusal.
-   If the customer page is closed or offers nothing to choose, finish the set-up within your access. Say in words how
-   far a signed-out customer got and name any remaining finish step. Include `open` with the actual check time and answer (`check-access`).
+   wide. Verify it live at both widths with a proof sign-in for the page's role
+   (`put-it-live` step 9). Finish setup through the seed's bootstrap when needed. Check how far a signed-out customer gets and report the result in the tool’s `open`, `checked_at` and `answered` fields (`check-access`).
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
-   go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
-   that tool `stopped` with its own words and your default, and carry on with the others.
+   go round it. Record a technical failure with the command's own words and keep the other tools moving.
 6. **Leave it ready to keep**: each live tool's runbook, `record/tools/<job>.md`, which a later pass reads from that same record.
-7. **His sign-ins, last**: no helper and not you mints an owner sign-in link during set-up (a proof uses its own proof sign-in, `prove-it`); after the final `session.report`, mint one fresh sign-in per tool (`put-it-live` step 9) into his 0600 files, or where a tool mints none, leave its `<address>/signin` in the report, so nothing waiting for him has lapsed when he reads it; the report never says a link expired or tells him to ask each tool for a fresh one.
-
-## Asking the owner
-
-Gather the steps that are his alone from the customer path and name the tool when the action is for one. Report each
-action once with its `need.default` and `need.because` (`check-access`, "A need"). Explain in his words why the action
-waits on him, one line per tool when the reasons differ. The Business refuses a missing `need.because` and shows the
-reason as "Why you: ..." on Setup and Overview. If an import is blocked, name the missing grant or export
-(`move-data-in` step 1). Carry on with the rest, checking again every 30 seconds where the guide says to.
-How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
+7. **His sign-ins, last.** Use a separate bootstrap or proof sign-in during setup. Mint his personal link after the final report into his 0600 file. For a tool without links, give him its sign-in address.
 
 ## Done when
 
-Every chosen tool is live and proved or has a reported hold. If only the owner's action remains, report `finished`
-with its `need` and default. If the work failed, report `stopped` with the reason. Close each helper's session before
-your last report, so his page shows no agent at work once you report finished. Keep each live runbook and open one recorded message per tool that sent mail (`prove-it`).
-Your last report says in plain words
-what is live (with `tools`), what you and your helpers did, what you assumed (each default you chose, where he changes
-it), what you fixed on the way, and what waits on him. Include only what is his alone (`AGENTS.md`) or what no agent
-could do, and leave out steps a helper has already done. Then, once, as an optional
-extra and never a need: the daily check (`skills/manage-on-schedule`), what it does and the one thing he says to add it.
+Report `finished` when every chosen tool is live and proved. Report a failed job as `stopped` with its cause. Close helper sessions before your last report. List the tools, customer proof, changes and assumptions. Keep a runbook for each tool, open a recorded message for each tool that sent mail and set up the daily check (`skills/manage-on-schedule`).

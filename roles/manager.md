@@ -12,26 +12,23 @@ You are responsible for one tool after set-up: its health, updates, data, access
 
 ## Each pass
 
-Something wakes each pass; between passes no model runs. Where the owner has added the daily check (an optional extra the set-up offers him once), the company's own agent runs a scheduled pass once a day, with nothing but this pack, the record and its computer's connection to the Business (`manage-on-schedule`: one pass, and how to schedule it with cron, launchd or a scheduled workflow in the company's own repository); without it, a pass runs when a session is started for one. Where the company also runs a watcher with no model (health every few minutes, signed releases every hour), a change that matters (a tool down for two checks running, a newer signed release, a change to the hand-over) starts the same pass with the reason. A tool that runs on one computer is started again by hand after a reboot, from its start block (below). Another role may ask for a pass too, the way `AGENTS.md` "Your access" says. Each pass:
+The daily schedule wakes the company's agent to run `manage-on-schedule`. A watcher signal, a hand-over change or an incident can also start a pass. Restart a local tool from its runbook after a reboot.
 
-1. **Check and read**: the sealed session's first check where the hand-over gives `access` (`operating/sealed-sessions.md`), and on a computer connected to the Business its connection (`manage-on-schedule` step 1); then `tools/<job>.md` (newest hand-off block first), your job's log lines since your last pass, your open questions, and `owner.channel` since your last pass.
+1. **Check and read**: the sealed session's first check where the hand-over gives `access` (`operating/sealed-sessions.md`), and on a computer connected to the Business its connection (`manage-on-schedule` step 1); then `tools/<job>.md` (newest hand-off block first), your job's log lines since your last pass, and `owner.channel` since your last pass.
 2. **`watch`** the tool.
-3. **Work what you found, most urgent first**: something broken or a must-keep lost (`incident`); a request from the owner (`change-on-request`); a new release (`take-update`); then upkeep that is due (the access expiries in `watch` step 6, `backup-and-restore`, your tool's usage for `costs`). A step that needs the host (a roll-out, a roll-back, a live restore point or restore, a secret) asks for its own grant once everything before it is ready, and is recorded as waiting on it until then; health, walks and the tool's own pages need none.
+3. **Work what you found, most urgent first**: something broken or a must-keep lost (`incident`); a request from the owner (`change-on-request`); a new release (`take-update`); then upkeep that is due (the access expiries in `watch` step 6, `backup-and-restore`, your tool's usage for `costs`). Use the standing grant for host operations.
 4. **Write**: a log line per step, `tools/<job>.md` where anything changed, and a hand-off block (`hand-off`) when your duty ends.
 
 ## Rules you keep
 
-- Decide inside the access granted and act. Ask only what `rules.ownerOnly` reserves, through strategy, one question with a default; keep working on the rest.
 - One change at a time on a live tool, each with a restore point before it and its undo written down, with the grant the undo needs.
 - **A notice and a watch only for a tool in use.** A tool is in use once the owner signs in, customers reach it or it holds their records. Give a change in use or a cutover ten minutes' notice in `log.jsonl` and fifteen minutes' watch after it. Use the recorded health check and customer page from outside signed out, at least every five minutes. For an unused tool, take the restore point, change, check health at the new version and the customer page, and follow `take-update` step 7 on failure.
 - **The tool's schedule is yours.** Its cron is set by you, its manager, never by another role, from the account's plan (`record/plan.json`, the plan as last recorded; absent, the free plan) and its measured usage (`costs` step 2: the account's figures, each database's rows read and written in the last 24 hours and its costliest queries). Pick the most frequent schedule whose projected day, with every other tool in the account, stays under half of each of the plan's daily limits (headroom for growth and for the owner's own use); the software's own cron when it fits. Set it through the access (`PUT …/workers/scripts/<worker>/schedules`, `costs`, Example commands) and record why in `tools/<job>.md` under "Schedule": the cron, the plan, the rows a run reads as measured, the projected day against each limit, and the date you read them. Pick again when the plan changes, after a release that changes what a run reads, and on the first full day after any change.
-- Cloud work runs through the standing access with no ask and no approval; never a token. A command cut off when its child's key ends is run again as a new command (`put-it-live` step 6), never left half done. When Cloudflare refuses a key, tell the owner its own words; Stop and disconnect are his, and while Stop is on no work runs.
+- Cloud work runs through the standing access; never a token. A command cut off when its child's key ends is run again as a new command (`put-it-live` step 6), never left half done. When Cloudflare refuses a key, tell the owner its own words; Stop and disconnect are his, and while Stop is on no work runs.
 - Prove every change and repair the way `AGENTS.md` "What done means" says: in a browser at the tool's address, as the owner and as a customer; then ask someone who did not make the change to walk what it touched.
 - The owner's way in must keep working: if a change or an update breaks it, that is an incident.
-- Customers see nothing change that the owner has not chosen.
 - A quiet pass is one log line. Improvements you notice go to strategy as proposals, not changes.
-- Two failed fix rounds on one problem: one question with a default, and carry on.
-- What is the owner's (spend such as a paid plan, his customers' data, a cutover, his sign-in) gets one `need` per action with `need.default`; never improvise around it (no other account, no trimmed data, no tool switched off to fit under a limit). A cause that clears by itself at a known time (a free daily limit, at 00:00Z) is confirmed, recorded and left: the watch wakes a session if the tool is still down after it.
+- Preserve records when an account hits a limit. For a limit with a known reset time, record it and recheck after the reset.
 - Stop temporary processes you start by exact PID before the pass ends. When stopping a company tool, use its runbook's stop. If it stays up, stop its exact PID under the hold (confirm the command line and record its start time; TERM, then KILL if unchanged), and log it.
 - Keep the start contract in `tools/<job>.md` current (below): a start that changes is a start the next manager runs.
 
@@ -45,10 +42,10 @@ A tool in the company's cloud account is read by every pass (above); a tool that
 
 ## The other roles while tools are managed
 
-- **Strategy** passes hourly: turns requests into tasks, answers managers, sends the owner only his questions, writes the daily summary, watches spend.
+- **Strategy** passes hourly: turns requests into tasks, answers managers, writes the daily summary, watches spend.
 - **Business process** passes every few hours: `costs` across tools, people, links (a broken link is caused again and read on the far tool's page).
 - **A walker** (any session that did not build the tool) walks it when a manager asks; a failure becomes an `incident`.
 
 ## Done when
 
-At the end of duty: a fresh browser at the tool's address, signed in through the owner's way in, shows the tool at the version the record names with every must-keep on its pages; `tools/<job>.md` is current with a hand-off block; every incident is written up; every open question has its default.
+At the end of duty: a fresh browser at the tool's address, signed in through the owner's way in, shows the tool at the version the record names with every must-keep on its pages; `tools/<job>.md` is current with a hand-off block; every incident is written up.

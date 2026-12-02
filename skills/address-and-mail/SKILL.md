@@ -9,12 +9,12 @@ Role: business process. Any app, any DNS and mail provider the company granted.
 
 ## When
 
-A tool is live on its host's default address and the hand-over gives the company a domain; or its mail sender is not proved. With no domain or no mail in the hand-over, write that in `shared.md` and skip. Names customers use today (the live zone's records, MX) change only after the owner's yes: until then use staging names in the granted zone (for example `status-staging.acme.example`). Under a cloud grant (`check-access`, "A cloud grant") its tools stay on the host's default address (`workers.dev`): no grant carries a zone permission, and never attach a Workers custom domain under one. A name on the company's domain waits for the owner's later decision; write that in `shared.md` and skip.
+Read the company's domain and sender from the hand-over or the Business's domain and mail tools. Test staging names before switching a live name or MX record. For supported Business DNS records use `cloudflare_dns_create` with domain access. Use workers.dev when the account lacks the necessary zone access.
 
 ## Steps
 
 1. **Plan the name** in `shared.md`: tool, name, record type, target, staging or live, under the owner's rule.
-2. **Attach the name**, only once the owner has decided it and granted the zone, the app's own way first: the app's host setting (set it, redeploy with `put-it-live`); a Worker custom domain (`routes` with `custom_domain = true`, or `PUT /accounts/:id/workers/domains`); else a `CNAME` or `A` record through the zone's API.
+2. **Attach the name**, using the company's zone access, the app's own way first: the app's host setting (set it, redeploy with `put-it-live`); a Worker custom domain (`routes` with `custom_domain = true`, or `PUT /accounts/:id/workers/domains`); else a `CNAME` or `A` record through the zone's API.
 3. **Check** over public DNS and HTTPS: `dig +short <name> @1.1.1.1`, `curl -sSI https://<name>/` (valid certificate), `/health` on the new name; then the owner's way in again on the new name (a session on the old host may not carry over).
 4. **Mail sender**: create the sending domain at the provider by API; write the records it returns into the zone by API; then **DMARC**: read `_dmarc.<domain>` over public DNS first (`dig +short TXT _dmarc.<domain> @1.1.1.1`), and for a subdomain sender the organisational domain's too. Any existing `v=DMARC1` record stays exactly as it is: never write, loosen or replace it; check the new sender aligns with it (DKIM `d=` on the domain) so mail passes under that policy. Only with no record at all, add `_dmarc` (`v=DMARC1; p=none; rua=mailto:<owner>`, never weaker than the owner asked, and `p=none` only for a brand-new domain); ask the provider to verify.
 5. **Prove mail** from the app's own page (an invitation, a test notice the owner could send himself) to the test inbox, and check its headers for `dkim=pass` and `spf=pass`.
@@ -36,12 +36,12 @@ dig +short TXT _dmarc.acme.example @1.1.1.1; curl -sSI https://status-staging.ac
 ## Traps
 
 - **Many deploys give only a `workers.dev` address**; attach the company's name to the Worker yourself.
-- **The zone must be active in the same account** as the Worker for a custom domain; a name in another account needs that account's grant, which is a question.
-- **Mail domain verification looks like a browser step**; common providers do it by API with the key. Only an account the company does not have is the owner's.
+- **The zone must be active in the same account** as the Worker for a custom domain; a name in another account needs that account's grant.
+- **Mail domain verification looks like a browser step**; common providers do it by API with the key.
 - **Locally, apps suppress mail**: proof of mail is only on a live sender.
 - **DNS propagation**: poll a public resolver for a few minutes, not a fixed sleep.
 - **Never write `_dmarc` over an existing policy.** An agent writing `p=none` over the owner's `p=quarantine` or `p=reject` opens the domain to spoofing.
-- Never change MX or a live record customers use without the owner's yes; keep the old values for `cut-over`'s undo.
+- Keep the old MX and live DNS records for `cut-over`'s undo.
 
 ## Done when
 

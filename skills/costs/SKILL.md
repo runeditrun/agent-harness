@@ -1,6 +1,6 @@
 ---
 name: costs
-description: Watch spend and usage per tool against the cap and included usage, the agents' own tokens included, and make every new charge a question before it is spent. Use daily, before a billable resource, and when a provider warns.
+description: Watch spend and usage per tool against the cap and included usage, the agents' own tokens included, and identify new charges. Use daily, before a billable resource, and when a provider warns.
 ---
 
 # costs
@@ -15,8 +15,8 @@ In the day's manager pass and before the first deploy in an account: one read of
 
 1. **List what is paid** in `shared.md` "Bills": each plan, subscription and renewal with its monthly price and date, and the provider's included usage per kind (requests, compute, rows read and written, storage, operations), read from its pricing page with the date read.
 2. **Read usage** per tool: the provider's per-resource figures where the access reaches them (D1: `rows_read_24h` and `rows_written_24h` from `d1 info`, with `created_at` for a database younger than a day); else the tools' own counters. One line per tool: today, month to date, projected month. **Then the account's sum against each daily limit**: a free plan's limits are per account per day, not per tool (Workers Free: D1 5,000,000 rows read and 100,000 rows written a day, reset 00:00 UTC). Project a young database from its age, and double it when a cron reads history: such a cost grows each day.
-3. **Compare** the projection with the included usage and `rules.spendCapMonthlyUSD`. Use that grew faster than the company did is a finding for the tool's manager (a runaway cron, a retry loop, a table never pruned): name the query (`d1 insights --sort-by reads`) and the code that runs it, and send it upstream (for a seed, to its maintainers). **Projected past half a free daily limit**: two moves at once, without waiting for the limit. (a) The heaviest tool's manager picks its schedule again by `roles/manager.md`, "The tool's schedule is yours" (the plan's daily limits with headroom, the measured rows a run reads, why recorded in `tools/<job>.md`); a slower cron delays the tool's checks, so the record says what it delays. (b) Ask the owner one question: the paid plan with its price (Workers Paid, $5 a month at the time of writing). Default yes; on the new plan each manager picks its tool's schedule again.
-4. **Before any billable step**, check it fits inside what is already paid; a step that adds a charge is one question with its monthly price and a default, before it is taken.
+3. **Compare** the projection with the included usage and `rules.spendCapMonthlyUSD`. Use that grew faster than the company did is a finding for the tool's manager (a runaway cron, a retry loop, a table never pruned): name the query (`d1 insights --sort-by reads`) and the code that runs it, and send it upstream (for a seed, to its maintainers). **Projected past half a free daily limit**: act before the limit. The heaviest tool's manager picks its schedule again by `roles/manager.md`, "The tool's schedule is yours" (the plan's daily limits with headroom, the measured rows a run reads, why recorded in `tools/<job>.md`); a slower cron delays the tool's checks, so the record says what it delays. Record the price of a paid plan if required.
+4. Use what the company has already paid for. Only the owner can make a new payment.
 5. **Record** and log the totals.
 
 ## Example commands
@@ -36,11 +36,11 @@ W r2 bucket list; W queues list
 
 - **"Included in the plan" has limits per kind**: a minute cron writing every result can cross on rows written while requests stay free. Project each kind.
 - **A free daily limit is shared by every tool in the account, and crossing it stops them all**: past D1's free rows, every D1 call in the account fails until 00:00 UTC (`code: 7500`, "Your account has exceeded D1's free tier daily row read limit"), and every tool there answers 503 from its database layer.
-- **Billing is not readable through a grant**: say so in the record rather than reporting zero. The plan as last recorded is `record/plan.json` (`{"cloudflare": "workers-free" | "workers-paid", "since", "by"}`; absent, Workers Free): the session that learns of a change (his answer to the paid-plan question) writes it.
-- **Every grant needs the owner's click**: do the daily read from the tools' own counters, and read the provider's lists when a grant is already open for other work; never ask him daily for a read.
+- **Billing is not readable through a grant**: say so in the record rather than reporting zero. The plan as last recorded is `record/plan.json` (`{"cloudflare": "workers-free" | "workers-paid", "since", "by"}`; absent, Workers Free): the session that learns of a change writes it.
+- Read usage through standing access or the tools' own counters.
 - **Test resources cost too**: scratch databases and staging installs are listed and removed when their test ends.
 - **Prices change**: re-read the pricing page monthly and date the figures.
 
 ## Done when
 
-`shared.md` "Bills" has every paid item, usage per tool with today, month to date and the projection against the cap, and every charge not yet paid for is a question sent before it was taken.
+`shared.md` "Bills" has every paid item, usage per tool with today, month to date and the projection against the cap.

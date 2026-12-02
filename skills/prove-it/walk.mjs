@@ -5,9 +5,7 @@
 // usage: node walk.mjs --preflight [--from DIR]   (with no --from, from the folder it is run in, else the first seed folder under it that holds Playwright; prints the Playwright it resolves and whether its chromium build is there; starts no browser)
 //        node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
 //          [--widths 1440,390] [--time-zone IANA] [--per-minute N] [--timeout SECONDS] [--out DIR [--shots]] [--save-state FILE]
-// A fresh deployment that sends the sign-in or a page asked for to its one-time setup route (/setup, "Finish setup";
-// first-run.mjs beside it) is the owner's: the walk never ticks its confirm or presses it, prints `first-run setup on /setup
-// is the owner's: not pressed ...` once and counts it a fail.
+// To complete setup, start the track at the setup page and name its controls.
 // --time-zone (the hand-over's, America/New_York) is the browser's time zone, so dates and times read as the owner reads
 // them; without it the computer's.
 // --netrc-file FILE (0600, the file curl reads with the same flag) signs in to pages behind HTTP basic auth (a mail
@@ -56,7 +54,7 @@
 import { createRequire } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { firstRun } from './first-run.mjs';
+import { confirmSignIn, firstRun } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
@@ -71,11 +69,10 @@ const pw = (() => {   // Playwright as --from's folder holds it: playwright, els
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 const { chromium } = pw;
-if (a.preflight) {   // the browser preflight: no browser starts, so it runs inside any sandbox; the same resolution as the walk
+if (a.preflight) {   // the browser preflight: uses the same resolution as the walk
   const exe = chromium.executablePath(), ok = existsSync(exe);
   console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : 'missing'}`);
   process.exit(ok ? 0 : 2); }
-if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
 const link = a['link-file'] ? locked(a['link-file']).split(/\s+/).find(w => /^https?:\/\//.test(w)) : null;
 const base = a.base || (link && new URL(link).origin);
@@ -221,25 +218,10 @@ const holding = async t => { const out = [];   // the landmark roles whose visib
 try {
   if (link) {
     try {
-      const linkPath = new URL(link).pathname;
       await pace(); await page.goto(link, { waitUntil: 'load', timeout: 60000 });
       await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-      const form = page.locator('form[method="post" i]');   // still on the link's page: a confirm step, press its one button
-      if (!firstRunHere(null) && new URL(page.url()).pathname === linkPath && await form.count() === 1) {
-        const confirm = await form.locator('button, input[type="submit"]').first().elementHandle({ timeout });
-        try {
-          if (!firstRunHere(null)) {
-            await confirm.click({ trial: true, timeout });
-            if (!firstRunHere(null)) {
-              await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), confirm.click({ timeout })]);
-              await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-            }
-          }
-        } finally {
-          await confirm.dispose();
-        }
-      }
-      if (!firstRunHere(null)) {
+      await confirmSignIn(page, link, timeout);
+      if (!firstRunHere(pages[0] ? new URL(pages[0].path, base) : null)) {
         console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
         if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
       }
@@ -251,18 +233,18 @@ try {
     walkLines: for (const { line, path, controls, want, regions, orders, absences, links } of pages) {
       await pace(); const b429 = n429, b5xx = n5xx; let status, unopened = 0;
       status = await open(path);
-      const asked = new URL(path, base).pathname;
-      if (firstRunHere(controls.length ? null : asked)) continue;
+      const asked = new URL(path, base);
+      if (firstRunHere(asked)) continue;
       if (controls.length) await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const [role, name, nth, scope] of controls) {
         await pace();
-        if (firstRunHere(null)) continue walkLines;
+        if (firstRunHere(asked)) continue walkLines;
         let opened, panels = '', count = 0; const root = region(scope);
         if (role === 'summary') {   // open each closed one (or the nth alone), once one shows (up to --timeout); pass only when every one pressed is open
           const until = Date.now() + timeout;
           let found;
           do {
-            if (firstRunHere(null)) continue walkLines;
+            if (firstRunHere(asked)) continue walkLines;
             found = await summaries(name, root).catch(() => []);
             const remaining = until - Date.now();
             if (found.length || remaining <= 0) break;
@@ -282,10 +264,10 @@ try {
             // Pin the click to this element. Retry only when the same document replaced it.
             const target = await control.elementHandle({ timeout: Math.max(1, until - Date.now()) }).catch(() => null);
             try {
-              if (firstRunHere(null)) continue walkLines;
+              if (firstRunHere(asked)) continue walkLines;
               if (!target) break;
               const ready = await target.click({ trial: true, timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
-              if (firstRunHere(null)) continue walkLines;
+              if (firstRunHere(asked)) continue walkLines;
               if (ready) {
                 opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
                 break;
