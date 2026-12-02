@@ -19,39 +19,63 @@ The release to take is the newest one GitHub names latest (`gh release view`, ne
 
 1. **Read the release**: notes, `git log --oneline <base>..<tag>`, and the diff for every file `DIVERGENCE.md` names. List new migrations, changed settings or inputs, a moved deploy-tool pin.
 2. **Judge its effect**: fixes and internals are yours. A change customers would see is the owner's where his policy reserves it: do steps 3 to 5, then one question with what changes on screen and a default; roll out on the yes.
-3. **Baseline and restore point.** Walk the running tool as the owner and a signed-out customer. Keep the page list and the texts and figures they see (`prove-it`, `--out`). Record the running version, the commit containing the company's changes and the data restore point in `tools/<job>.md` (`backup-and-restore`). For a local export that needs a stop, restart the original as soon as the export finishes.
-4. **Restore, then merge.** Start an update worktree at the recorded company commit. Restore the old data into an empty, isolated install at that commit (`backup-and-restore` step 4). Use the software's restore and owner setup instructions, with the copy's own stores, settings and ports and external actions off. Walk this copy against the baseline before changing its code. Stop the copy and merge the verified release tag into its update branch. Resolve conflicts by the intent in `DIVERGENCE.md`, retiring changes upstream now covers. Take upstream's release metadata. Regenerate derived files as the software documents. For a source lock, re-lock after the merge commit, commit any change and run its check.
-5. **Prove the upgrade.** On the merged commit, run the software's own tests for the company changes and conflict resolutions, its typecheck and build in the runbook environment (`make-it-fit` step 7). Apply its normal upgrade, including migrations, to the restored data. Confirm the tool serves the tested version or commit and repeat both walks against the baseline, including the owner's way in, every must-keep and every `DIVERGENCE.md` item. A failed check holds the update here.
-6. **Roll out the tested commit.** Give a tool in use or at cutover its ten-minute notice. Locally, stop the original, fast-forward its company branch to the tested commit and run the same upgrade on its existing data and ports. For a hosted install, use the runbook's access (the update grant with a Business) to record the current version and fresh restore point, then deploy the tested commit (`put-it-live` step 6 covers expiry and migration repair). At the original address, read the running version from health or the tool's own page. Repeat the owner and customer walks and have a walker check independently (`prove-it`, "The walker's drop"). Watch a tool in use or at cutover for fifteen minutes.
-7. **On roll-out failure.** Check that the recorded version can read the current schema before switching back. If it cannot, fix forward. A restore that would discard later writes needs the owner's decision with the count. Locally, stop, switch to the recorded commit, restart on the original data and ports. For a rer deployment, switch the checkout that holds `.rer/deploy` and redeploy the recorded commit through the same grant. `wrangler rollback` breaks rer's ownership record and sign-in. Use the host's rollback to the recorded version id only for software it deployed outside rer. Check the restored version and both walks at the original address.
-8. **Record** the outcome in `tools/<job>.md`. On success fast-forward the company branch to the tested commit where still needed, update the upstream base, retired items and `## Source and commit` with the repository and tag now live. On rollback record the restored version and the failed check. Draft upstream any conflict an extension point could avoid.
+3. **Baseline and backup.** Record the running version and its exact company commit in `tools/<job>.md`. Walk as the owner and a signed-out customer (`prove-it`, `--out`). Use the same relative paths and each install's own private sign-ins throughout. Keep the required texts and figures. Use a backup at that commit that is restorable in isolation within the company's allowed storage (`backup-and-restore`). Hold if there is none. Restart the original after any stopped export.
+4. **Restore, then merge.** Start an update worktree at the recorded commit. With separate stores, settings and ports, restrict access and disable external actions before restoring into empty state (`backup-and-restore` step 4). Check the backup counts and samples and walk the restored copy against the baseline. Stop it and merge the verified release tag, or make the empty rehearsal commit. Resolve conflicts by the intent in `DIVERGENCE.md` and retire changes upstream covers. Take upstream's release metadata and regenerate derived files as documented. Commit and check any source re-lock after the merge.
+5. **Prove the upgrade.** On the clean, committed update, run the software's tests for the company changes and conflict resolutions, its typecheck and build (`make-it-fit` step 7). Apply its normal upgrade and migrations to the restored data. Read back the tested version or commit. Repeat both walks at the copy's address against the baseline, including the owner's way in, denied access, every must-keep and every `DIVERGENCE.md` item. Hold on any failure. Clean up the scratch data as in `backup-and-restore` step 4.
+6. **Roll out.** Give a tool in use or at cutover its notice and watch (`roles/manager.md`). Check that the running version, checkout and company branch still match step 3. Rehearse again if they moved. Record a fresh restore point for either install, during the stop if a local export needs it or under the update grant for a hosted tool with a Business. Activate the exact tested commit in the original checkout. Locally, stop before switching and upgrade on the original data and ports. If the switch is refused, restart the original. For a hosted install, deploy from the checkout that keeps the deploy records with the runbook's access (`put-it-live` step 6). At the original address, verify the tested commit or corresponding running version, repeat both walks and have a walker check independently.
+7. **On roll-out failure.** If the recorded code cannot read the current schema, fix forward. Otherwise switch to the recorded commit and restart on the original data and ports, or redeploy it from the checkout that holds `.rer/deploy` with the same access. For other hosted software, use the runbook's rollback to the recorded version. Check that version and both walks. Follow `backup-and-restore` step 5 for data repair. Any loss of later work needs the owner's decision with the count and kind.
+8. **Record.** On success, fast-forward the company branch to the tested commit. Update `tools/<job>.md` and the retired items. Advance the upstream base only for a release and name its repository and live tag in `## Source and commit` for the release watch. On rollback, record the restored version and failed check. Draft upstream any conflict an extension point could avoid.
 
 ## Example commands
 
+From the original checkout (`COPY`), use a fresh `UPDATE_BRANCH` and worktree path (`WT`). For a release, fetch its tag and read the diff for the company changes before rehearsing.
+
 ```bash
-cd "$COPY" && git fetch upstream --tags && gh release view --repo "$(git remote get-url upstream)" --json tagName -q .tagName   # the newest release that is neither a pre-release nor a draft
-git diff --stat "$BASE" "$TAG" -- src/ext/config.ts src/importers/   # the files DIVERGENCE.md names
-git diff --name-only "$BASE" "$TAG" -- migrations/
-node "$PACK/skills/prove-it/walk.mjs" --link-file "$EVIDENCE/proof-link" --pages pages.txt --out "update-$TAG/before"   # step 3, old version still running
-git worktree add -b "update/$TAG" "$WT" "$RECORDED_COMMIT"
-# Restore into the empty worktree (backup-and-restore step 4 has the archive commands), set up and walk it on separate ports.
-git -C "$WT" merge --no-ff "$TAG"   # old copy stopped after its walk
-diff -qr "update-$TAG/before" "update-$TAG/after"   # after upgrading the copy, compare the same pages
-TESTED_COMMIT=$(git -C "$WT" rev-parse HEAD)   # after re-lock, checks and walks on the updated copy
-git -C "$COPY" merge --ff-only "$TESTED_COMMIT"   # step 6, original stopped
-rer business run --grant "$G" -- wrangler deployments list --name "$WORKER" --json   # step 3's live version id, under the update's grant; each Worker
-rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --environment production --env-file "$ENVFILE" --non-interactive   # step 6, behind the D1 wait (put-it-live step 6)
-git switch --detach "$RECORDED_COMMIT"   # step 7, a tool deployed with rer: the commit step 3 noted, in the checkout that holds .rer/deploy
-rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --environment production --env-file "$ENVFILE" --non-interactive   # step 7: the recorded commit redeployed; never wrangler rollback
+git fetch upstream --tags
+git log --oneline "$BASE..$TAG"
+git diff --name-only "$BASE" "$COMPANY_BRANCH"
+```
+
+Create the rehearsal worktree at the backup's commit.
+
+```bash
+git worktree add -b "$UPDATE_BRANCH" "$WT" "$RECORDED_COMMIT"
+git -C "$WT" merge --no-ff "$TAG"   # after restoring, walking and stopping the copy
+git -C "$WT" commit --allow-empty -m "Rehearsal update"   # instead of merging for an empty rehearsal
+TESTED_COMMIT=$(git -C "$WT" rev-parse HEAD)   # after proof passes
+```
+
+After the restore point, switch the original checkout to the tested commit. Proceed with the upgrade only if the switch succeeds.
+
+```bash
+CURRENT_COMMIT=$(git -C "$COPY" rev-parse HEAD) &&
+  test "$CURRENT_COMMIT" = "$RECORDED_COMMIT" &&
+  test "$(git -C "$COPY" rev-parse "refs/heads/$COMPANY_BRANCH")" = "$RECORDED_COMMIT" &&
+  TRACKED_CHANGES=$(git -C "$COPY" status --porcelain --untracked-files=no) &&
+  test -z "$TRACKED_CHANGES" &&
+  git -C "$COPY" merge-base --is-ancestor "$RECORDED_COMMIT" "$TESTED_COMMIT" &&
+  git -C "$COPY" switch --detach --no-overwrite-ignore "$TESTED_COMMIT"
+```
+
+For a code rollback, after checking schema compatibility:
+
+```bash
+git -C "$COPY" switch --detach --no-overwrite-ignore "$RECORDED_COMMIT"
+```
+
+After successful rollout, advance the branch from its recorded tip and reattach without changing the running files.
+
+```bash
+git -C "$COPY" update-ref "refs/heads/$COMPANY_BRANCH" "$TESTED_COMMIT" "$RECORDED_COMMIT" &&
+  git -C "$COPY" switch "$COMPANY_BRANCH"
 ```
 
 ## Traps
 
 - **The software's own checks can take an hour.** Run them on a worktree beside the running tool, not with the tool stopped; stop it only for the switch.
 - **Never rename a migration already applied live**; when upstream and the company used the same number, keep the company's file and let upstream's run as a new one.
-- **Generated files** (lock files, contracts, docs) go stale on a merge; the software's `AGENTS.md` names the regenerating command.
 - **A deploy-tool pin may move**: install the pinned version before the dry run with `rer install`, which runs the seed's pinned pnpm with rer's store (never `npm install`, a global `pnpm` or Corepack in that tree); stop a local dev server holding the checkout first, and an install you stop is waited on until its PID has exited before the next one starts (`make-it-fit` step 7).
-- **Which wrangler**: a bare `wrangler` is the global one on the path, not the checkout's pin, under a grant too. Anything that writes (the host's own rollback of software rer did not deploy, a migration repair, a deploy outside rer) runs the checkout's own pinned wrangler from the checkout, `node_modules/.bin/wrangler`, once `rer install` has installed it; `npx wrangler` silently runs a parent folder's or the global one when the checkout's is missing, and a checkout that pins none uses the global, recorded in `tools/<job>.md`. The global is fine for a read-only listing (step 3's `deployments list`, `versions list`, `d1 list`): it changes nothing.
+- **Which wrangler**: a bare `wrangler` is the global one on the path, not the checkout's pin, under a grant too. Anything that writes (the host's own rollback of software rer did not deploy, a migration repair, a deploy outside rer) runs the checkout's own pinned wrangler from the checkout, `node_modules/.bin/wrangler`, once `rer install` has installed it; `npx wrangler` silently runs a parent folder's or the global one when the checkout's is missing, and a checkout that pins none uses the global, recorded in `tools/<job>.md`. The global is fine for read-only listings.
 - **A Worker settings change made outside rer** (a CPU limit, the usage model) makes a Cloudflare deployment with the same code that rer's ownership record does not know, exactly as `wrangler rollback` does: the next rer verb (`signin`, `deploy` that uploads, removal) refuses `owned-resource-replaced`, and the owner's way in goes with it. Never hand-edit `.rer/deploy/<env>.json`. When it has happened, stop, change nothing more on the Worker, and record a fault for the platform in `tools/<job>.md` (known faults) with the Worker name, the live version and deployment ids, the rer version and the time of the change; ask for the platform's supported path. If the platform has shipped one (a limits input in the deploy plan, or a verb that adopts a settings-only change), use it and say so. Until then the owner's way in is a question with your default, not a repair. Prevention is to make no such change while rer owns the Worker: the setting belongs in the seed's own deploy configuration, released through step 6.
 - **`rer deploy --set-secret` with two or more secrets uploads a copy of the live version that drops the Worker's `limits.cpu_ms`** (rer 0.2.131 and 0.2.134): the copy's script etag changes, rer cannot settle the change, and every later rer verb refuses (`owned-resource-replaced`, `rer signin` "no completed rer deployment") while the CPU limit is back to the default. For a Worker with an explicit limit, change secrets only with a full `rer deploy` that takes them from the deploy env file and the kept `.rer/deploy/<env>.secrets.env`, never `--set-secret` with several names. A one-name `--set-secret` is a PUT and keeps the limit. If it has happened, do not hand-edit the record further: record the fault, and ask the platform for the supported path.
 - **A merge that passes the software's own suite can still drop a company change or a page the owner uses**: the browser walkthrough, not the suite, proves each.
