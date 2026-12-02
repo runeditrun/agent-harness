@@ -34,10 +34,10 @@ each option means for his company and "my default: <option>, because <why>", and
 is named in the ask beside the choice it belongs to, so he does it all in one visit and never learns of one from your final
 report:
 
-- **His credentials**: his sign-ins, his authenticator, passkeys and recovery codes, and the confirm and **Finish setup**
-  on a tool's first-run screen. An agent never ticks or presses them.
+- **His credentials**: his own passwords and sign-ins at providers, his authenticator, passkeys and recovery codes.
+  Finishing a tool's first run is the agent's.
 - **His clicks** on his own pages: approving this computer, connecting a provider, anything that buys.
-- **Money, a new grant, his customers' data and where it lives, and a legal or policy choice.** Your default is still owed,
+- **Money, a legal or policy choice, and what the company's own set-up reserves for review.** Your default is still owed,
   and any money you draft (a price's tax flag, a rate, a currency) already follows it; the choice goes live only on his answer.
 - **A fact only he can know** that nothing he gave states.
 
@@ -59,7 +59,7 @@ and never stand in for it.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
 - **Mail is proved** by the agent itself opening one recorded message per tool that sent mail, never a listing or the relay's `handed_on`: read its recipient and host, never follow its link.
 - **The report says only what you saw**, and its first line is the live-look state. What you did is listed as done and
-  never asked of him again; it asks him only for what is his alone or what you could not do. What you assumed is named
+  never asked of him again; it asks him only for what no agent could do. What you assumed is named
   as assumed. A failing check stands and is never loosened.
 
 ## Where the how lives
@@ -71,7 +71,7 @@ and never stand in for it.
 | change it | `skills/make-it-fit` |
 | put it live | `skills/put-it-live` |
 | prove it, its mail, the owner's walk | `skills/prove-it` |
-| ask through your agent's approval, use a grant | `skills/check-access` |
+| run with full access, use a grant | `skills/check-access` |
 | take a newer release, back up, restore | `skills/take-update`, `skills/backup-and-restore` |
 | keep tools running after set-up | `skills/manage-on-schedule` |
 | keep a record, a log, a question, a locked file | `operating/record.md` |

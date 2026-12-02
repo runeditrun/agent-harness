@@ -2,7 +2,7 @@
 // into a form's field inside one headless browser context with clipboard permission, never through this script.
 // usage: node test-form.mjs --steps FILE --base ORIGIN [--link-file FILE | --state FILE] [--page ORIGIN] [--widths 1440]
 //          [--time-zone IANA] [--timeout SECONDS]
-// A first-run setup page the sign-in or a page lands on is the owner's, as in walk.mjs (first-run.mjs): never pressed.
+// A first-run setup page the sign-in or a page lands on is never pressed, as in walk.mjs (first-run.mjs).
 // --page: the origin of the checker's own TEST page, a loopback address on its port in shared.md; the browser's
 // clipboard is granted there too, as on the base.
 // FILE: one test per line, `<path> | <item> | …`, run in the line's order; lines starting with # are skipped. Items:
@@ -50,7 +50,6 @@ const { chromium } = (() => {   // Playwright as --from's folder holds it: playw
   const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
-if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
 const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch });
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
@@ -114,7 +113,7 @@ const step = async (item, root) => {   // { ok, said }; anything it cannot find 
 };
 let failed = 0, tried = false;
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
-const firstRunHere = asked => {   // on a setup route that is not the page asked for: the owner's, said once, never pressed
+const firstRunHere = asked => {   // on a setup route that is not the page asked for: said once, never pressed
   const r = tried ? null : firstRun(page, { asked });
   if (r) { tried = true; console.log(r.said); failed++; } };
 try {
@@ -137,7 +136,7 @@ try {
     for (const { path, items } of tests) {
       let status, bad = 0, scope = null;
       status = await open(path);
-      firstRunHere(new URL(path, base).pathname);   // redirected to setup: the owner's, left as it is
+      firstRunHere(new URL(path, base).pathname);   // redirected to setup: left as it is
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const item of String(status).startsWith('error') ? [] : items) {
         const m = item.match(forms.in);

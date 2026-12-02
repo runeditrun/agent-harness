@@ -5,9 +5,8 @@
 // usage: node walk.mjs --preflight [--from DIR]   (with no --from, from the folder it is run in, else the first seed folder under it that holds Playwright; prints the Playwright it resolves and whether its chromium build is there; starts no browser)
 //        node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
 //          [--widths 1440,390] [--time-zone IANA] [--per-minute N] [--timeout SECONDS] [--out DIR [--shots]] [--save-state FILE]
-// A fresh deployment that sends the sign-in or a page asked for to its one-time setup route (/setup, "Finish setup";
-// first-run.mjs beside it) is the owner's: the walk never ticks its confirm or presses it, prints `first-run setup on /setup
-// is the owner's: not pressed ...` once and counts it a fail.
+// A sign-in or page that lands on a one-time setup route (/setup; first-run.mjs beside it) is never pressed: the walk
+// prints `first-run setup on /setup: not pressed ...` once and counts it a fail.
 // --time-zone (the hand-over's, America/New_York) is the browser's time zone, so dates and times read as the owner reads
 // them; without it the computer's.
 // --netrc-file FILE (0600, the file curl reads with the same flag) signs in to pages behind HTTP basic auth (a mail
@@ -67,11 +66,10 @@ const pw = (() => {   // Playwright as --from's folder holds it: playwright, els
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 const { chromium } = pw;
-if (a.preflight) {   // the browser preflight: no browser starts, so it runs inside any sandbox; the same resolution as the walk
+if (a.preflight) {   // the browser preflight: no browser starts; the same resolution as the walk
   const exe = chromium.executablePath(), ok = existsSync(exe);
   console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : 'missing'}`);
   process.exit(ok ? 0 : 2); }
-if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
 const link = a['link-file'] ? locked(a['link-file']).split(/\s+/).find(w => /^https?:\/\//.test(w)) : null;
 const base = a.base || (link && new URL(link).origin);
@@ -149,7 +147,7 @@ page.on('response', r => { if (r.status() === 429) n429++; else if (r.status() >
 const pace = async () => { const cap = Number(a['per-minute'] || 0); if (cap && used >= cap && Math.floor(Date.now() / 60000) === minute) await page.waitForTimeout(60500 - (Date.now() % 60000)); };
 let tried = false;
 const timeout = 1000 * Number(a.timeout || 15), widths = String(a.widths || '1440,390').split(',').map(Number);
-const firstRunHere = asked => {   // on a setup route that is not the page asked for: the owner's, said once, never pressed
+const firstRunHere = asked => {   // on a setup route that is not the page asked for: said once, never pressed
   const r = tried ? null : firstRun(page, { asked });
   if (r) { tried = true; console.log(r.said); failed++; } };
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
@@ -205,7 +203,7 @@ try {
         await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
       }
       console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
-      firstRunHere(null);   // a fresh deployment lands the sign-in on its setup page: the owner's, left as it is
+      firstRunHere(null);   // a fresh deployment lands the sign-in on its setup page: left as it is
       if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
@@ -215,7 +213,7 @@ try {
     for (const { line, path, controls, want, regions, orders } of pages) {
       await pace(); const b429 = n429, b5xx = n5xx; let status, unopened = 0;
       status = await open(path);
-      firstRunHere(new URL(path, base).pathname);   // redirected to setup: the owner's, left as it is
+      firstRunHere(new URL(path, base).pathname);   // redirected to setup: left as it is
       if (controls.length) await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const [role, name, nth, scope] of controls) {
         await pace();

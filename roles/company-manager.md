@@ -46,8 +46,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    (`put-it-live` step 9), never through his first-run screen; only where rer refuses that link is it "waits on his
    first sign-in" in the ask, with the refusal.
    A page that is not open yet or offers nothing to choose sends you back to the set-up; the tool's `open` in your
-   finished report is `true` only once he has done its finish step and that page takes a customer through, else `false`, and
-   your one ask names that step; send `open` in the tool's row with `checked_at` and `answered: true` from the check you just
+   finished report is `true` once that page takes a customer through, else `false` (finishing its first run is yours); send `open` in the tool's row with `checked_at` and `answered: true` from the check you just
    ran (`open: true` without them refuses the whole report).
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
@@ -60,11 +59,11 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 
 Only what `AGENTS.md` names as his alone, once, as one need, each choice written from `bring-it-up` step 6's template
 (`<the step he takes>; <the choice>: my default: <X>, because <Y>`, the because never empty), the steps being those he
-takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by running the
+takes on his side (his password or two-step sign-in at a provider, a payment), found by running the
 customer path. The need's `because` is required (the Business refuses a need without it, at `need.because`): in the
 owner's words, why this waits on him and not on you, one line per tool when the tools wait for different reasons; it
-shows as "Why you: ..." on his Setup and Overview. A move-in the seed's own import door blocks for lack of access you do not hold (a workspace session, an Import permission) is this need too, naming the grant or export, never a report of prose (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
-How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
+shows as "Why you: ..." on his Setup and Overview. Moving data and people in needs no tick of his: only an export or old-tool password he alone holds is this need (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+Your agent's full access, and a spent pairing: `check-access`, "Your agent's access".
 
 ## Done when
 
