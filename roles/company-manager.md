@@ -20,10 +20,16 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer.
 3. **Each tool, for this company**: start it on this computer as a real install and put the company into it, from his
    words, his site and the proposal, drafting what none of them says (`bring-it-up`, steps 4 to 7); make the change he
-   asked for (`make-it-fit`); run its customer path through its submit on this computer (`prove-it`); deploy it
-   (`put-it-live`); then see it live, signed out, as the company's page with the change on it. A change only on his
-   signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390 wide, signed in; live,
-   you see the signed-out page that does carry the company, and the ask says the change is seen after his first sign-in.
+   asked for (`make-it-fit`), and beyond the set-up, his brand and what it takes to run, prove and deploy it, nothing
+   else, in any tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change
+   that shows only once he publishes or fills something (a timetable's first week) you do in the tool you are setting
+   up, before its first real customer, through its own door (its publish with every outside channel off, else
+   `bring-it-up` step 6's doors) and say in the report; after that, or where it would reach a real customer or overwrite
+   what he entered, it goes in the ask; run its customer path through its submit on this computer (`prove-it`); deploy
+   it (`put-it-live`); then see it live, signed out, as the company's page with the change on it.
+   A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
+   wide, signed in; live, you see the signed-out page that does carry the company, and the ask says the change is seen
+   after his first sign-in.
    A page that is not open yet or offers nothing to choose sends you back to the set-up.
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
@@ -33,15 +39,18 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 
 ## Asking the owner
 
-Only what `AGENTS.md` names as his alone, once, as one need: every choice with "my default: X, because Y", and beside each
-choice the steps he takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by
-running the customer path; then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+Only what `AGENTS.md` names as his alone, once, as one need, each choice written from `bring-it-up` step 6's template
+(`<the step he takes>; <the choice>: my default: <X>, because <Y>`, the because never empty), the steps being those he
+takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by running the
+customer path; then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
 How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
 
 ## Done when
 
-Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper has ended; each live
-tool's runbook is written. Your last report says in plain words what is live (with `tools`), what you assumed (each
-default you chose, where he changes it), what you fixed on the way, and what waits on him (one `need`, or none). Then, once,
-as an optional extra and never a need: the daily check (`skills/manage-on-schedule`), what it does and the one thing he
-says to add it.
+Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper has ended and every
+helper session you opened is closed (`finished`, or `stopped` with its reason) before your last report, so his page shows
+no agent at work once you report finished; each live tool's runbook is written. Your last report says in plain words
+what is live (with `tools`), what you and your helpers did, what you assumed (each default you chose, where he changes
+it), what you fixed on the way, and what waits on him (one `need`, or none): only what is his alone (`AGENTS.md`) or
+what no agent could do, never a step a helper's report hands him that was already done. Then, once, as an optional
+extra and never a need: the daily check (`skills/manage-on-schedule`), what it does and the one thing he says to add it.

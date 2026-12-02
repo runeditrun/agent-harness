@@ -57,8 +57,9 @@ and never stand in for it.
   behind his sign-in is seen there signed in, and the ask says he sees it live after his first sign-in.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
 - **Mail is proved** by the message arriving: open the message, never follow its link.
-- **The report says only what you saw**, and its first line is the live-look state. What you assumed is named as assumed. A failing check stands and is never
-  loosened.
+- **The report says only what you saw**, and its first line is the live-look state. What you did is listed as done and
+  never asked of him again; it asks him only for what is his alone or what you could not do. What you assumed is named
+  as assumed. A failing check stands and is never loosened.
 
 ## Where the how lives
 
