@@ -28,8 +28,11 @@ choose is not set up.
 
 ## What is the owner's alone
 
-Only these wait for him, asked **once**, together (with a Business: one `session.report --need`), each written as the
-choice, what each option means for his company, and "my default: <option>, because <why>":
+Only these wait for him, asked **once**, together (with a Business: one `session.report --need`, 240 characters at most:
+cut explanation first, never a step or a because). Each choice says what each option means for his company and "my
+default: <option>, because <why>", and every step only he can take (found by running the customer path, `skills/prove-it`)
+is named in the ask beside the choice it belongs to, so he does it all in one visit and never learns of one from your final
+report:
 
 - **His credentials**: his sign-ins, his authenticator, passkeys and recovery codes, and the confirm and **Finish setup**
   on a tool's first-run screen. An agent never ticks or presses them.

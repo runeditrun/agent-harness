@@ -29,8 +29,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 
 ## Asking the owner
 
-Only what `AGENTS.md` names as his alone, once, as one need, every item with your default; then carry on, checking again
-every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+Only what `AGENTS.md` names as his alone, once, as one need: every choice with "my default: X, because Y", and beside each
+choice the steps he takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by
+running the customer path; then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
 How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
 
 ## Done when
