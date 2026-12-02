@@ -9,12 +9,12 @@ Role: business process. Any app, any DNS and mail provider the company granted.
 
 ## When
 
-Read the company's domain and sender from the hand-over or the Business's domain and mail tools. Test staging names before switching a live name or MX record. For supported Business DNS records use `cloudflare_dns_create` with domain access. Use workers.dev when the account lacks the necessary zone access.
+Read the company's domain and sender from the hand-over or the Business's domain and mail tools. Test staging names before switching a live name or MX record. A new name goes through `cloudflare_dns_create` (his Cloudflare consent includes DNS Edit); where the company has no zone in that account, stay on workers.dev. A name or MX record already in use is his to switch (`cut-over`).
 
 ## Steps
 
 1. **Plan the name** in `shared.md`: tool, name, record type, target, staging or live, under the owner's rule.
-2. **Attach the name**, using the company's zone access, the app's own way first: the app's host setting (set it, redeploy with `put-it-live`); a Worker custom domain (`routes` with `custom_domain = true`, or `PUT /accounts/:id/workers/domains`); else a `CNAME` or `A` record through the zone's API.
+2. **Attach the name**, the app's own way first: the app's host setting (set it, redeploy with `put-it-live`); else `cloudflare_dns_create` for a new name, or the zone's API with a routed key where the DNS is not Cloudflare's. The Cloudflare consent grants the zone; only which name goes live is his decision.
 3. **Check** over public DNS and HTTPS: `dig +short <name> @1.1.1.1`, `curl -sSI https://<name>/` (valid certificate), `/health` on the new name; then the owner's way in again on the new name (a session on the old host may not carry over).
 4. **Mail sender**: create the sending domain at the provider by API; write the records it returns into the zone by API; then **DMARC**: read `_dmarc.<domain>` over public DNS first (`dig +short TXT _dmarc.<domain> @1.1.1.1`), and for a subdomain sender the organisational domain's too. Any existing `v=DMARC1` record stays exactly as it is: never write, loosen or replace it; check the new sender aligns with it (DKIM `d=` on the domain) so mail passes under that policy. Only with no record at all, add `_dmarc` (`v=DMARC1; p=none; rua=mailto:<owner>`, never weaker than the owner asked, and `p=none` only for a brand-new domain); ask the provider to verify.
 5. **Prove mail** from the app's own page (an invitation, a test notice the owner could send himself) to the test inbox, and check its headers for `dkim=pass` and `spf=pass`.
@@ -24,10 +24,7 @@ Read the company's domain and sender from the hand-over or the Business's domain
 ## Example commands
 
 ```bash
-creds run T=CLOUDFLARE_API_TOKEN -- sh -c 'printf "Authorization: Bearer %s\n" "$T" | curl -sS -H @- \
-  "https://api.cloudflare.com/client/v4/zones?name=$0"' acme.example                 # zone id
-creds run T=CLOUDFLARE_API_TOKEN -- sh -c 'printf "Authorization: Bearer %s\nContent-Type: application/json\n" "$T" | curl -sS -H @- \
-  -X POST "https://api.cloudflare.com/client/v4/zones/$0/dns_records" -d "$1"' "$ZONE" '{"type":"CNAME","name":"status-staging","content":"lamp.acme.workers.dev","proxied":true}'
+rer business call cloudflare_dns_create --grant-id "$G" --session "$S" --worker status-staging-production --name status-staging.acme.example --type CNAME --content status-staging-production.acme.workers.dev --json
 creds run T=RESEND_API_KEY -- sh -c 'printf "Authorization: Bearer %s\nContent-Type: application/json\n" "$T" | curl -sS -H @- \
   -X POST https://api.resend.com/domains -d "{\"name\":\"$0\"}"' mail.acme.example     # returns the records to add
 dig +short TXT _dmarc.acme.example @1.1.1.1; curl -sSI https://status-staging.acme.example/ | head -1
@@ -36,7 +33,7 @@ dig +short TXT _dmarc.acme.example @1.1.1.1; curl -sSI https://status-staging.ac
 ## Traps
 
 - **Many deploys give only a `workers.dev` address**; attach the company's name to the Worker yourself.
-- **The zone must be active in the same account** as the Worker for a custom domain; a name in another account needs that account's grant.
+- **The zone must be active in the same account** as the Worker for its name; a name in another account needs that account's grant.
 - **Mail domain verification looks like a browser step**; common providers do it by API with the key.
 - **Locally, apps suppress mail**: proof of mail is only on a live sender.
 - **DNS propagation**: poll a public resolver for a few minutes, not a fixed sleep.
