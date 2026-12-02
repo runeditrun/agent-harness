@@ -17,9 +17,11 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    If the domain cannot be set, record the refusal and use temporary addresses. Keep tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
-   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus the mail proof in `AGENTS.md`'s words: the test inbox the owner's words or the set-up name, and that a Business-guide step to send a test mail for his address and take `handed_on` as working is not the proof (no helper presses a tool's own "Email a sign-in link" for him).
-   What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
-   every helper's brief, so no helper downloads a browser.
+   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name.
+   What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Start the helpers first; then,
+   in the background, install one browser into the run's one `PLAYWRIGHT_BROWSERS_PATH` (in every helper's brief, beside
+   its one `RER_HOME`), bounded (`perl -e 'alarm 300; exec @ARGV' …`, one retry). No helper waits for it: until it is
+   there, the walk uses the machine's Chrome.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
    {`address`, `read_by_start`} is the company's live site, written by Start (you cannot write it): fill each seed's
@@ -27,19 +29,16 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    facts before the first deploy, never leaving one empty because the tools' DNS is unchanged. It is live, and it is
    not a tool's address. A catalogue release whose clone carries
    the company's changes (setup answers, deploy settings, content, the company's own migration, his brand, a small code
-   change, and its `DIVERGENCE.md`) is installed (`rer install`), dry-run and deployed (`put-it-live`, `--owner-name` where setup
-   would have given it), then proved on the deployed copy before anyone is told it is live (`prove-it`): no `rer setup`,
-   `rer dev` or browser walk on this computer, since the release's own checks and the seed's own tests proved its code
-   (a local `rer setup` at most once per tool, only when a deploy fails for a reason a local start would show; a timeout
-   or a held port is never retried: back to deploy-and-prove, said in the report). Software from outside the catalogue
-   is started on this computer as a real install (`bring-it-up` steps 4 to 9) and proved there (`prove-it`), deployed
-   (`put-it-live`), then seen live, signed out, as the company's page with its change on it. For a fresh tool nobody
-   reaches yet, its deploy starts once the change is committed and its build passes, with the local run alongside it
-   and the live proof cited in the report; for a tool people already use, the local run comes first (`prove-it`).
+   change, and its `DIVERGENCE.md`) is installed (`rer install`), passes `put-it-live`'s proof before deploy (its 'When'; never skipped),
+   is deployed, then proved on the deployed copy before anyone is told it is live (`prove-it`). Software from outside
+   the catalogue is started here as a real install (`bring-it-up` steps 4 to 9), proved, deployed, then seen live,
+   signed out, as the company's page with its change on it.
    Publish the first usable service, timetable or product through the tool's own setup. Preserve existing customer records.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
    wide. Verify it live at both widths with a proof sign-in for the page's role
-   (`put-it-live` step 9). Finish setup through the seed's bootstrap when needed. Check how far a signed-out customer gets and report the result in the tool’s `open`, `checked_at` and `answered` fields (`check-access`).
+   (`put-it-live` step 9). Finish each tool's first run through its bootstrap and set customer mail as
+   `AGENTS.md` says. A seed whose pinned rer refuses `rer signin --as` is a fault in our tools in your report, never a
+   need of his. Check how far a signed-out customer gets and report the result in the tool’s `open`, `checked_at` and `answered` fields (`check-access`).
 4. **Report as each step ends** (`session.report` `working`), so his page never reads an old report.
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it. Record a technical failure with the command's own words and keep the other tools moving.

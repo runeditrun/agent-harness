@@ -19,10 +19,14 @@ choose is not set up.
   `rer business call read_handover --json` lists your grants, and a cloud account is reached only through them, one command
   at a time (`rer business run --grant G -- <command>`). You are the company's manager: `roles/company-manager.md`.
 - **Without one**: the person's own computer and accounts. A key reaches you only in the environment they start you in.
+- **Your agent** runs with full access (Claude Code `bypassPermissions`, Codex full access), so the one Approve is the
+  only approval. Started in a sandbox anyway, say once, at the start, which setting to switch; never work round it.
 - **rer**: one version for the whole session, the one your prompt names (with none, `README.md`, "Start here").
 - Keep key values private, preserve data on redeploy and keep old tools live and read-only through cutover.
 
-Only the owner can enter his own provider password or make a payment.
+Only the owner can enter his own provider password or make a payment. The rest is yours, reported as done, never asked:
+each tool's first run (what it asks for, such as a postal address, from what you know of the company) and customer
+mail (on where a tool's own flow needs it, such as a post confirmed by email).
 
 ## What done means
 
@@ -31,9 +35,9 @@ and never stand in for it.
 
 - **Signed out, a customer** finds the company's own page and can use it through its submit (the booking made, the order
   placed).
-- **The change he asked for** works at both widths on the tool's own page. Run the customer path through submit on a real install before changing a tool people use, or alongside a fresh deploy. Complete first-run setup yourself. Prove a signed-in change with a separate proof sign-in at the role the page requires.
+- **The change he asked for** works at both widths on the tool's own page. Before any deploy, prove it as `put-it-live`'s 'When' says. Prove a signed-in change with a separate proof sign-in at the role the page requires.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
-- **Mail is proved** by the agent itself opening one recorded message per tool that sent mail, sent to the recorder or test inbox the set-up named (never to his address: pressing a tool's own "Email a sign-in link" with it is no proof, it mails his inbox), never a listing or the relay's `handed_on`, whatever a guide line says: read its recipient and host, never follow its link. Where no such inbox is named, say "sent, receipt not confirmed".
+- **Mail is proved** by opening the tool's own message itself, never the inbox list: in the recorder or test inbox the set-up named, open the message's own page (the list's link to it: `curl -sS "$INBOX/" | grep -o 'href="[^"]*"'`, then `curl -sS "$INBOX<that link>"`) and check its sender, recipient and subject there; never follow its link. Listing the inbox, the relay's `handed_on` or `mail.sends` is no proof, and no proof mail goes to his address (a tool's own "Email a sign-in link" with it mails his inbox); with no message opened, say "sent, receipt not confirmed".
 - **Report what you saw.** Lead with the live result. Name assumptions and any failing check.
 
 ## Where the how lives
