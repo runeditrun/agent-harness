@@ -59,3 +59,20 @@
 # A press not found names the form fields that start with it too: a dropdown is a combobox.
 # prints: press button "Add component": not found (on the page as combobox); names starting with it: combobox "Add component"
 /repeat.html | press button "Add component" | API
+# A matching link outside the region or hidden inside it does not establish the destination.
+# prints: link "Help centre" in contentinfo: expected destination not found
+/links.html | in contentinfo | link "Help centre" to "/contact"
+/links.html | in main | link "Email support" to "mailto:care@example.invalid"
+# prints: absent "Service status": text shown
+/links.html | absent "Service status"
+/links.html | in contentinfo | absent "Email support"
+/links.html | in navigation | absent "Service status"
+# prints: absent "Internal console": page or region unreadable
+/missing.html | absent "Internal console"
+/blank.html | absent "Internal console"
+/nested-footer.html | in contentinfo | Contacts
+/nested-footer.html | in element "aside" | absent "Office directory"
+# Two visible links with the same name lead to different pages.
+/links.html | link "Help centre" to "/help"
+# Removing a control cannot pass by navigating from a working page to a 404.
+/links.html | press link "Help centre" #1 | absent "Internal console"
