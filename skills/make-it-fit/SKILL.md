@@ -118,4 +118,4 @@ For a dashboard label, make this hunk with your file-edit tool, or save a unifie
 
 ## Done when
 
-In a fresh browser at the tool's address, signed in as the owner, each change shows on a page and does what it is for (a carried field reads right on its records, a rule fires on a test the owner sends from the page, a setting can be changed there); the loaded data survived its migrations; `DIVERGENCE.md` names every change.
+In a fresh browser at the tool's address with a proof sign-in, verify each change on its page. For an alert rule, send the test from that page. The loaded data survived its migrations and `DIVERGENCE.md` names every change.

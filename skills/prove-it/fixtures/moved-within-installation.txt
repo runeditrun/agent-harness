@@ -1,0 +1,1 @@
+/setup/already-moved | press button "Continue"

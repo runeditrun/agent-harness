@@ -41,10 +41,31 @@ const signedIn = `Basic ${Buffer.from(`${login}:${password}`).toString('base64')
 const netrcDir = mkdtempSync(join(tmpdir(), 'try-walk-')), netrc = join(netrcDir, 'netrc'), outDir = join(netrcDir, 'out');
 writeFileSync(netrc, `machine 127.0.0.1 login ${login} password ${password}\n`, { mode: 0o600 });
 let helpRequests = 0, setupVisits = 0, setupSubmissions = 0;
+const unexpectedWrites = {};
 const server = createServer(async (req, res) => {
   let file = '', path = '', body = null;
   try { path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); } catch {}
   if (path === '/help') helpRequests++;
+  if (path === '/other-installation' || path === '/setup/already-moved') {
+    const host = path === '/other-installation' ? 'localhost' : '127.0.0.1';
+    res.writeHead(302, { Location: `http://${host}:${server.address().port}/wrong-form` });
+    return res.end();
+  }
+  if (path === '/no-document') {
+    res.writeHead(204);
+    return res.end();
+  }
+  if (['/wrong-form', '/denied-form', '/foreign-confirm', '/form-before-abort'].includes(path)) {
+    if (req.method === 'POST') {
+      const destination = path === '/wrong-form' && req.headers.host.startsWith('localhost') ? '/other-installation' : path;
+      unexpectedWrites[destination] = (unexpectedWrites[destination] ?? 0) + 1;
+      res.writeHead(303, { Location: '/blank.html' });
+      return res.end();
+    }
+    const action = path === '/foreign-confirm' ? ` action="http://localhost:${server.address().port}/foreign-confirm"` : '';
+    res.writeHead(path === '/denied-form' ? 403 : 200, { 'Content-Type': 'text/html' });
+    return res.end(`<form method="post"${action}><button>Continue</button></form>`);
+  }
   if (path === '/setup/moved') {
     res.writeHead(302, { Location: `http://localhost:${server.address().port}/account` });
     return res.end();
@@ -100,13 +121,15 @@ const setupLink = join(netrcDir, 'setup-link');
 const bootstrap = join(netrcDir, 'bootstrap');
 writeFileSync(bootstrap, `${base}/bootstrap\n`, { mode: 0o600 });
 const sameDocumentSetupLink = join(netrcDir, 'same-document-setup-link');
+const foreignConfirmLink = join(netrcDir, 'foreign-confirm-link');
+writeFileSync(foreignConfirmLink, `${base}/foreign-confirm\n`, { mode: 0o600 });
 writeFileSync(setupLink, `${base}/setup\n`, { mode: 0o600 });
 writeFileSync(sameDocumentSetupLink, `${base}/same-document-setup.html\n`, { mode: 0o600 });
 const walkOn = (file, seconds, more = []) => new Promise(done => execFile(process.execPath,
-  [walk, '--base', base, '--pages', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--netrc-file', netrc, '--time-zone', 'America/New_York', ...more],
+  [walk, '--base', base, '--pages', resolve(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--netrc-file', netrc, '--time-zone', 'America/New_York', ...more],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
 const formOn = (file, seconds, more = []) => new Promise(done => execFile(process.execPath,
-  [form, '--base', base, '--steps', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--page', base.replace('127.0.0.1', 'localhost'), ...more],
+  [form, '--base', base, '--steps', resolve(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--page', base.replace('127.0.0.1', 'localhost'), ...more],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
 const [find, miss, formFind, formMiss, unexpectedSetup, setupSignIn, sameDocumentSignIn] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]),
   walkOn('must-miss.txt', 3), formOn('form-steps.txt', 5), formOn('form-miss.txt', 3), walkOn('unexpected-setup.txt', 3),
@@ -119,10 +142,29 @@ const movedSetup = await Promise.all([walkOn('moved-setup.txt', 3), formOn('move
 const unexpectedSubmissions = setupSubmissions;
 const completeSetup = (run, file) => Promise.all(widths.map(width =>
   run(file, 5, ['--link-file', bootstrap, '--widths', String(width)])));
-const finish = await completeSetup(walkOn, 'finish-setup.txt');
+const proofState = widths.map(width => join(netrcDir, `proof-state-${width}.json`));
+const finish = await Promise.all(widths.map((width, i) =>
+  walkOn('finish-setup.txt', 5, ['--link-file', bootstrap, '--widths', String(width), '--save-state', proofState[i]])));
 const walkSubmissions = setupSubmissions - unexpectedSubmissions;
+const workspaceProof = join(netrcDir, 'workspace-proof.txt');
+writeFileSync(workspaceProof, '/workspace | Company workspace\n');
+const savedSessions = await Promise.all(proofState.map(state => walkOn(workspaceProof, 3, ['--state', state])));
 const finishForm = await completeSetup(formOn, 'finish-setup-form.txt');
 const formSubmissions = setupSubmissions - unexpectedSubmissions - walkSubmissions;
+const refusedAction = file => Promise.all([walkOn(file, 3), formOn(file, 3)]);
+const otherInstallation = await refusedAction('other-installation.txt');
+const movedWithinInstallation = await refusedAction('moved-within-installation.txt');
+const movedWithinWrites = unexpectedWrites['/wrong-form'] ?? 0;
+const deniedForm = await refusedAction('denied-form.txt');
+const foreignConfirm = await Promise.all([
+  walkOn('setup-signin.txt', 3, ['--link-file', foreignConfirmLink]),
+  formOn('setup-signin.txt', 3, ['--link-file', foreignConfirmLink]),
+]);
+const escapedTestPage = join(netrcDir, 'escaped-test-page.txt');
+writeFileSync(escapedTestPage, `/blank.html | open "//127.0.0.1:${server.address().port}/wrong-form" | press button "Continue"\n`);
+const escapedPage = await formOn(escapedTestPage, 3);
+const escapedWrites = (unexpectedWrites['/wrong-form'] ?? 0) - movedWithinWrites;
+const abortedOpen = await formOn('open-abort.txt', 3, ['--page', base]);
 let saved = [];
 try { saved = readdirSync(outDir).map(name => ({ name, text: readFileSync(join(outDir, name), 'utf8') })); } catch {}
 server.close(); rmSync(netrcDir, { recursive: true, force: true });
@@ -166,8 +208,22 @@ const ok = [
   check(movedSetup.every(r => r.code === 1 && r.out.includes('setup redirected outside the requested installation')),
     'walk and form reject a setup track redirected to another installation'),
   check(unexpectedSubmissions === 0, `unexpected setup: ${unexpectedSubmissions} submissions (0 wanted)`),
+  check(otherInstallation.every(r => r.code === 1) && !unexpectedWrites['/other-installation'],
+    'walk and form send no POST after a cross-origin redirect'),
+  check(movedWithinInstallation.every(r => r.code === 1) && movedWithinWrites === 0,
+    'walk and form send no POST when setup redirects to an ordinary form'),
+  check(deniedForm.every(r => r.code === 1) && !unexpectedWrites['/denied-form'],
+    'walk and form send no POST from an HTTP error page'),
+  check(foreignConfirm.every(r => r.code === 1) && !unexpectedWrites['/foreign-confirm'],
+    'walk and form send no sign-in confirmation to another origin'),
+  check(escapedPage.code === 1 && escapedWrites === 0,
+    'test form rejects a network-path reference that escapes the declared test origin'),
+  check(abortedOpen.code === 1 && !unexpectedWrites['/form-before-abort'],
+    'test form sends no POST from the previous page after a navigation aborts'),
   check(finish.every(r => r.code === 0 && results(r.out).length === 2) && walkSubmissions === widths.length,
     `walk completed setup at both widths: ${walkSubmissions} setup POSTs`),
+  check(savedSessions.every(r => r.code === 0 && results(r.out).length === widths.length),
+    'setup proof saves the completed session for both widths'),
   check(finishForm.every((r, i) => r.code === 0 && tested(r.out).length === 2 &&
     printed('shows "Company workspace": shown', widths[i], r.out)) && formSubmissions === widths.length,
     `test form completed setup at both widths: ${formSubmissions} setup POSTs`),

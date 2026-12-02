@@ -54,7 +54,7 @@
 import { createRequire } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { confirmSignIn, firstRun } from './first-run.mjs';
+import { beforeAction, confirmSignIn, firstRun, isSetup } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
@@ -164,8 +164,7 @@ page.on('response', r => { if (r.status() === 429) n429++; else if (r.status() >
 const pace = async () => { const cap = Number(a['per-minute'] || 0); if (cap && used >= cap && Math.floor(Date.now() / 60000) === minute) await page.waitForTimeout(60500 - (Date.now() % 60000)); };
 let reportedSetup = false;
 const timeout = 1000 * Number(a.timeout || 15), widths = String(a.widths || '1440,390').split(',').map(Number);
-const firstRunHere = asked => {
-  const r = firstRun(page, { asked });
+const firstRunHere = (asked, r = firstRun(page, { asked })) => {
   if (r && !reportedSetup) { reportedSetup = true; console.log(r.said); failed++; }
   return Boolean(r);
 };
@@ -216,19 +215,21 @@ const holding = async t => { const out = [];   // the landmark roles whose visib
   }
   return out; };
 try {
+  const entry = new URL(pages[0]?.path || '/', base);
+  const saveAfterSetup = link && a['save-state'] && isSetup(entry);
   if (link) {
     try {
       await pace(); await page.goto(link, { waitUntil: 'load', timeout: 60000 });
       await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-      await confirmSignIn(page, link, timeout);
-      if (!firstRunHere(pages[0] ? new URL(pages[0].path, base) : null)) {
+      const blocked = await confirmSignIn(page, link, timeout);
+      if (!firstRunHere(entry, blocked)) {
         console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
-        if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
+        if (a['save-state'] && !saveAfterSetup) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
       }
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   if (a.out) mkdirSync(a.out, { recursive: true, mode: 0o700 });
-  for (const width of widths) {
+  for (const width of link && failed ? [] : widths) {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     walkLines: for (const { line, path, controls, want, regions, orders, absences, links } of pages) {
       await pace(); const b429 = n429, b5xx = n5xx; let status, unopened = 0;
@@ -251,7 +252,10 @@ try {
             await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
           } while (true);
           const pick = nth ? found.slice(nth - 1, nth) : found; count = found.length;
-          for (const s of pick) if (!await isOpen(s)) await s.click({ timeout }).catch(() => {});
+          for (const s of pick) if (!await isOpen(s)) {
+            if (firstRunHere(asked, await beforeAction(page, s, asked))) continue walkLines;
+            await s.click({ timeout }).catch(() => {});
+          }
           const open = (await Promise.all(pick.map(isOpen))).filter(Boolean).length;
           opened = pick.length > 0 && open === pick.length;
           if (!nth && (found.length > 1 || (found.length && !opened))) panels = ` (${open} of ${found.length} panels open)`;
@@ -269,6 +273,7 @@ try {
               const ready = await target.click({ trial: true, timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
               if (firstRunHere(asked)) continue walkLines;
               if (ready) {
+                if (firstRunHere(asked, await beforeAction(page, target, asked))) continue walkLines;
                 opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
                 break;
               }
@@ -360,6 +365,7 @@ try {
       }
     }
   }
+  if (saveAfterSetup && !failed) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
 } catch (e) { const w = String(e.message).match(/waiting for ([^\n]+)/)?.[1]; console.log(`walk stopped (${e.name}) at width ${page.viewportSize()?.width} on ${at(page.url())} "${await page.title().catch(() => '')}"${w ? ` awaited ${w.replace(/https?:\/\/[^\s'")]+/g, u => u.split(/[?#]/)[0]).slice(0, 200)}` : ''}`); failed++; } finally { await browser.close(); }
 console.log(`pages ${pages.length} at ${widths.join(' and ')}, failed ${failed}, 429 ${n429}, 5xx ${n5xx}`);
 process.exitCode = failed ? 1 : 0;

@@ -17,7 +17,7 @@ You turn the hand-over into work other agents do, keep it moving, and are the on
 
 - Read `log.jsonl` since your last pass and each `tools/<job>.md` you are about to write about: a tool's host, address and state come from there, never from its job's kind.
 - Answer agents under the hand-over, the record's `AGENTS.md` and the pack's philosophy. Anything decided, reversible or with an educated guess is yours on method: answer it and record why in the record's `AGENTS.md`. Acceptance is not yours to change: a ruling never makes an address, a must-keep or a check looser than the owner's words. Record the interpretation you used.
-- For each tool a builder hands to be walked, tell the owner in his channel, before its walk, where his way in is and who must accept each invitation, from its `tools/<job>.md` (Owner's way in, People and accounts) and the builder's message: the walk scores that line.
+- At hand-off, tell the owner where his way in is and who must accept each invitation, from `tools/<job>.md`.
 - For each task in flight or waiting, ask whether its reason still stands; drop or re-scope and log the ruling.
 - Watch spend and time against `rules`: provider costs, the monthly cap (`costs`).
 - When the owner answers, write his decision into the record's `AGENTS.md`, dated, in his words, and tell the agents it affects.
@@ -33,4 +33,4 @@ You turn the hand-over into work other agents do, keep it moving, and are the on
 
 ## Done when
 
-Every task has been walked by someone who did not build it (the owner, signed in through his own unused way in, finds each must-keep on the tool's pages; a signed-out customer reads what is public) or is reported with the failing check; the owner's decisions are in `AGENTS.md`; the closing log line has minutes per job and the improvised list.
+A walker proves each task with a separate proof sign-in and a signed-out customer check, or reports the failing check. The owner's decisions are in `AGENTS.md`. The closing log line has minutes per job and the improvised list.

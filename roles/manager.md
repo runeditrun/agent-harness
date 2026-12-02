@@ -48,4 +48,4 @@ A tool in the company's cloud account is read by every pass (above); a tool that
 
 ## Done when
 
-At the end of duty: a fresh browser at the tool's address, signed in through the owner's way in, shows the tool at the version the record names with every must-keep on its pages; `tools/<job>.md` is current with a hand-off block; every incident is written up.
+At the end of duty, a fresh browser at the tool's address with a separate proof sign-in shows the recorded version and every must-keep. The hand-off block in `tools/<job>.md` is current and every incident is written up.

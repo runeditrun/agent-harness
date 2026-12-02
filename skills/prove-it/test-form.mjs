@@ -25,7 +25,7 @@
 import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { confirmSignIn, firstRun } from './first-run.mjs';
+import { beforeAction, confirmSignIn, firstRun } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
@@ -79,8 +79,8 @@ const step = async (item, root, asked) => {   // { ok, said }; anything it canno
       if (typeof button === 'string') return { ok: false, said: button };
       try {
         await button.click({ trial: true, timeout });
-        const redirect = firstRun(page, { asked });
-        if (redirect) return redirect;
+        const blocked = await beforeAction(page, button, asked);
+        if (blocked) return blocked;
         await button.click({ timeout });
       } finally {
         await button.dispose();
@@ -93,7 +93,11 @@ const step = async (item, root, asked) => {   // { ok, said }; anything it canno
     for (const s of await root.locator('details > summary').filter({ visible: true }).elementHandles())
       if (await s.evaluate((e, t) => e.innerText.replace(/\s+/g, ' ').trim() === t, name)) found.push(s);
     const pick = nth ? found.slice(nth - 1, nth) : found;
-    for (const s of pick) if (!await s.evaluate(e => e.parentElement.open)) await s.click({ timeout });
+    for (const s of pick) if (!await s.evaluate(e => e.parentElement.open)) {
+      const blocked = await beforeAction(page, s, asked);
+      if (blocked) return blocked;
+      await s.click({ timeout });
+    }
     return pick.length ? { ok: true, said: 'opened' } : { ok: false, said: 'not found' };
   }
   if ((m = item.match(forms.field) || item.match(forms.value))) {
@@ -101,8 +105,8 @@ const step = async (item, root, asked) => {   // { ok, said }; anything it canno
     const input = await field(root, label).elementHandle({ timeout });
     try {
       if (verb !== 'holds') await input.click({ trial: true, timeout });
-      const redirect = firstRun(page, { asked });
-      if (redirect) return redirect;
+      const blocked = verb === 'holds' ? firstRun(page, { asked }) : await beforeAction(page, input, asked);
+      if (blocked) return blocked;
       if (verb === 'holds') {
         const filled = await input.evaluate(e => typeof e.value === 'string' && e.value.length > 0);
         return { ok: filled, said: filled ? 'yes' : 'no' };
@@ -124,8 +128,7 @@ const step = async (item, root, asked) => {   // { ok, said }; anything it canno
 };
 let failed = 0, reportedSetup = false;
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
-const firstRunHere = asked => {
-  const result = firstRun(page, { asked });
+const firstRunHere = (asked, result = firstRun(page, { asked })) => {
   if (result && !reportedSetup) { reportedSetup = true; console.log(result.said); }
   return Boolean(result);
 };
@@ -134,17 +137,22 @@ try {
     try {
       await page.goto(link, { waitUntil: 'load', timeout: 60000 });
       await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
-      await confirmSignIn(page, link, timeout);
-      if (firstRunHere(tests[0] ? new URL(tests[0].path, base) : null)) failed++;
+      const blocked = await confirmSignIn(page, link, timeout);
+      if (firstRunHere(new URL(tests[0]?.path || '/', base), blocked)) failed++;
       else console.log(`signed in: landed ${at(page.url())}`);
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
-  for (const width of widths) {
+  for (const width of link && failed ? [] : widths) {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
     for (const { path, items } of tests) {
       let status, bad = 0, scope = null;
-      status = await open(path);
       let asked = new URL(path, base);
+      if (asked.origin !== new URL(base).origin) {
+        console.log(`${width} line refused: path is outside the base origin`);
+        failed++;
+        continue;
+      }
+      status = await open(path);
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const item of String(status).startsWith('error') ? [] : items) {
         if (firstRunHere(asked)) { bad++; break; }
@@ -152,12 +160,22 @@ try {
         if (m) { scope = { role: m[1], name: m[2] }; console.log(`${width} ${path} ${item}`); continue; }
         const o = item.match(forms.open);
         if (o) {   // another page in the same tab and context: the TEST page on --page's origin
-          let said;
-          try { asked = new URL(o[1], other?.origin ?? base);
-            const s = (await page.goto(asked.href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-';
-            await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); said = `${s} ${at(page.url())}`; if (!(Number(s) < 400)) bad++;
-          } catch (e) { said = `error (${e.name})`; bad++; }
-          scope = null; console.log(`${width} ${path} ${item}: ${said}`); continue;
+          const origin = other?.origin ?? new URL(base).origin;
+          const target = new URL(o[1], origin);
+          if (target.origin !== origin) {
+            console.log(`${width} ${path}: open path is outside the test origin`);
+            bad++;
+            break;
+          }
+          asked = target;
+          const opened = await open(asked.href);
+          if (typeof opened !== 'number' || opened >= 400) {
+            console.log(`${width} ${path} ${item}: ${opened}`);
+            bad++;
+            break;
+          }
+          await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+          scope = null; console.log(`${width} ${path} ${item}: ${opened} ${at(page.url())}`); continue;
         }
         const root = scope ? page.getByRole(scope.role, scope.name ? { name: scope.name, exact: true } : {}).filter({ visible: true }) : page;
         let r;
