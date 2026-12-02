@@ -24,9 +24,8 @@ choose is not set up.
 - **rer**: one version for the whole session, the one your prompt names (with none, `README.md`, "Start here").
 - Keep key values private, preserve data on redeploy and keep old tools live and read-only through cutover.
 
-Only the owner can enter his own provider password or make a payment. The rest is yours, reported as done, never asked:
-each tool's first run (what it asks for, such as a postal address, from what you know of the company) and customer
-mail (on where a tool's own flow needs it, such as a post confirmed by email).
+Finish each tool's first run from the company's facts and turn on customer mail where the tool's own flow needs it.
+Use `check-access` to report any action only the owner can take.
 
 ## What done means
 
