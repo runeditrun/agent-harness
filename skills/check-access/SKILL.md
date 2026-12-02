@@ -36,13 +36,16 @@ When the company's Cloudflare account is connected to its Business at runeditrun
 - **A need** carries one owner action. Give the step and what it changes in `need.words`, a specific button label
   (at most 60 characters) in `need.action`, and a path on his Business or an `https://dash.cloudflare.com/` address
   in `need.page`. Put `<option>, because <why>` in `need.default`. Only the newest report in a session shows its need.
-  Keep independent open asks in separate sessions. Reuse an action label when updating that ask, since the same label
-  replaces the earlier ask across sessions. Keep the need on its session's reports until he acts, then report without it.
-  For a missing Domains tick, use his Business id in place of `<id>`.
+  Keep independent open asks in separate sessions with names unique to the reporting computer. Name the specific tool,
+  computer or other target in the button label when it distinguishes the action. The same label replaces the earlier
+  ask across sessions. Reuse that label on updates and keep the need on its reports until resolved, then omit it.
+  For a missing Domains tick during setup, fill in his Business id, a short slug unique to this computer, and a short
+  name he recognizes in Computers. Report it as `working` while setup continues. Once all tool helpers have reported
+  their starts and only his action remains, finish this session with the need still attached.
 
   ```sh
-  rer business call session.report --session setup-domain --state finished --words "I need your decision on setting the company domain." \
-    --need '{"words":"Tick Domains in Computers so I can set the domain you supplied, or leave it off to keep using the temporary addresses.","action":"Allow Domains for the setup computer","page":"/business/<id>/settings/agent","default":"Leave Domains off, because I can prepare your tools at their temporary addresses."}' --json
+  rer business call session.report --session setup-domain-<computer-slug> --state working --words "I need your decision on setting the company domain." \
+    --need '{"words":"Tick Domains for <computer> in Computers so I can set the domain you supplied, or leave it off to keep using the temporary addresses.","action":"Allow Domains for <computer>","page":"/business/<id>/settings/agent","default":"Leave Domains off, because I can prepare your tools at their temporary addresses."}' --json
   ```
 - **When a command is cut mid-work**: a command stopped at its child's end ends with status 143, or 137 when it outlives the SIGTERM (as `rer deploy` does mid-deploy), and always `Cloud credential cleanup: expired`; run the same command again as a new command (a new child), if the software resumes. A re-run that stops and names a repair (a lock the cut left, a D1 migration left unconfirmed) runs again only after that repair (`put-it-live` step 6; what touches the account goes through the access). Work longer than one child is several commands, one step each (a deploy, a read-back, a sign-in, a removal), so a cut costs one step; the slow local parts (builds, dry runs, walks) need no key.
 

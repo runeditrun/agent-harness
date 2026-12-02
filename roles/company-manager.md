@@ -14,7 +14,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    that zone, never this computer's (a scheduler that takes only UTC gets that zone's time converted, its daylight-saving
    shift said in the report). If he gave the company's domain and `read_handover` shows `primary_domain` empty or wrong,
    set it with `rer business call business.domain.set --domain <name>` (bare domain). It returns the TXT record for proof.
-   If the Domains tick is missing, ask him to enable it in Computers. A proven domain is his to change in Settings → Domain.
+   If the door refuses for a missing Domains tick, report the permission ask in `check-access`. If it refuses a
+   proven domain, report the mismatch and default to temporary addresses. Point him to Settings → Domain to review
+   the saved name. The owner can change an email-proven domain there. DNS TXT or Cloudflare proof locks the change.
    Keep the tools off a domain you know is wrong.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
@@ -57,10 +59,11 @@ How to ask through Codex's or Claude Code's own approval, and a spent pairing: `
 
 ## Done when
 
-Every chosen tool is live and proved, or `stopped` with its own words and a default; every helper has ended and every
-helper session you opened is closed (`finished`, or `stopped` with its reason) before your last report, so his page shows
-no agent at work once you report finished; each live tool's runbook is written. Your last report says in plain words
+Every chosen tool is live and proved or has a reported hold. If only the owner's action remains, report `finished`
+with its `need` and default. If the work failed, report `stopped` with the reason. Close each helper's session before
+your last report, so his page shows no agent at work once you report finished. Write each live tool's runbook.
+Your last report says in plain words
 what is live (with `tools`), what you and your helpers did, what you assumed (each default you chose, where he changes
-it), what you fixed on the way, and what waits on him (an owner-only hold is `finished` with its `need` and default): only what is his alone
-(`AGENTS.md`) or what no agent could do, never a step a helper's report hands him that was already done. Then, once, as an optional
+it), what you fixed on the way, and what waits on him. Include only what is his alone (`AGENTS.md`) or what no agent
+could do, and leave out steps a helper has already done. Then, once, as an optional
 extra and never a need: the daily check (`skills/manage-on-schedule`), what it does and the one thing he says to add it.
