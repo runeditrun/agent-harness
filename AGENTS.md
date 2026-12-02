@@ -52,8 +52,7 @@ and never stand in for it.
 
 - **Signed out, a customer** finds the company's own page and can use it through its submit (the booking made, the order
   placed).
-- **The change he asked for** shows on the page he asked for it, live, at both widths. Before the deploy, its customer path
-  ran in a browser at both widths through its submit on this computer on a real install, never the seed's demo; one only
+- **The change he asked for** shows on the page he asked for it, live, at both widths. Its customer path runs in a browser at both widths through its submit on this computer on a real install, never the seed's demo, before the deploy for a tool people already use and alongside it for a fresh one (`prove-it`); one only
   behind his sign-in is seen there signed in, and live signed in as the agents' operator (`rer signin --as operator`),
   never through his first-run screen; where rer refuses that link or the page refuses a member, the ask says it waits
   on his first sign-in, with the refusal quoted.

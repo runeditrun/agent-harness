@@ -17,7 +17,8 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps.
-   What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer.
+   What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
+   every helper's brief, so no helper downloads a browser.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). A catalogue release whose clone carries
    the company's changes (setup answers, deploy settings, content, the company's own migration, his brand, a small code
@@ -27,7 +28,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    (a local `rer setup` at most once per tool, only when a deploy fails for a reason a local start would show; a timeout
    or a held port is never retried: back to deploy-and-prove, said in the report). Software from outside the catalogue
    is started on this computer as a real install (`bring-it-up` steps 4 to 9) and proved there (`prove-it`), deployed
-   (`put-it-live`), then seen live, signed out, as the company's page with its change on it.
+   (`put-it-live`), then seen live, signed out, as the company's page with its change on it. For a fresh tool nobody
+   reaches yet, its deploy starts once the change is committed and its build passes, with the local run alongside it
+   and the live proof cited in the report; for a tool people already use, the local run comes first (`prove-it`).
    Beyond the set-up, his brand, his asked change and what it takes to run, prove and deploy it, nothing else, in any
    tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change that shows
    only once he publishes or fills something (a timetable's first week) you do in the tool you are setting up, before
