@@ -60,7 +60,7 @@ const pw = (() => {   // Playwright as --from's folder holds it: playwright, els
   const find = from => { const req = createRequire(join(from, 'walk.cjs'));
     for (const n of ['playwright', '@playwright/test']) try { return { ...req(n), name: n, from, version: req(`${n}/package.json`).version }; } catch {} };
   const kids = d => { try { return readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith('.')).map(e => join(d, e.name)); } catch { return []; } };
-  const cwd = process.cwd(), roots = [...new Set([cwd, join(cwd, '.rer'), resolve(import.meta.dirname, '..')])];
+  const cwd = process.cwd(), roots = [...new Set([cwd, resolve(import.meta.dirname, '..', '..')])];
   const seeds = a.from ? [] : roots.flatMap(kids).flatMap(d => [d, ...kids(d).filter(k => existsSync(join(k, 'package.json')))]);
   const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
   if (got) return got;

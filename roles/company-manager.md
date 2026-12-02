@@ -26,7 +26,7 @@ process's work; the work on each tool goes to helpers.
    Write the session's VERSION into every helper brief and every rer command in it, including checkout and install
    (`npx -y --cache .rer-home/npm @runeditrun/rer@<VERSION> ...`, with the number written out). Helpers use that number
    for every rer command and never resolve their own VERSION.
-   Give each its tool's listing with the seed's exact catalogue repository and release tag (the catalogue row's `repository` and `releasePin.tag`), so no helper guesses a repository (two guessed ones exited 128 and asked GitHub for a username), and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
+   Give each its tool's listing with the seed's exact catalogue repository and release tag (the catalogue row's `repository` and `releasePin.tag`) and its checkout folder, `./<seed>` in the company root (`make-it-fit` step 1), so no helper guesses a repository (two guessed ones exited 128 and asked GitHub for a username), and the same reading you were given: the guide, this pack's `AGENTS.md`, `roles/product.md` and
    the skills its tool needs (`bring-it-up`, which starts it on this computer, `make-it-fit`, `put-it-live`, `prove-it`), steps 3 and 4 below in full (on its tool they are the helper's work), the session's rer VERSION as the rer that runs its commands
    (never a pin to write into its seed: `AGENTS.md`, "rer, one version per session"), and the suite rule: before a deploy, the changed files'
    tests, `rer build` and step 4's run of the customer's path on this computer; the whole `rer verify` is CI's. Each helper reports under its own session name and ends `finished` or
