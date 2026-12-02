@@ -11,9 +11,9 @@ seed as it is when it fits, change it when the company needs it, or use other so
 when code changes.
 
 **A tool is set up when that company's customer can use it.** Take what the owner said, his company's own site, the
-hand-over and the proposal; choose sensible defaults for what none of them says; put it all into the tool yourself (its
-name, time zone, what it offers, its people and their hours); open it to customers; and tell the owner what you assumed, so
-he corrects only what is wrong. A tool that opens under the seed's name, says it is not open yet, or offers nothing to
+hand-over and the proposal; choose sensible defaults for what none of them says (a contact on a public page is an address
+he gave, else his own, never one made up); put it all into the tool yourself (its name, time zone, what it offers, its
+people and their hours); open it to customers; and tell the owner what you assumed, so he corrects only what is wrong. A tool that opens under the seed's name, says it is not open yet, or offers nothing to
 choose is not set up.
 
 ## Your access
@@ -55,7 +55,7 @@ and never stand in for it.
   ran through its submit on this computer on a real install, never the seed's demo.
 - **His way in works**: `<address>/signin` with his email, or the software's own kind. No agent spends it.
 - **Mail is proved** by the message arriving: open the message, never follow its link.
-- **The report says only what you saw.** What you assumed is named as assumed. A failing check stands and is never
+- **The report says only what you saw**, and its first line is the live-look state. What you assumed is named as assumed. A failing check stands and is never
   loosened.
 
 ## Where the how lives
