@@ -1,25 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- One manager pass a day (skills/manage-on-schedule). Fill the five placeholders: LABEL (e.g. com.yourcompany.manager),
-     PASS_USER (an OS user for the pass with no other logins or keys, the agent signed in there), COMPANY (the company's
-     folder, absolute, outside that user's home and root's at every level), AGENT (claude or codex), PATH_DIRS (the folders of node, npx and the agent's
-     command, colon-separated). Install: /Library/LaunchDaemons/LABEL.plist, then sudo launchctl bootstrap system that file. -->
+<!-- Fill LABEL (a unique job label), COMPANY (absolute path), AGENT (claude or codex), PATH_DIRS (directories
+     of node, npx and the agent, colon-separated), and set Hour and Minute. XML-escape substituted text.
+     Install in ~/Library/LaunchAgents as described in skills/manage-on-schedule. -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>LABEL</string>
-  <key>UserName</key><string>PASS_USER</string>
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
     <string>COMPANY/pack/skills/manage-on-schedule/run-pass.sh</string>
     <string>COMPANY</string>
     <string>AGENT</string>
+    <string>--user</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>PATH_DIRS:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>6</integer><key>Minute</key><integer>15</integer></dict>
-  <key>StandardOutPath</key><string>/var/log/LABEL.log</string>
-  <key>StandardErrorPath</key><string>/var/log/LABEL.log</string>
+  <key>StandardOutPath</key><string>COMPANY/passes/LABEL.log</string>
+  <key>StandardErrorPath</key><string>COMPANY/passes/LABEL.log</string>
 </dict>
 </plist>

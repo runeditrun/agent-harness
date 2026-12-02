@@ -32,35 +32,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # The company's folder as run-pass.sh accepts it: root's at every level above what the pass writes. On a GitHub-hosted
-      # runner the job's user has sudo, so this only satisfies run-pass.sh; what protects this setup is that the runner ends with the job.
       - name: The company's folder and this runner's connection to the Business
+        working-directory: company
         env:
           RER_BUSINESS_COMPUTER: ${{ secrets.RER_BUSINESS_COMPUTER }}
         run: |
           umask 077
-          sudo mkdir -m 755 /opt/company
-          sudo mv company/record company/pack /opt/company/
-          sudo install -d -o "$(id -un)" -m 700 /opt/company/work /opt/company/passes
-          mkdir /opt/company/work/rer-business
-          printf '%s' "$RER_BUSINESS_COMPUTER" | base64 -d | tar -x -C /opt/company/work/rer-business
-          printf '%s\n' RER_BUSINESS_STATE_DIR=/opt/company/work/rer-business/state \
-            RER_BUSINESS_CREDENTIAL_DIR=/opt/company/work/rer-business/credentials \
-            npm_config_cache=/opt/company/work/npm-cache | sudo tee /opt/company/pass.env > /dev/null
-          sudo chown -R root /opt/company/pack /opt/company/pass.env
-          sudo chmod -R go-w,a+rX /opt/company/pack /opt/company/pass.env
+          mkdir -p work/rer-business
+          printf '%s' "$RER_BUSINESS_COMPUTER" | base64 -d | tar -x -C work/rer-business
+          printf 'RER_BUSINESS_STATE_DIR=%q\nRER_BUSINESS_CREDENTIAL_DIR=%q\nnpm_config_cache=%q\n' \
+            "$PWD/work/rer-business/state" "$PWD/work/rer-business/credentials" "$PWD/work/npm-cache" > pass.env
       - run: npm install --global @anthropic-ai/claude-code@2.1.326   # pinned: raise it on purpose, after reading its release notes
       - name: One pass
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           DISABLE_AUTOUPDATER: "1"
-        run: bash /opt/company/pack/skills/manage-on-schedule/run-pass.sh /opt/company claude
+        run: bash company/pack/skills/manage-on-schedule/run-pass.sh company claude --user
       - name: Keep the record
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd /opt/company/record
+          cd company/record
           git config user.name "manager pass"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
@@ -68,4 +61,4 @@ jobs:
           git -c core.hooksPath=/dev/null -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push
       - name: Remove this runner's connection
         if: always()
-        run: rm -rf /opt/company/work/rer-business
+        run: rm -rf company/work/rer-business
