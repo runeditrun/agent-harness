@@ -105,7 +105,7 @@ Where your agent asks the owner before a command (Claude Code in its default mod
   sandbox refused runs again with the Bash tool's sandbox override, which shows him that prompt.
 - **A sign-in mint the sandbox refused** (`rer signin` answering `signin-failed`): the same rule, one ask to run that exact command outside the sandbox, then the agent never ticks or presses the first-run screen that link lands on (its confirm and **Finish setup** are the owner's: `put-it-live` step 9), and the report names his way in as `<address>/signin` with his email.
 - **A click on a page** (approve this computer, connect Cloudflare, a sign-up, a payment): the report's `need` {words, action,
-  page}, made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
+  page, because} (`because` required, one sentence on why it waits on him; `default` where it is a choice), made ready up to that click; keep working on everything that does not wait on it, and wait for it the way the guide
   says (`read_handover` again every 30 seconds). Not given when all else is done: `operating/record.md`, "Blocked on the owner".
 - **A spent pairing** (the code was used, or the stored credential is missing): start one fresh `rer business connect --business
   ID --timeout 120` (never a shorter timeout) and ask for one Approve with its exact link. Never ask him to paste the prompt

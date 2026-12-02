@@ -20,7 +20,11 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
    every helper's brief, so no helper downloads a browser.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
-   none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). A catalogue release whose clone carries
+   none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
+   {`address`, `read_by_start`} is the company's live site, written by Start (you cannot write it): fill each seed's
+   set-up answers it answers (a site to watch or embed in, such as an uptime check's start URL) from it and the company's
+   facts before the first deploy, never leaving one empty because the tools' DNS is unchanged. It is live, and it is
+   not a tool's address. A catalogue release whose clone carries
    the company's changes (setup answers, deploy settings, content, the company's own migration, his brand, a small code
    change, and its `DIVERGENCE.md`) is installed (`rer install`), dry-run and deployed (`put-it-live`, `--owner-name` where setup
    would have given it), then proved on the deployed copy before anyone is told it is live (`prove-it`): no `rer setup`,
@@ -56,7 +60,9 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 Only what `AGENTS.md` names as his alone, once, as one need, each choice written from `bring-it-up` step 6's template
 (`<the step he takes>; <the choice>: my default: <X>, because <Y>`, the because never empty), the steps being those he
 takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by running the
-customer path. A move-in the seed's own import door blocks for lack of access you do not hold (a workspace session, an Import permission) is this need too, naming the grant or export, never a report of prose (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+customer path. The need's `because` is required (the Business refuses a need without it, at `need.because`): in the
+owner's words, why this waits on him and not on you, one line per tool when the tools wait for different reasons; it
+shows as "Why you: ..." on his Setup and Overview. A move-in the seed's own import door blocks for lack of access you do not hold (a workspace session, an Import permission) is this need too, naming the grant or export, never a report of prose (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
 How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
 
 ## Done when
