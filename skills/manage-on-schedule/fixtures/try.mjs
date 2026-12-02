@@ -125,7 +125,8 @@ test('a failed update after an incompatible migration invokes the safe rollback 
   assert.match(update, /check the old code reads the new schema; if not, fix forward/);
 });
 
-test('a customer failure still counts when liveness passes and a report uses actual check times', () => {
+test('customer failures and version drift still count when liveness passes', () => {
+  assert.match(step(4), /Recheck failures, including a version or commit mismatch even when health passes, a minute later/);
   assert.match(step(4), /confirmed failures and lost must-keeps through `incident`/);
   assert.match(step(8), /no unresolved failures/);
   assert.match(step(8), /checked_at` \(actual check time\)/);
