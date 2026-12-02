@@ -28,11 +28,12 @@ choose is not set up.
 
 ## What is the owner's alone
 
-Only these wait for him, asked **once**, together (with a Business: one `session.report --need`, its `words` 200 characters at most:
-cut explanation first, never a step; its `because`, required, is its own field: why only he can). Each choice says what
-each option means for his company and "my default: <option>, because <why>", and every step only he can take (found by running the customer path, `skills/prove-it`)
-is named in the ask beside the choice it belongs to, so he does it all in one visit and never learns of one from your final
-report:
+Only these wait for him. Run the customer path (`skills/prove-it`) to find the steps only he can take and ask **once**,
+so he can do them in one visit. Say what each option means for his company. Give your default if he does not answer,
+and why. With a Business, send one `session.report --need` per action with `{words, action, page, because, default}`. Put his
+steps and what they change in `need.words`, and `<option>, because <why>` in `need.default`. Keep each of those two
+fields to at most 200 characters. Every need also requires its own `need.because` explaining why only he can take
+this action. Cut extra explanation first.
 
 - **His credentials**: his sign-ins, his authenticator, passkeys and recovery codes, and the confirm and **Finish setup**
   on a tool's first-run screen. An agent never ticks or presses them.
@@ -41,7 +42,7 @@ report:
   and any money you draft (a price's tax flag, a rate, a currency) already follows it; the choice goes live only on his answer.
 - **A fact only he can know** that nothing he gave states.
 
-Everything else is yours. A fact his words state and the Business has wrong, you correct (`business.profile.set`). A
+Everything else is yours. A fact his words state and the Business has wrong, you correct (`roles/company-manager.md`, step 1). A
 choice he already made on his Business's Setup page is reported, never asked again. Never a list of chores, never "tell me
 to retry". Anything an agent can do, the agent does.
 

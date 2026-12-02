@@ -11,6 +11,7 @@
 // - must-miss.txt: every line fails at every width and finds none of its texts (found=0), and the text of each
 //   `# prints:` line ends a line the walk prints at every width;
 // - neither walk prints the password of its basic-auth sign-in;
+// - neither walk requests /help, and the owner-only walk refuses to submit setup at either width;
 // - must-find.txt's walk, run with --out, saves one text per line and width, each named `<width>-L<line>.txt` alone
 //   (never by a path or a pressed control's name, which can carry a record's name), and invite.html's link, a value in
 //   a field, only as [LINK], never its token.
@@ -39,28 +40,43 @@ const login = 'synthetic-walk-user', password = `synthetic-walk-${randomBytes(12
 const signedIn = `Basic ${Buffer.from(`${login}:${password}`).toString('base64')}`;
 const netrcDir = mkdtempSync(join(tmpdir(), 'try-walk-')), netrc = join(netrcDir, 'netrc'), outDir = join(netrcDir, 'out');
 writeFileSync(netrc, `machine 127.0.0.1 login ${login} password ${password}\n`, { mode: 0o600 });
+let helpRequests = 0, setupVisits = 0, setupSubmissions = 0;
 const server = createServer((req, res) => {
-  let file = '', body = null;
-  try { file = normalize(join(here, decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname))); } catch {}
+  let file = '', path = '', body = null;
+  try { path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname); } catch {}
+  if (path === '/help') helpRequests++;
+  if (path === '/setup' && req.method === 'GET') setupVisits++;
+  if (path === '/setup' && req.method === 'POST') {
+    setupSubmissions++;
+    res.writeHead(303, { Location: '/links.html' });
+    return res.end();
+  }
+  file = normalize(join(here, path === '/setup' ? 'setup.html' : path));
   if (basename(file).startsWith('basic') && (basename(file) !== 'basic.html' || req.headers.authorization !== signedIn)) {
     res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'WWW-Authenticate': 'Basic realm="fixtures"', 'Cache-Control': 'no-store' });
     return res.end('Unauthorized.');
   }
   if (file.startsWith(here + sep) && types[extname(file)]) try { body = readFileSync(file); } catch {}
-  res.writeHead(body ? 200 : 404, { 'Content-Type': types[extname(file)] || 'text/plain', 'Cache-Control': 'no-store',
+  res.writeHead(body && path !== '/unavailable.html' ? 200 : 404, { 'Content-Type': types[extname(file)] || 'text/plain', 'Cache-Control': 'no-store',
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" });
   res.end(body ?? 'not found');
 });
 await new Promise(ok => server.listen(0, '127.0.0.1', ok));
 const base = `http://127.0.0.1:${server.address().port}`;
+const setupLink = join(netrcDir, 'setup-link');
+const sameDocumentSetupLink = join(netrcDir, 'same-document-setup-link');
+writeFileSync(setupLink, `${base}/setup\n`, { mode: 0o600 });
+writeFileSync(sameDocumentSetupLink, `${base}/same-document-setup.html\n`, { mode: 0o600 });
 const walkOn = (file, seconds, more = []) => new Promise(done => execFile(process.execPath,
   [walk, '--base', base, '--pages', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--netrc-file', netrc, '--time-zone', 'America/New_York', ...more],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
 const formOn = (file, seconds) => new Promise(done => execFile(process.execPath,
   [form, '--base', base, '--steps', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--page', base.replace('127.0.0.1', 'localhost')],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
-const [find, miss, formFind, formMiss] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]), walkOn('must-miss.txt', 3),
-  formOn('form-steps.txt', 5), formOn('form-miss.txt', 3)]);
+const [find, miss, formFind, formMiss, ownerOnly, setupSignIn, sameDocumentSignIn] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]),
+  walkOn('must-miss.txt', 3), formOn('form-steps.txt', 5), formOn('form-miss.txt', 3), walkOn('owner-only.txt', 3),
+  walkOn('setup-signin.txt', 3, ['--link-file', setupLink]),
+  walkOn('setup-signin.txt', 3, ['--link-file', sameDocumentSetupLink])]);
 let saved = [];
 try { saved = readdirSync(outDir).map(name => ({ name, text: readFileSync(join(outDir, name), 'utf8') })); } catch {}
 server.close(); rmSync(netrcDir, { recursive: true, force: true });
@@ -85,6 +101,15 @@ const ok = [
   check(failedCount(miss.out) === nMiss, `must-miss.txt: ${failedCount(miss.out)} of ${nMiss} line-widths failed (all wanted)`),
   check(results(miss.out).every(l => / found=0\//.test(l)), `must-miss.txt: ${results(miss.out).filter(l => !/ found=0\//.test(l)).length} line-widths found a text (0 wanted)`),
   ...prints.flatMap(text => widths.map(w => check(printed(text, w), `must-miss.txt at ${w} prints …${text.slice(-70)}`))),
+  check(helpRequests === 0, `inspected help link: ${helpRequests} requests (0 wanted)`),
+  check(ownerOnly.code === 1 && ownerOnly.out.includes("first-run setup on /setup is the owner's: not pressed") &&
+    widths.every(w => printed('press link "Review account": opened', w, ownerOnly.out)), `owner-only.txt: exit ${ownerOnly.code}, setup refused after navigation (wanted)`),
+  check(setupSignIn.code === 1 && setupSignIn.out.includes("first-run setup on /setup is the owner's: not pressed"),
+    `setup-signin.txt: exit ${setupSignIn.code}, setup refused during sign-in (wanted)`),
+  check(sameDocumentSignIn.code === 1 && sameDocumentSignIn.out.includes("first-run setup on /setup is the owner's: not pressed"),
+    `setup-signin.txt: exit ${sameDocumentSignIn.code}, setup refused when the sign-in page changes route in place (wanted)`),
+  check(setupVisits === widths.length * 2 + 1, `owner setup: ${setupVisits} visits (${widths.length * 2 + 1} wanted)`),
+  check(setupSubmissions === 0, `owner setup: ${setupSubmissions} submissions (0 wanted)`),
   check(![find.out, miss.out].some(o => o.includes(password)), `the netrc file's password: in the walks' output ${(find.out + miss.out).split(password).length - 1} times (0 wanted)`),
   check(saved.length === nFind && saved.every(s => /^(1440|390)-L\d+\.txt$/.test(s.name)), `--out: ${saved.length} texts saved (${nFind} wanted), ${saved.filter(s => !/^(1440|390)-L\d+\.txt$/.test(s.name)).length} named by more than width and line (0 wanted)`),
   check(saved.length > 0 && !saved.some(s => s.text.includes('synthetic-walk-invite-0001')) && saved.some(s => s.text.includes('[LINK]')), `--out: invite.html's link token in ${saved.filter(s => s.text.includes('synthetic-walk-invite-0001')).length} saved texts (0 wanted), [LINK] in ${saved.filter(s => s.text.includes('[LINK]')).length} (some wanted)`),
@@ -95,5 +120,5 @@ const ok = [
   ...formPrints.flatMap(text => widths.map(w => check(printed(text, w, formMiss.out), `form-miss.txt at ${w} prints …${text.slice(-70)}`))),
   check(![find.out, miss.out, formFind.out, formMiss.out].some(o => o.includes(key)), `reveal.js's key: in the output ${[find.out, miss.out, formFind.out, formMiss.out].join('').split(key).length - 1} times (0 wanted)`),
 ].every(Boolean);
-console.log(`== must-find.txt (walk ${walk}, Playwright ${playwright}, ${base})\n${find.out.trimEnd()}\n== must-miss.txt\n${miss.out.trimEnd()}\n== form-steps.txt (test form ${form})\n${formFind.out.trimEnd()}\n== form-miss.txt\n${formMiss.out.trimEnd()}\n== verdict\n${verdict.join('\n')}\n${ok ? 'PASS' : 'FAIL'}`);
+console.log(`== must-find.txt (walk ${walk}, Playwright ${playwright}, ${base})\n${find.out.trimEnd()}\n== must-miss.txt\n${miss.out.trimEnd()}\n== form-steps.txt (test form ${form})\n${formFind.out.trimEnd()}\n== form-miss.txt\n${formMiss.out.trimEnd()}\n== owner-only.txt\n${ownerOnly.out.trimEnd()}\n== verdict\n${verdict.join('\n')}\n${ok ? 'PASS' : 'FAIL'}`);
 process.exitCode = ok ? 0 : 1;

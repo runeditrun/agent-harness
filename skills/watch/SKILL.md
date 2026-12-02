@@ -14,12 +14,12 @@ Every manager pass, scheduled (`manage-on-schedule`) or woken. A tool in the com
 ## Steps
 
 1. **Read what you know**: `tools/<job>.md` (address, live version, known-red list, runbook), your job's log lines since your last pass, your open questions.
-2. **Outside first**: the public address and health address answer over HTTPS with the version and commit `tools/<job>.md` names. Twice, a minute apart, before calling it down.
+2. **Outside first.** Check any customer page signed out and the runbook's `Health:` URL from a separate client (HTTPS for public addresses). Compare the status (200 by default), any recorded redirect target, and the version and commit from health or the deployment record. For a local tool that omits identity fields, verify the running process uses the recorded checkout, compare its source with the runbook and identify any values read from the checkout in the report. Recheck failure a minute later before calling it down.
 3. **The owner's way in still works**: read the latest walkthrough result for it in `tools/<job>.md`, and ask someone who did not make the change to walk it after any change that touches sign-in. A broken way in is an incident.
 4. **The tool's own signals since your last pass**: alerts, open outages or incidents, failed or held deliveries, dead-lettered jobs, the last scheduled run, errors in its log stream (a short sample, never while a link is in use).
 5. **Must-keeps still hold**: one cheap read per must-keep on the page that shows it (counts only grow; the public page is still public; the person on call now is the one the rota says). A walkthrough by someone who did not build the tool is the full proof; you catch drift between.
-6. **Upkeep due**: a new upstream release (a tool in the cloud account: a scheduler may wake a session for it; on one computer: `gh release view --repo "$(git remote get-url upstream)" --json tagName -q .tagName`, the newest release that is not a pre-release: a pre-release is a release whose checks have not passed; never take one), the access expiries below, the last restore point and restore test, usage against the plan (daily, before every first deploy and on every pass for the first day after one: `costs` step 2, the account's sum against each daily limit, read once through the access). For a tool that runs only on one computer, daily: the size of runtime state kept beside its data (trace stores, caches: `du -sk`) and the disk's free space (`df -k`) against the bound and switch `tools/<job>.md` names; past the bound, the clean-up in `backup-and-restore`.
-7. **Act**, most urgent first: broken or a must-keep lost → `incident`; a release → `take-update`; anything else → a task with the outcome and why, or do it now if it takes minutes and is yours.
+6. **Upkeep due.** Check the publisher's latest stable release (`manage-on-schedule` step 5), access expiries below, and the last restore point and restore test. For cloud tools check account usage against each daily plan limit (`costs` step 2) daily, before first deploy and on every pass for the first day after it. For local tools compare runtime state (`du -sk`) and free disk (`df -k`) with the runbook's bound and switch. Past the bound, use the clean-up in `backup-and-restore`.
+7. **Act**, most urgent first. Use `incident` for a failure or a lost must-keep and `take-update` for an eligible release. Do other work that takes minutes and is yours, or make a task with its outcome and why.
 8. **Log one line per pass**, even when all is well (`step: "pass"`, `did: "ok: health 200 v1.4.2, 0 new alerts"`); a problem gets its own `step: "noticed"` line.
 
 ## Access expiries (daily)
@@ -29,20 +29,22 @@ Every token, sign-in, invitation, key between tools, certificate and domain is r
 ## Example commands
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code} %{ssl_verify_result} %{time_total}\n' "https://$HOST/"
-curl -sS "https://$HOST/health" | jq -c '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'
+set -o pipefail
+probe=$(curl -q -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$HEALTH_URL") &&
+  [ "${probe%% *}" = "${EXPECTED_STATUS:-200}" ] &&
+  { [ -z "${EXPECTED_REDIRECT:-}" ] || [ "${probe#* }" = "$EXPECTED_REDIRECT" ]; }   # absolute redirect
+curl -q -fsS --max-time 10 "$HEALTH_URL" | jq -ec '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'   # JSON health
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER"   # only while a grant is open
-gh release view --repo "$(git -C "$COPY" remote get-url upstream)" --json tagName -q .tagName   # not a pre-release
-jq -c '.running[] | {pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
+git ls-remote --exit-code "$UPSTREAM" "refs/tags/$TAG" "refs/tags/$TAG^{}"   # published tag; use the peeled commit for an annotated tag
+jq -c '.running[] | {checkout, pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
 ```
 
 ## Traps
 
 - **Several tools down at once in one cloud account** is one cause in the account, not several faults. Read the provider's own refusal before you touch any tool. Run one read that touches a row under the grant (`wrangler d1 execute <db> --remote --command "SELECT COUNT(*) FROM <a small table>"`): `code: 7500` is the account's free daily limit (`costs`, Traps). A `SELECT 1` reads no row and passes, so it proves nothing. That is an incident with the cadence change and the owner's plan question from `costs` step 3; a restart or a redeploy does not bring it back.
 - **Known red is not news**: checks expected to fail (named in `tools/<job>.md` with the owner's words) are listed once; report a change in that list.
-- **The version can drift without a deploy of yours**: compare the deployed version id with the recorded one, not only that health is 200.
 - **Health can say ok while the job is broken** (the cron stopped, deliveries held): read the tool's own last-run and delivery fields.
-- **A local supervisor's state file holds its control tokens.** Read it by named fields only (PID, idle timeout, last activity, port), never the whole object, which prints them.
+- **A local supervisor's state file holds its control tokens.** Read it by named fields only (checkout, PID, idle timeout, last activity, port), never the whole object, which prints them.
 - Read as the operator, never as the owner: his link is his.
 
 ## Done when

@@ -14,6 +14,10 @@
 // catcher's inbox): its `machine <host> login <user> password <password>` entry for the base's host, else its
 // `default` entry, goes to the base's origin only, when a page there asks for it, and is never printed.
 // FILE: one page per line, `<path or address> | <text the page must show> | …`; lines starting with # are skipped.
+// `absent "<text>"` checks visible text and requires text that identifies the ready view on the same line.
+// `link "<name>" to "<destination>"` checks each visible link with that exact accessible name without following it.
+// Both use the current region. `in element "footer"` scopes all checks and presses to a visible HTML tag.
+// A relative destination resolves against the page address.
 // An item `press <role> "<name>"` (button "Menu", link "Team", tab "Members") presses the visible control with that
 // role and exact accessible name once the page has settled; presses go in the line's order, before its texts are read.
 // `press summary "<name>"` opens every visible <details> whose <summary> reads exactly <name> (one already open stays
@@ -92,14 +96,24 @@ const within = new RegExp(`^in (${['alert', 'alertdialog', 'application', 'artic
   'menubar', 'navigation', 'note', 'region', 'row', 'rowgroup', 'search', 'status', 'table', 'tablist', 'tabpanel', 'timer', 'toolbar', 'tooltip',
   'tree', 'treegrid'].join('|')})(?: "(.+)")?$`);   // the roles a region can be named by
 const pages = readFileSync(a.pages, 'utf8').split('\n').map((l, i) => [i + 1, l.trim()]).filter(([, l]) => l && !l.startsWith('#'))
-  .map(([line, l]) => { const [path, ...items] = l.split('|').map(s => s.trim()); const controls = [], want = [], regions = [], orders = [];
+  .map(([line, l]) => { const [path, ...items] = l.split('|').map(s => s.trim()); const controls = [], want = [], regions = [], orders = [], absences = [], links = [];
     let into = want, scope = null, group = null;
-    for (const t of items.filter(Boolean))   // a text goes to the page, or to the region of the last `in` item before it
+    for (const t of items.filter(Boolean)) {   // a text goes to the page, or to the region of the last `in` item before it
+      const absence = t.match(/^absent "(.+)"$/);
+      const linkCheck = t.match(/^link "(.+)" to "(.+)"$/);
+      const element = t.match(/^in element "([a-z][a-z0-9-]*)"$/);
       if (press.test(t)) { const [, role, name, n] = t.match(press); controls.push([role, name, Number(n || 0), scope]); }   // scope: the last `in` item before it
+      else if (absence) absences.push({ text: absence[1], scope });
+      else if (linkCheck) links.push({ name: linkCheck[1], destination: linkCheck[2], scope });
       else if (t === 'in order') orders.push({ scope, texts: group = [] });   // its texts also count where they are
-      else if (within.test(t)) { const [, role, name] = t.match(within); regions.push(scope = { role, name, label: name ? `${role} "${name}"` : role, want: into = [] }); group = null; }
+      else if (element || within.test(t)) {
+        const [, role, name] = t.match(within) ?? [];
+        regions.push(scope = { role, name, tag: element?.[1], label: t.slice(3), want: into = [] });
+        group = null;
+      }
       else { into.push(t); if (group) group.push(t); }
-    return { line, path, controls, want, regions, orders }; });
+    }
+    return { line, path, controls, want, regions, orders, absences, links }; });
 const keep = (file, data) => { writeFileSync(file, data, { mode: 0o600 }); chmodSync(file, 0o600); };
 const unlinked = s => s.replace(/https?:\/\/\S*?[?#&][^\s=&#]+=[^\s[&#]\S*/g, '[LINK]');   // a link carrying a value, never [REDACTED]
 const at = u => { const x = new URL(u); return !/^https?:$/.test(x.protocol) ? '(no page)' : (x.origin === new URL(base).origin ? '' : x.origin) + x.pathname; };
@@ -108,6 +122,10 @@ const hide = s => link ? s.split(link).join('(the link)') : s;   // a name print
 // Self-contained: Playwright sends its source.
 const seen = ({ els, want }) => {
   const shown = e => e.checkVisibility({ visibilityProperty: true }), parts = [];
+  const matching = (root, selector) => [
+    ...(root.matches?.(selector) ? [root] : []),
+    ...root.querySelectorAll(selector),
+  ];
   for (const top of els || [document]) {
     const roots = top.shadowRoot ? [top, top.shadowRoot] : [top];
     for (let i = 0; i < roots.length; i++) for (const e of roots[i].querySelectorAll('*')) if (e.shadowRoot) roots.push(e.shadowRoot);
@@ -116,16 +134,16 @@ const seen = ({ els, want }) => {
       let text = root === document ? document.body?.innerText ?? '' : !(root instanceof ShadowRoot) ? root.innerText
         : [...root.childNodes].map(n => n.nodeType === 3 ? n.textContent : n.nodeType === 1 && getComputedStyle(n).display !== 'none' ? n.innerText : '').join('\n');
       let from = 0;
-      for (const s of root.querySelectorAll('select')) {   // a dropdown shows its chosen option; innerText lists them all
+      for (const s of matching(root, 'select')) {   // a dropdown shows its chosen option; innerText lists them all
         if (s.multiple || s.size > 1 || !shown(s)) continue;
         const list = s.innerText, chosen = [...s.selectedOptions].map(o => o.text).join('\n'), i = list ? text.indexOf(list, from) : -1;
         if (i < 0) { parts.push(chosen); continue; }
         text = text.slice(0, i) + chosen + text.slice(i + list.length); from = i + chosen.length;
       }
       parts.push(text);
-      for (const f of root.querySelectorAll('input, textarea'))   // never a password: its type is not on this list
+      for (const f of matching(root, 'input, textarea'))   // never a password: its type is not on this list
         if (f.value && shown(f) && (f.tagName === 'TEXTAREA' || ['text', 'email', 'tel', 'url', 'number', 'search', 'date', 'time', 'datetime-local', 'month', 'week', 'submit', 'button', 'reset'].includes(f.type))) parts.push(f.value);
-      for (const c of root.querySelectorAll('input[type=checkbox], input[type=radio], [role=checkbox], [role=radio], [role=switch]')) {   // its state, never its value
+      for (const c of matching(root, 'input[type=checkbox], input[type=radio], [role=checkbox], [role=radio], [role=switch]')) {   // its state, never its value
         const box = c.tagName === 'INPUT', labels = box ? [...(c.labels || [])] : [], byId = id => ((root.getElementById ? root : document).getElementById(id)?.innerText ?? '');
         const name = (c.getAttribute('aria-label') || (c.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map(byId).join(' ')
           || (box ? labels.map(l => l.innerText).join(' ') : c.innerText) || c.title || '').replace(/\s+/g, ' ').trim();
@@ -147,17 +165,24 @@ let minute = 0, used = 0, n429 = 0, n5xx = 0, failed = 0;
 page.on('request', () => { const m = Math.floor(Date.now() / 60000); if (m !== minute) { minute = m; used = 0; } used++; });
 page.on('response', r => { if (r.status() === 429) n429++; else if (r.status() >= 500) n5xx++; });
 const pace = async () => { const cap = Number(a['per-minute'] || 0); if (cap && used >= cap && Math.floor(Date.now() / 60000) === minute) await page.waitForTimeout(60500 - (Date.now() % 60000)); };
-let tried = false;
+let reportedSetup = false;
 const timeout = 1000 * Number(a.timeout || 15), widths = String(a.widths || '1440,390').split(',').map(Number);
-const firstRunHere = asked => {   // on a setup route that is not the page asked for: the owner's, said once, never pressed
-  const r = tried ? null : firstRun(page, { asked });
-  if (r) { tried = true; console.log(r.said); failed++; } };
+const firstRunHere = asked => {
+  const r = firstRun(page, { asked });
+  if (r && !reportedSetup) { reportedSetup = true; console.log(r.said); failed++; }
+  return Boolean(r);
+};
 const open = async path => { try { return (await page.goto(new URL(path, base).href, { waitUntil: 'load', timeout: 60000 }))?.status() ?? '-'; } catch (e) { return `error(${e.name})`; } };
 const named = (r, name, root = page) => root.getByRole(r, { name, exact: true }).filter({ visible: true });
-const region = scope => scope ? page.getByRole(scope.role, scope.name ? { name: scope.name, exact: true } : {}).filter({ visible: true }) : page;
+const region = scope => {
+  if (!scope) return page;
+  const matches = scope.tag ? page.locator(scope.tag) : page.getByRole(scope.role, scope.name ? { name: scope.name, exact: true } : {});
+  return matches.filter({ visible: true });
+};
 const summaries = async (name, root = page) => { const out = [];   // the visible disclosure summaries that read exactly name
   for (const s of await root.locator('details > summary').filter({ visible: true }).elementHandles())
     if (await s.evaluate((e, n) => e === e.parentElement.querySelector(':scope > summary') && e.innerText.replace(/\s+/g, ' ').trim() === n, name)) out.push(s);
+    else await s.dispose();
   return out; };
 const isOpen = s => s.evaluate(e => e.parentElement.open).catch(() => false);
 const roleless = name => page.evaluate(n => [...document.body.querySelectorAll('*')].some(e => e.checkVisibility({ visibilityProperty: true })
@@ -200,37 +225,76 @@ try {
       await pace(); await page.goto(link, { waitUntil: 'load', timeout: 60000 });
       await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
       const form = page.locator('form[method="post" i]');   // still on the link's page: a confirm step, press its one button
-      if (new URL(page.url()).pathname === linkPath && await form.count() === 1) {
-        await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), form.locator('button, input[type="submit"]').first().click()]);
-        await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
+      if (!firstRunHere(null) && new URL(page.url()).pathname === linkPath && await form.count() === 1) {
+        const confirm = await form.locator('button, input[type="submit"]').first().elementHandle({ timeout });
+        try {
+          if (!firstRunHere(null)) {
+            await confirm.click({ trial: true, timeout });
+            if (!firstRunHere(null)) {
+              await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), confirm.click({ timeout })]);
+              await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
+            }
+          }
+        } finally {
+          await confirm.dispose();
+        }
       }
-      console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
-      firstRunHere(null);   // a fresh deployment lands the sign-in on its setup page: the owner's, left as it is
-      if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
+      if (!firstRunHere(null)) {
+        console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
+        if (a['save-state']) keep(a['save-state'], JSON.stringify(await ctx.storageState()));
+      }
     } catch (e) { console.log(`sign-in failed (${e.name}) on ${at(page.url())} "${await page.title().catch(() => '')}"`); failed++; }
   }
   if (a.out) mkdirSync(a.out, { recursive: true, mode: 0o700 });
   for (const width of widths) {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
-    for (const { line, path, controls, want, regions, orders } of pages) {
+    walkLines: for (const { line, path, controls, want, regions, orders, absences, links } of pages) {
       await pace(); const b429 = n429, b5xx = n5xx; let status, unopened = 0;
       status = await open(path);
-      firstRunHere(new URL(path, base).pathname);   // redirected to setup: the owner's, left as it is
+      const asked = new URL(path, base).pathname;
+      if (firstRunHere(controls.length ? null : asked)) continue;
       if (controls.length) await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});   // a control pressed before the page's script wires it does nothing
       for (const [role, name, nth, scope] of controls) {
         await pace();
+        if (firstRunHere(null)) continue walkLines;
         let opened, panels = '', count = 0; const root = region(scope);
         if (role === 'summary') {   // open each closed one (or the nth alone), once one shows (up to --timeout); pass only when every one pressed is open
-          await page.waitForFunction(n => [...document.querySelectorAll('details > summary')].some(e => e === e.parentElement.querySelector(':scope > summary')
-            && e.checkVisibility({ visibilityProperty: true }) && e.innerText.replace(/\s+/g, ' ').trim() === n), name, { timeout }).catch(() => {});
-          const found = await summaries(name, root).catch(() => []), pick = nth ? found.slice(nth - 1, nth) : found; count = found.length;
+          const until = Date.now() + timeout;
+          let found;
+          do {
+            if (firstRunHere(null)) continue walkLines;
+            found = await summaries(name, root).catch(() => []);
+            const remaining = until - Date.now();
+            if (found.length || remaining <= 0) break;
+            await new Promise(resolve => setTimeout(resolve, Math.min(100, remaining)));
+          } while (true);
+          const pick = nth ? found.slice(nth - 1, nth) : found; count = found.length;
           for (const s of pick) if (!await isOpen(s)) await s.click({ timeout }).catch(() => {});
           const open = (await Promise.all(pick.map(isOpen))).filter(Boolean).length;
           opened = pick.length > 0 && open === pick.length;
           if (!nth && (found.length > 1 || (found.length && !opened))) panels = ` (${open} of ${found.length} panels open)`;
         } else {
           const all = role === 'text' ? root.getByText(name, { exact: true }).filter({ visible: true }) : named(role, name, root);
-          opened = await all.nth(Math.max(nth, 1) - 1).click({ timeout }).then(() => true, () => false);
+          const control = all.nth(Math.max(nth, 1) - 1);
+          const until = Date.now() + timeout;
+          opened = false;
+          do {
+            // Pin the click to this element. Retry only when the same document replaced it.
+            const target = await control.elementHandle({ timeout: Math.max(1, until - Date.now()) }).catch(() => null);
+            try {
+              if (firstRunHere(null)) continue walkLines;
+              if (!target) break;
+              const ready = await target.click({ trial: true, timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
+              if (firstRunHere(null)) continue walkLines;
+              if (ready) {
+                opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
+                break;
+              }
+              if (!await target.evaluate(el => !el.isConnected).catch(() => false)) break;
+            } finally {
+              await target?.dispose();
+            }
+          } while (Date.now() < until);
           if (!opened) count = await all.count().catch(() => 0);
         }
         const beyond = !opened && nth > 0 && count > 0 && nth > count;   // the control is there, fewer times than #<n>
@@ -244,20 +308,57 @@ try {
       const all = [...want, ...regions.flatMap(r => r.want)];
       await page.waitForFunction(seen, { els: null, want: all }, { timeout }).catch(() => {});
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {});
+      const linkChecks = links.map(check => {
+        const { name, scope } = check;
+        const namedLinks = named('link', name);
+        const root = region(scope);
+        const matches = scope ? named('link', name, root).or(root.and(namedLinks)) : namedLinks;
+        return { ...check, matches };
+      });
+      await Promise.all(linkChecks.map(({ matches }) => matches.first().waitFor({ state: 'visible', timeout }).catch(() => {})));
+      if (firstRunHere(asked)) continue;
+      if ((links.length || absences.length) && typeof status === 'number') {
+        // A click or a delayed navigation can replace the page while the walker waits for its checks.
+        status = await page.evaluate(() => performance.getEntriesByType('navigation')[0]?.responseStatus ?? 0).catch(() => 0);
+      }
+      const okStatus = typeof status === 'number' && status >= 200 && status < 300;
+      let unmet = 0;
+      for (const { name, destination, scope, matches } of linkChecks) {
+        const correct = okStatus && await matches.evaluateAll((elements, expected) => {
+          const target = new URL(expected, location.href).href;
+          return elements.length > 0 && elements.every(el => el.matches('a[href], area[href]') &&
+            new URL(el.getAttribute('href'), el.baseURI).href === target);
+        }, destination).catch(() => false);
+        if (!correct) {
+          unmet++;
+          console.log(`${width} ${path} link "${unlinked(hide(name))}"${scope ? ` in ${scope.label}` : ''}: expected destination not found`);
+        }
+      }
       const text = await page.evaluate(seen, { els: null, want: null }).catch(() => '');
       const missing = want.filter(t => !text.includes(t));
       let inside = '', absent = 0;   // inside: each region's text, kept with the page's by --out
       for (const r of regions) {
-        const els = await page.getByRole(r.role, r.name ? { name: r.name, exact: true } : {}).filter({ visible: true }).elementHandles().catch(() => []);
-        const shows = els.length ? await page.evaluate(seen, { els, want: null }).catch(() => '') : '';
-        r.shows = shows; r.missing = r.want.filter(t => !shows.includes(t)); inside += `\n\n# in ${r.label}\n${shows}`;
-        if (!els.length) { absent++; console.log(`${width} ${path} in ${r.label}: none visible${await present(r.role)}`); }
+        const els = await region(r).elementHandles().catch(() => []);
+        r.shows = els.length ? await page.evaluate(seen, { els, want: null }).catch(() => null) : null;
+        const shows = r.shows ?? '';
+        r.missing = r.want.filter(t => !shows.includes(t)); inside += `\n\n# in ${r.label}\n${shows}`;
+        if (!els.length) { absent++; console.log(`${width} ${path} in ${r.label}: none visible${r.role ? await present(r.role) : ''}`); }
+      }
+      const lost = regions.reduce((n, r) => n + r.missing.length, 0);
+      for (const { text: unwanted, scope } of absences) {
+        const visible = scope ? scope.shows : text;
+        const reason = !okStatus || !text.trim() || visible === null ? 'page or region unreadable'
+          : visible.includes(unwanted) ? 'text shown'
+          : !all.length ? 'ready-view text required'
+          : missing.length || lost ? 'ready-view text missing' : '';
+        if (!reason) continue;
+        unmet++;
+        console.log(`${width} ${path} absent "${unlinked(hide(unwanted))}"${scope ? ` in ${scope.label}` : ''}: ${reason}`);
       }
       for (const r of regions) for (const t of r.missing) if (text.includes(t)) {   // missing there, shown elsewhere: where
         const where = await holding(t);
         console.log(`${width} ${path} in ${r.label}: ${JSON.stringify(t)} shown ${where.length ? `in ${where.join(', ')}` : 'on the whole page only'}`);
       }
-      const lost = regions.reduce((n, r) => n + r.missing.length, 0);
       let jumbled = 0;   // texts found, in a group not shown in its order
       for (const o of orders) {
         const where = o.scope ? o.scope.shows || '' : text; let from = 0, out = null;
@@ -267,8 +368,9 @@ try {
         if (o.texts.every(t => where.includes(t))) console.log(`${width} ${path} in order${o.scope ? ` in ${o.scope.label}` : ''}: not in that order (first out of place: ${JSON.stringify(out)})`);
       }
       const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth).catch(() => false);
-      if (missing.length || lost || jumbled || absent || unopened || String(status).startsWith('error')) failed++;
-      console.log(`${width} ${path} -> ${status} ${at(page.url())} "${await page.title().catch(() => '')}" chars=${text.length} found=${all.length - missing.length - lost - jumbled}/${all.length}${missing.length ? ` missing=${JSON.stringify(missing)}` : ''}${regions.map(r => r.missing.length ? ` missing in ${r.label}=${JSON.stringify(r.missing)}` : '').join('')} sideways=${wide ? 'yes' : 'no'} 429=${n429 - b429} 5xx=${n5xx - b5xx}`);
+      const total = all.length + links.length + absences.length;
+      if (missing.length || lost || jumbled || absent || unopened || unmet || String(status).startsWith('error')) failed++;
+      console.log(`${width} ${path} -> ${status} ${at(page.url())} "${await page.title().catch(() => '')}" chars=${text.length} found=${total - missing.length - lost - jumbled - unmet}/${total}${missing.length ? ` missing=${JSON.stringify(missing)}` : ''}${regions.map(r => r.missing.length ? ` missing in ${r.label}=${JSON.stringify(r.missing)}` : '').join('')} sideways=${wide ? 'yes' : 'no'} 429=${n429 - b429} 5xx=${n5xx - b5xx}`);
       if (a.out) {
         const name = join(a.out, `${width}-L${line}`);
         keep(`${name}.txt`, unlinked(text + inside));
