@@ -53,7 +53,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 Only what `AGENTS.md` names as his alone, once, as one need, each choice written from `bring-it-up` step 6's template
 (`<the step he takes>; <the choice>: my default: <X>, because <Y>`, the because never empty), the steps being those he
 takes on his side (his authenticator or two-step sign-in, the first-run confirm, any click), found by running the
-customer path; then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
+customer path. A move-in the seed's own import door blocks for lack of access you do not hold (a workspace session, an Import permission) is this need too, naming the grant or export, never a report of prose (`move-data-in` step 1); then carry on, checking again every 30 seconds where the guide says to. One active need per action: reuse or close an earlier one, never a duplicate.
 How to ask through Codex's or Claude Code's own approval, and a spent pairing: `check-access`, "Asking through your agent".
 
 ## Done when
