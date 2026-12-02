@@ -14,7 +14,7 @@ Every manager pass, scheduled (`manage-on-schedule`) or woken. A tool in the com
 ## Steps
 
 1. **Read what you know**: `tools/<job>.md` (address, live version, known-red list, runbook), your job's log lines since your last pass, your open questions.
-2. **Outside first.** Check any customer page signed out and the runbook's `Health:` URL from a separate client (HTTPS for public addresses). Compare the status (200 by default), any recorded redirect target, and the version and commit from health or the deployment record. Recheck failure a minute later before calling it down.
+2. **Outside first.** Check any customer page signed out and the runbook's `Health:` URL from a separate client (HTTPS for public addresses). Compare the status (200 by default), any recorded redirect target, and the version and commit from health or the deployment record. For a local tool that omits identity fields, verify the running process uses the recorded checkout, compare its source with the runbook and identify any values read from the checkout in the report. Recheck failure a minute later before calling it down.
 3. **The owner's way in still works**: read the latest walkthrough result for it in `tools/<job>.md`, and ask someone who did not make the change to walk it after any change that touches sign-in. A broken way in is an incident.
 4. **The tool's own signals since your last pass**: alerts, open outages or incidents, failed or held deliveries, dead-lettered jobs, the last scheduled run, errors in its log stream (a short sample, never while a link is in use).
 5. **Must-keeps still hold**: one cheap read per must-keep on the page that shows it (counts only grow; the public page is still public; the person on call now is the one the rota says). A walkthrough by someone who did not build the tool is the full proof; you catch drift between.
@@ -36,7 +36,7 @@ probe=$(curl -q -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}'
 curl -q -fsS --max-time 10 "$HEALTH_URL" | jq -ec '{status, version: (.version // .buildVersion), commit: (.commit // .deployment.sourceSha)}'   # JSON health
 rer business run --grant "$G" -- wrangler deployments list --name "$WORKER"   # only while a grant is open
 git ls-remote --exit-code "$UPSTREAM" "refs/tags/$TAG" "refs/tags/$TAG^{}"   # published tag; use the peeled commit for an annotated tag
-jq -c '.running[] | {pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
+jq -c '.running[] | {checkout, pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SERVERS_DIR/state.json"   # a local supervisor: named fields only
 ```
 
 ## Traps
@@ -44,7 +44,7 @@ jq -c '.running[] | {pid: .owner.pid, idleTimeout, lastActivity, port}' "$RER_SE
 - **Several tools down at once in one cloud account** is one cause in the account, not several faults. Read the provider's own refusal before you touch any tool. Run one read that touches a row under the grant (`wrangler d1 execute <db> --remote --command "SELECT COUNT(*) FROM <a small table>"`): `code: 7500` is the account's free daily limit (`costs`, Traps). A `SELECT 1` reads no row and passes, so it proves nothing. That is an incident with the cadence change and the owner's plan question from `costs` step 3; a restart or a redeploy does not bring it back.
 - **Known red is not news**: checks expected to fail (named in `tools/<job>.md` with the owner's words) are listed once; report a change in that list.
 - **Health can say ok while the job is broken** (the cron stopped, deliveries held): read the tool's own last-run and delivery fields.
-- **A local supervisor's state file holds its control tokens.** Read it by named fields only (PID, idle timeout, last activity, port), never the whole object, which prints them.
+- **A local supervisor's state file holds its control tokens.** Read it by named fields only (checkout, PID, idle timeout, last activity, port), never the whole object, which prints them.
 - Read as the operator, never as the owner: his link is his.
 
 ## Done when
