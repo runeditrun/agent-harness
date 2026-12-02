@@ -19,14 +19,15 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps.
    What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
-   none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). A catalogue release whose clone adds
-   nothing to its tag but the set-up the seed declares (setup answers, deploy settings, the company's own migration and
-   its `DIVERGENCE.md`) is installed (`rer install`), dry-run and deployed (`put-it-live`, `--owner-name` where setup
+   none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). A catalogue release whose clone carries
+   the company's changes (setup answers, deploy settings, content, the company's own migration, his brand, a small code
+   change, and its `DIVERGENCE.md`) is installed (`rer install`), dry-run and deployed (`put-it-live`, `--owner-name` where setup
    would have given it), then proved on the deployed copy before anyone is told it is live (`prove-it`): no `rer setup`,
-   `rer dev` or browser walk on this computer, since the release's own checks proved its code. Every other tool (a
-   change he asked for, his brand or a fix in its code, software from outside the catalogue) is started on this computer
-   as a real install (`bring-it-up` steps 4 to 9): an asked change's customer path run through its submit there
-   (`prove-it`), deployed (`put-it-live`), then seen live, signed out, as the company's page with the change on it.
+   `rer dev` or browser walk on this computer, since the release's own checks and the seed's own tests proved its code
+   (a local `rer setup` at most once per tool, only when a deploy fails for a reason a local start would show; a timeout
+   or a held port is never retried: back to deploy-and-prove, said in the report). Software from outside the catalogue
+   is started on this computer as a real install (`bring-it-up` steps 4 to 9) and proved there (`prove-it`), deployed
+   (`put-it-live`), then seen live, signed out, as the company's page with its change on it.
    Beyond the set-up, his brand, his asked change and what it takes to run, prove and deploy it, nothing else, in any
    tool, by you or a helper: what you would also change goes in the report as an offer, not done; a change that shows
    only once he publishes or fills something (a timetable's first week) you do in the tool you are setting up, before
