@@ -16,7 +16,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    the value you would set, and meanwhile no tool uses the old one.
 2. **One helper per tool, side by side** (your agent's sub-agents or further sessions). For one tool you may do it
    yourself; then you are its helper. A helper's brief: its tool's catalogue row (repository, release tag), its checkout
-   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps.
+   folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus the mail proof in `AGENTS.md`'s words: the test inbox the owner's words or the set-up name, and that a Business-guide step to send a test mail for his address and take `handed_on` as working is not the proof (no helper presses a tool's own "Email a sign-in link" for him).
    What tools share (the cloud grant, mail senders, the owner's asks) stays with you. One clone, one writer. One `PLAYWRIGHT_BROWSERS_PATH` for the whole company run, beside its one `RER_HOME`, goes in
    every helper's brief, so no helper downloads a browser.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
