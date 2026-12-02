@@ -26,6 +26,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { firstRun } from './first-run.mjs';
+import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) a[argv[i].replace(/^--/, '')] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
@@ -50,8 +51,9 @@ const { chromium } = (() => {   // Playwright as --from's folder holds it: playw
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 if (process.env.CODEX_SANDBOX === 'seatbelt') { console.error(`no browser started: inside the Codex sandbox it dies at start-up; run this same command as its escalated command (check-access, "Asking through your agent")`); process.exit(3); }
-const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
-const ctx = await browser.newContext({ ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
+const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
+const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch });
+const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}) });
 for (const origin of [new URL(base).origin, other?.origin].filter(Boolean)) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 const page = await ctx.newPage();

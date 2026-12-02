@@ -33,6 +33,9 @@
 // text and a link in it goes to the tool's host. A subject your proof writes carries a stamp made fresh per run
 // (`TEST ${stamp}`); a subject the tool fixes ("Your sign-in link for ...") is fresh by its row being new. It never
 // presses, fetches or prints the link, and its errors name the subject and host only, so the step needs no quiet:
+// mailPage is a second page of the script's own context: `const ctx = await browser.newContext(); const page = await
+// ctx.newPage(), mailPage = await ctx.newPage()`, never browser.newPage(), whose context refuses a second page
+// ("Please use browser.newContext()"):
 //   const mail = await mailStep('sign-in mail', `new "${subject}" linking to ${host} at ${inbox}`, () => newMail(mailPage, {
 //     inbox, subject, host, send: () => afterResponse(page, r => r.url().endsWith('/auth/magic-link'), () => button.click()) }));
 //   // mail.path, mail.status; then the sign-in step reads the link from mailPage (on mail.path) and opens it, quiet
@@ -57,6 +60,21 @@
 //   await page.waitForLoadState('load');   // when a submit reloads/redirects to the same path, use page.waitForEvent('load', { timeout: 15000 }) instead of waitForURL
 import { chmodSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+// The computer's proxy, for the browser (walk.mjs, test-form.mjs and a script of your own): Chromium reads no
+// HTTPS_PROXY or HTTP_PROXY from its environment, so where this computer reaches the web only through one, launch and
+// context take it from here: `const net = throughProxy(); const browser = await chromium.launch({ headless: true, ...net.launch });
+// const ctx = await browser.newContext({ ...net.context })`. NO_PROXY's hosts go direct (loopback always does); a sign-in
+// in the proxy's address is passed apart and never printed. A proxy that signs pages with its own authority, which the
+// computer names in NODE_EXTRA_CA_CERTS and Chromium cannot read, has its certificates accepted; with no proxy, nothing changes.
+export const throughProxy = (env = process.env) => {
+  const at = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy;
+  if (!at) return { launch: {}, context: {} };
+  const u = new URL(at), bypass = String(env.NO_PROXY || env.no_proxy || '').split(',').map(h => h.trim()).filter(Boolean).join(',');
+  const proxy = { server: `${u.protocol}//${u.host}`, ...(bypass ? { bypass } : {}),
+    ...(u.username ? { username: decodeURIComponent(u.username), password: decodeURIComponent(u.password) } : {}) };
+  return { launch: { proxy }, context: env.NODE_EXTRA_CA_CERTS ? { ignoreHTTPSErrors: true } : {} };
+};
 
 const say = m => String(m).split(/\n\s*Call log:/)[0].split('\n').map(l => l.trim()).filter(Boolean).slice(0, 4).join(' / ')
   .replace(/https?:\/\/[^\s'")]+/g, u => u.split(/[?#]/)[0]).replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[email]')

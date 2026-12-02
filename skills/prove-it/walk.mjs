@@ -53,6 +53,7 @@ import { createRequire } from 'node:module';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { firstRun } from './first-run.mjs';
+import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) a[argv[i].replace(/^--/, '')] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
@@ -136,8 +137,9 @@ const seen = ({ els, want }) => {
   return want ? want.every(t => text.includes(t)) : text;
 };
 
-const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
-const ctx = await browser.newContext({ ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
+const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
+const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch });
+const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}),
   ...(basic ? { httpCredentials: { ...basic, origin: new URL(base).origin } } : {}) });   // basic auth: the base's origin only
 const page = await ctx.newPage();
