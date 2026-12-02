@@ -1,6 +1,6 @@
 # The record and the standing rules
 
-Open this when you keep a company's record (`operations/`), write a log line, handle a key, a one-time link or customer
+Open this when you keep a company's record (`record/`), write a log line, handle a key, a one-time link or customer
 data, ask the owner a question through strategy, or end a session blocked. Moved whole from `AGENTS.md` when that became
 one page; nothing here is new.
 
@@ -8,7 +8,7 @@ one page; nothing here is new.
 
 1. **Read the hand-over**: `handover.json` at the path you were given (shape below), or with a Business its `read_handover`, or with neither the person's request. It is the whole coupling between the owner's clicks and you. It holds names, never a key's value.
 2. **Check your access** (above).
-3. **Read the record** it names (`record.path`; where none is named, start one: a git folder `operations/` beside the tool's checkout): its `AGENTS.md` (the owner's dated decisions, which outrank this pack), `tools/<job>.md` and the tail of `log.jsonl`. A session started again also reads what changed since its last log line, and every session reads the record again before each sign-in as anyone and before each act the tool records in a person's name (a password set or reset among them): an answer or ruling that changes who may sign in stops the step at once. A ruling, an answer or a fact about a tool (its host, address or state) that a start or resume prompt states is read in the record first: where they differ the record wins, and the difference goes to strategy.
+3. **Read the record** it names (`record.path`; where none is named, start one: a git folder `record/` in the company's root, beside the tools' checkouts, which is also where the scheduled manager pass reads and writes): its `AGENTS.md` (the owner's dated decisions, which outrank this pack), `tools/<job>.md` and the tail of `log.jsonl`. A session started again also reads what changed since its last log line, and every session reads the record again before each sign-in as anyone and before each act the tool records in a person's name (a password set or reset among them): an answer or ruling that changes who may sign in stops the step at once. A ruling, an answer or a fact about a tool (its host, address or state) that a start or resume prompt states is read in the record first: where they differ the record wins, and the difference goes to strategy.
 4. **Read your role file** in `roles/` (the hand-over or your brief says which).
 5. **Read the skills** your role and job need (`skills/README.md` lists them). Follow them; where none covers a step, do it well and log it as improvised.
 
@@ -75,7 +75,7 @@ Log line: `{"t","agent","job","skill","step","minutes","improvised","missing","d
              "runs": "ours | theirs", "scope": "local | live" }],
   "grants": [{ "name": "status-page deploy", "provider": "cloudflare", "reaches": "account Acme test; standing access until Stop or disconnect", "mode": "write", "env": "test" }],
   "access": { "credsStore": "/path/to/acme/store.env", "credsRoutes": "/path/to/acme/routes.json" },
-  "record": { "path": "/path/to/acme/operations", "repo": "acme/operations", "evidence": "/path/to/acme/evidence", "workDir": "/path/to/acme/work" },
+  "record": { "path": "/path/to/acme/record", "repo": "acme/record", "evidence": "/path/to/acme/evidence", "workDir": "/path/to/acme/work" },
   "rules": { "spendCapMonthlyUSD": 200, "ownerOnly": ["spend", "what customers see", "where data lives", "a new grant"], "oldToolsStayLive": true },
   "notes": "his free text, kept whole"
 }

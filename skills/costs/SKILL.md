@@ -36,7 +36,7 @@ W r2 bucket list; W queues list
 
 - **"Included in the plan" has limits per kind**: a minute cron writing every result can cross on rows written while requests stay free. Project each kind.
 - **A free daily limit is shared by every tool in the account, and crossing it stops them all**: past D1's free rows, every D1 call in the account fails until 00:00 UTC (`code: 7500`, "Your account has exceeded D1's free tier daily row read limit"), and every tool there answers 503 from its database layer.
-- **Billing is not readable through a grant**: say so in the record rather than reporting zero. The plan as last recorded is `operations/plan.json` (`{"cloudflare": "workers-free" | "workers-paid", "since", "by"}`; absent, Workers Free): the session that learns of a change (his answer to the paid-plan question) writes it.
+- **Billing is not readable through a grant**: say so in the record rather than reporting zero. The plan as last recorded is `record/plan.json` (`{"cloudflare": "workers-free" | "workers-paid", "since", "by"}`; absent, Workers Free): the session that learns of a change (his answer to the paid-plan question) writes it.
 - **Every grant needs the owner's click**: do the daily read from the tools' own counters, and read the provider's lists when a grant is already open for other work; never ask him daily for a read.
 - **Test resources cost too**: scratch databases and staging installs are listed and removed when their test ends.
 - **Prices change**: re-read the pricing page monthly and date the figures.

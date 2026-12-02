@@ -17,7 +17,7 @@ Role: manager (`roles/manager.md`), one pass for every live tool of the company.
 
 1. **Is the Business there and open?** `rer business call read_handover --json`. `stopped` true: log one line and end, nothing else (Stop is his). Read `grants`: a grant that stands (`hand_off`) lets the pass deploy; a missing or pending one leaves every read below and holds every change, and the report says so in his words.
 2. **Report `started`** under a session name you keep for the whole pass, `manager-<UTC date>T<hour>`: `rer business call session.report --session "$S" --state started --words "<what this pass looks at>" --json`. One plain sentence; never a key, link, code, path or id.
-3. **Read the record**: each `tools/<job>.md` (its `Health:` line, its address, `## Source and commit` with the repository and the tag live, its deploy, its stores and Known faults), the log lines since the last pass, open questions. A live tool with no runbook gets one first, from what its set-up left in the company's folder (its checkout and tag, the deploy tool's own records such as `.rer/deploy/<environment>.json`, its `/health`), logged `improvised` with `missing` and `skillEdit`.
+3. **Read the record**: each `tools/<job>.md` (its `Health:` line, its address, `## Source and commit` with the repository and the tag live, its deploy, its stores and Known faults), the log lines since the last pass, open questions. Runbooks a set-up left in an older `tools/` folder of the company's folder (not under `record/`) are moved into `record/tools/` once, and a manager log kept there is appended to `record/log.jsonl`; the report says so. A live tool with no runbook gets one first, from what its set-up left in the company's folder (its checkout and tag, the deploy tool's own records such as `.rer/deploy/<environment>.json`, its `/health`), logged `improvised` with `missing` and `skillEdit`.
 4. **Each tool from outside** (`watch` steps 2 to 6): its `/health` signed out, twice a minute apart before calling it down, and the version and commit it names against the runbook's. Down is `incident`, worked before anything below, and holds that tool's update.
 5. **Each tool's newest release**: the upstream repository's latest published release (no draft, no pre-release), read with no token. Newer than live: read its notes (migrations, settings, its upgrading and rollback lines) and its **journeys verdict**, the workflow runs at the commit its tag names:
    - **green**: there is at least one run, every run there has completed and concluded `success`, and one of them is the run started for the release itself (event `workflow_dispatch`);
@@ -42,7 +42,7 @@ The computer must be awake at that hour (macOS runs a missed launchd job at the 
 1. On the owner's computer, in a new empty 0700 folder `<f>`: `RER_BUSINESS_STATE_DIR=<f>/state RER_BUSINESS_CREDENTIAL_DIR=<f>/credentials rer business connect --business <id>`, approved in his browser with read and deploy. Business › Computers then lists it; disconnecting it there ends the workflow's access.
 2. `tar -C <f> -c state credentials | base64 | gh secret set RER_BUSINESS_COMPUTER --repo <org>/<repo>`: the credential goes from rer's files into the repository's secrets by a pipe, never shown. Then delete `<f>`.
 3. The model's sign-in, set by the owner in the repository's secrets: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) for Claude Code, or `OPENAI_API_KEY` for Codex.
-4. Run it once from the Actions tab (Run workflow) and read its report on the Business's Setup page.
+4. Run it once from the Actions tab (Run workflow) and read its report on the Business's Overview page ("What your agents reported").
 The computer's credential ends after 30 idle days; a daily pass keeps it in use.
 
 ## Traps
@@ -56,4 +56,4 @@ The computer's credential ends after 30 idle days; a daily pass keeps it in use.
 
 ## Done when
 
-The Business's Setup page, in the owner's browser, shows this pass's reports in plain words, ending `finished` or `stopped` with one need; its Tools page lists every tool with this pass's check; each tool's address answers at the version the record names (the new one where a green release was taken, the recorded one after a rollback); and the record holds the pass's log lines and each restore point taken.
+The Business's Overview page ("What your agents reported"), in the owner's browser, shows this pass's reports in plain words, ending `finished` or `stopped` with one need; its Tools page lists every tool with this pass's check; each tool's address answers at the version the record names (the new one where a green release was taken, the recorded one after a rollback); and the record holds the pass's log lines and each restore point taken.

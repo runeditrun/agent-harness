@@ -48,7 +48,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it, never the same command unchanged and never a mock or a weaker check. Two failed fixes on one block: report
    that tool `stopped` with its own words and your default, and carry on with the others.
-6. **Leave it ready to keep**: each live tool's runbook, `tools/<job>.md`, which a later pass reads.
+6. **Leave it ready to keep**: each live tool's runbook, `record/tools/<job>.md`, which a later pass reads from that same record.
 7. **His sign-ins, last**: no helper and not you mints an owner sign-in link during set-up (a proof uses its own proof sign-in, `prove-it`); after the final `session.report`, mint one fresh sign-in per tool (`put-it-live` step 9) into his 0600 files, or where a tool mints none, leave its `<address>/signin` in the report, so nothing waiting for him has lapsed when he reads it; the report never says a link expired or tells him to ask each tool for a fresh one.
 
 ## Asking the owner
