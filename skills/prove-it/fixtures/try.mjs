@@ -64,16 +64,19 @@ const server = createServer((req, res) => {
 await new Promise(ok => server.listen(0, '127.0.0.1', ok));
 const base = `http://127.0.0.1:${server.address().port}`;
 const setupLink = join(netrcDir, 'setup-link');
+const sameDocumentSetupLink = join(netrcDir, 'same-document-setup-link');
 writeFileSync(setupLink, `${base}/setup\n`, { mode: 0o600 });
+writeFileSync(sameDocumentSetupLink, `${base}/same-document-setup.html\n`, { mode: 0o600 });
 const walkOn = (file, seconds, more = []) => new Promise(done => execFile(process.execPath,
   [walk, '--base', base, '--pages', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--netrc-file', netrc, '--time-zone', 'America/New_York', ...more],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
 const formOn = (file, seconds) => new Promise(done => execFile(process.execPath,
   [form, '--base', base, '--steps', join(here, file), '--widths', widths.join(','), '--timeout', String(seconds), '--page', base.replace('127.0.0.1', 'localhost')],
   { maxBuffer: 1 << 24 }, (e, out, err) => done({ code: e ? (typeof e.code === 'number' ? e.code : 1) : 0, out: out + err })));
-const [find, miss, formFind, formMiss, ownerOnly, setupSignIn] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]),
+const [find, miss, formFind, formMiss, ownerOnly, setupSignIn, sameDocumentSignIn] = await Promise.all([walkOn('must-find.txt', 5, ['--out', outDir]),
   walkOn('must-miss.txt', 3), formOn('form-steps.txt', 5), formOn('form-miss.txt', 3), walkOn('owner-only.txt', 3),
-  walkOn('setup-signin.txt', 3, ['--link-file', setupLink])]);
+  walkOn('setup-signin.txt', 3, ['--link-file', setupLink]),
+  walkOn('setup-signin.txt', 3, ['--link-file', sameDocumentSetupLink])]);
 let saved = [];
 try { saved = readdirSync(outDir).map(name => ({ name, text: readFileSync(join(outDir, name), 'utf8') })); } catch {}
 server.close(); rmSync(netrcDir, { recursive: true, force: true });
@@ -103,6 +106,8 @@ const ok = [
     widths.every(w => printed('press link "Review account": opened', w, ownerOnly.out)), `owner-only.txt: exit ${ownerOnly.code}, setup refused after navigation (wanted)`),
   check(setupSignIn.code === 1 && setupSignIn.out.includes("first-run setup on /setup is the owner's: not pressed"),
     `setup-signin.txt: exit ${setupSignIn.code}, setup refused during sign-in (wanted)`),
+  check(sameDocumentSignIn.code === 1 && sameDocumentSignIn.out.includes("first-run setup on /setup is the owner's: not pressed"),
+    `setup-signin.txt: exit ${sameDocumentSignIn.code}, setup refused when the sign-in page changes route in place (wanted)`),
   check(setupVisits === widths.length * 2 + 1, `owner setup: ${setupVisits} visits (${widths.length * 2 + 1} wanted)`),
   check(setupSubmissions === 0, `owner setup: ${setupSubmissions} submissions (0 wanted)`),
   check(![find.out, miss.out].some(o => o.includes(password)), `the netrc file's password: in the walks' output ${(find.out + miss.out).split(password).length - 1} times (0 wanted)`),

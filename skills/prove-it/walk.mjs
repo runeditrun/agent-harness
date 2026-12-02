@@ -227,11 +227,17 @@ try {
       const form = page.locator('form[method="post" i]');   // still on the link's page: a confirm step, press its one button
       if (!firstRunHere(null) && new URL(page.url()).pathname === linkPath && await form.count() === 1) {
         const confirm = await form.locator('button, input[type="submit"]').first().elementHandle({ timeout });
-        if (!firstRunHere(null)) {
-          await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), confirm.click({ timeout })]);
-          await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
+        try {
+          if (!firstRunHere(null)) {
+            await confirm.click({ trial: true, timeout });
+            if (!firstRunHere(null)) {
+              await Promise.all([page.waitForURL(u => u.pathname !== linkPath, { timeout: 60000 }), confirm.click({ timeout })]);
+              await page.waitForLoadState('networkidle', { timeout }).catch(() => {});
+            }
+          }
+        } finally {
+          await confirm.dispose();
         }
-        await confirm.dispose();
       }
       if (!firstRunHere(null)) {
         console.log(`signed in: landed ${at(page.url())} "${await page.title().catch(() => '')}"`);
@@ -278,8 +284,13 @@ try {
             try {
               if (firstRunHere(null)) continue walkLines;
               if (!target) break;
-              opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
-              if (opened || !await target.evaluate(el => !el.isConnected).catch(() => false)) break;
+              const ready = await target.click({ trial: true, timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
+              if (firstRunHere(null)) continue walkLines;
+              if (ready) {
+                opened = await target.click({ timeout: Math.max(1, until - Date.now()) }).then(() => true, () => false);
+                break;
+              }
+              if (!await target.evaluate(el => !el.isConnected).catch(() => false)) break;
             } finally {
               await target?.dispose();
             }
