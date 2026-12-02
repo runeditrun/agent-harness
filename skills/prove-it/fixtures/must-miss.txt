@@ -76,3 +76,11 @@
 /links.html | link "Help centre" to "/help"
 # Removing a control cannot pass by navigating from a working page to a 404.
 /links.html | press link "Help centre" #1 | absent "Internal console"
+# A working page is no proof of removal unless it also shows the expected view.
+# prints: absent "Staff console": ready-view text required
+/links.html | absent "Staff console"
+# A visible field is part of the scope even when the field itself is the matched tag.
+# prints: absent "Internal workspace" in element "input": text shown
+/links.html | in element "input" | absent "Internal workspace"
+# A later response can turn an initially successful load into an error page with working links.
+/late-error.html | link "Help centre" to "/help"

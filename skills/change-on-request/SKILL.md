@@ -14,16 +14,16 @@ The owner asks in `owner.channel` or the hand-over's request channel, or someone
 ## Steps
 
 1. **Log it noticed** with the time the request was written.
-2. **Restate it** (strategy). Keep his dated request whole in `AGENTS.md`. Give each tool its task and name what stays the same. Give shared work its own task. For a page change, save the acceptance in his words in the company copy and walk it before editing.
+2. **Restate it** (strategy). Keep his dated request whole in `AGENTS.md`. Give each tool its task, shared work its own. State what stays the same. Keep acceptance in his words. Save page checks in the company copy and walk them before editing.
 3. **Check it against his words and the policy**: a conflict with an earlier decision or a must-keep, or something reserved the request does not cover, is one question with your default; do every part that does not depend on it.
-4. **Use the tool's own setting first** (manager). Take a [restore point](../backup-and-restore/SKILL.md#steps) before changing data. If a setting cannot do it, change the company's copy with [make-it-fit](../make-it-fit/SKILL.md#steps), name the check in `DIVERGENCE.md` and roll out the code with [take-update steps 5–6](../take-update/SKILL.md#steps). For local-only code changes, use the runbook to stop and restart on the same data and check the recorded health address.
-5. **Prove the change** on the requested page at both widths as the person it is for ([people-and-access](../people-and-access/SKILL.md)). Report branding separately. Have an independent walker repeat the saved acceptance after rollout. Reuse it on the next upstream update.
+4. **Use the tool's own setting first** (manager). Take a [restore point](../backup-and-restore/SKILL.md#steps) before changing data. If code is needed, follow [make-it-fit](../make-it-fit/SKILL.md#steps), commit the saved check with the change and name it in `DIVERGENCE.md`. Use [take-update steps 3 and 5–7](../take-update/SKILL.md#steps) for the restore point, rehearsal, rollout and rollback. For local-only code, restart on existing data per the runbook and check health.
+5. **Prove the change** at the tool’s address as the person it is for ([people-and-access](../people-and-access/SKILL.md)). Walk requested pages at both widths. Report branding separately. Have an independent walker repeat the acceptance after rollout. Reuse the saved check on the next upstream update.
 6. **Answer him** (strategy) in the same channel. From the manager's report, give the page, what changed and what stayed the same. For a sign-in file, give only its path and expiry.
 7. **Record** in `tools/<job>.md` (runbook line, setting, the person's access), `shared.md` for people and links, and the log (noticed, restated, done, proved, answered).
 
 ## Repeat the customer check
 
-Point the [prove-it](../prove-it/SKILL.md#the-walk-script) track's `--pages` at the saved file and run `node .rer/walk/check.mjs` from the folder holding `.rer`. A removal check starts with text that identifies the ready view.
+Point the [prove-it](../prove-it/SKILL.md#the-walk-script) track's `--pages` at the saved file, relative to `.rer/walk`. Run `node .rer/walk/check.mjs` from the folder holding `.rer`. For removals, name text that identifies the ready view.
 
 ```text
 / | Service status | absent "Staff console" | in element "footer" | link "Help" to "/help"
