@@ -51,8 +51,8 @@ const { chromium } = (() => {   // Playwright as --from's folder holds it: playw
   if (got) return got;
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
-const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch,
-  ...(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' }) });   // no build yet: the machine's Chrome, never a wait
+const browser = await chromium.launch({ headless: true, ...net.launch }).catch(e => /Executable doesn't exist/.test(e.message)
+  ? chromium.launch({ headless: true, ...net.launch, channel: 'chrome' }) : Promise.reject(e));   // no build yet: the machine's Chrome, never a wait
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}) });
 for (const origin of [new URL(base).origin, other?.origin].filter(Boolean)) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });

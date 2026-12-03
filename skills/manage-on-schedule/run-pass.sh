@@ -28,6 +28,9 @@ pack/skills/manage-on-schedule/SKILL.md, then run one pass exactly as that skill
 record/ in this folder ($company). Use the company's standing access and record the result and report it to the Business when connected."
 case $agent in
   claude) claude -p "$prompt" --model opus --permission-mode bypassPermissions --output-format stream-json --verbose ${PASS_AGENT_FLAGS:-} > "$log" 2>&1 ;;
-  codex) codex exec --skip-git-repo-check --sandbox danger-full-access -C "$company" ${PASS_AGENT_FLAGS:-} "$prompt" > "$log" 2>&1 ;;
+  codex) # macOS: Codex's sandbox, writing only in the company folder and npm's, Playwright's and Wrangler's own folders, with any site
+    if [ "$(uname)" = Darwin ]; then access=(--sandbox workspace-write -c approval_policy=never -c sandbox_workspace_write.network_access=true
+      --add-dir "$HOME/.npm" --add-dir "$HOME/Library/Caches/ms-playwright" --add-dir "$HOME/Library/Preferences/.wrangler"); else access=(--sandbox danger-full-access); fi
+    codex exec --skip-git-repo-check "${access[@]}" -C "$company" ${PASS_AGENT_FLAGS:-} "$prompt" > "$log" 2>&1 ;;
   *) echo "run-pass.sh: agent is claude or codex" >&2; exit 2 ;;
 esac

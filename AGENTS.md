@@ -19,8 +19,8 @@ choose is not set up.
   `rer business call read_handover --json` lists your grants, and a cloud account is reached only through them, one command
   at a time (`rer business run --grant G -- <command>`). You are the company's manager: `roles/company-manager.md`.
 - **Without one**: the person's own computer and accounts. A key reaches you only in the environment they start you in.
-- **Your agent** runs with full access (Claude Code `bypassPermissions`, Codex full access), so the one Approve is the
-  only approval. Started in a sandbox anyway, say once, at the start, which setting to switch; never work round it.
+- **Your agent** never asks, so the one Approve is the only approval. Codex starts in the company's folder with `codex --sandbox workspace-write --ask-for-approval never -c sandbox_workspace_write.network_access=true --add-dir ~/.npm --add-dir ~/Library/Caches/ms-playwright --add-dir ~/Library/Preferences/.wrangler`: it changes files only in that folder and those three tool folders, and reaches any site.
+  Claude Code runs with full access to the whole computer (`--permission-mode bypassPermissions`), because its sandbox refuses to create a git repository. Started narrower anyway, say once, at the start, which setting to switch; never work round it.
 - **rer**: one version for the whole session, the one your prompt names (with none, `README.md`, "Start here").
 - Keep key values private, preserve data on redeploy and keep old tools live and read-only through cutover.
 

@@ -70,7 +70,8 @@ const pw = (() => {   // Playwright as --from's folder holds it: playwright, els
   console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
 const { chromium } = pw;
 if (a.preflight) {   // the browser preflight: uses the same resolution as the walk
-  const exe = chromium.executablePath(), ok = existsSync(exe);
+  const exe = chromium.executablePath(), [root, rev] = exe.split(/\/chromium-(\d+)\//);   // the headless shell (--only-shell) counts
+  const ok = existsSync(exe) || (rev !== undefined && existsSync(`${root}/chromium_headless_shell-${rev}`));
   console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : "missing: walks use the machine's Chrome"}`);
   process.exit(0); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
@@ -153,8 +154,8 @@ const seen = ({ els, want }) => {
 };
 
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
-const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'], ...net.launch,
-  ...(existsSync(chromium.executablePath()) ? {} : { channel: 'chrome' }) });   // no build yet: the machine's Chrome, never a wait
+const browser = await chromium.launch({ headless: true, ...net.launch }).catch(e => /Executable doesn't exist/.test(e.message)
+  ? chromium.launch({ headless: true, ...net.launch, channel: 'chrome' }) : Promise.reject(e));   // no build yet: the machine's Chrome, never a wait
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}),
   ...(basic ? { httpCredentials: { ...basic, origin: new URL(base).origin } } : {}) });   // basic auth: the base's origin only

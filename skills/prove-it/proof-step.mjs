@@ -67,13 +67,16 @@ import { join, resolve } from 'node:path';
 // const ctx = await browser.newContext({ ...net.context })`. NO_PROXY's hosts go direct (loopback always does); a sign-in
 // in the proxy's address is passed apart and never printed. A proxy that signs pages with its own authority, which the
 // computer names in NODE_EXTRA_CA_CERTS and Chromium cannot read, has its certificates accepted; with no proxy, nothing changes.
+// Inside an agent's macOS sandbox (Claude Code's or Codex's) Chromium may not register its Mach port and dies at launch,
+// so there it runs as a single process.
 export const throughProxy = (env = process.env) => {
+  const args = ['--use-mock-keychain', '--password-store=basic', ...(env.CODEX_SANDBOX || env.SANDBOX_RUNTIME ? ['--single-process'] : [])];
   const at = env.HTTPS_PROXY || env.https_proxy || env.HTTP_PROXY || env.http_proxy;
-  if (!at) return { launch: {}, context: {} };
+  if (!at) return { launch: { args }, context: {} };
   const u = new URL(at), bypass = String(env.NO_PROXY || env.no_proxy || '').split(',').map(h => h.trim()).filter(Boolean).join(',');
   const proxy = { server: `${u.protocol}//${u.host}`, ...(bypass ? { bypass } : {}),
     ...(u.username ? { username: decodeURIComponent(u.username), password: decodeURIComponent(u.password) } : {}) };
-  return { launch: { proxy }, context: env.NODE_EXTRA_CA_CERTS ? { ignoreHTTPSErrors: true } : {} };
+  return { launch: { args, proxy }, context: env.NODE_EXTRA_CA_CERTS ? { ignoreHTTPSErrors: true } : {} };
 };
 
 const say = m => String(m).split(/\n\s*Call log:/)[0].split('\n').map(l => l.trim()).filter(Boolean).slice(0, 4).join(' / ')
