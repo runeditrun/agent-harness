@@ -9,7 +9,7 @@ Role: product, with business process for DNS and mail.
 
 ## When
 
-The new tool passes a walker's walkthrough on its staging name, its receipt matches, and its links are proved (a test event sent from the sending tool's page shows on the receiving tool's page).
+The new tool passes a walker's walkthrough on its staging name, its receipt matches, its links are proved (a test event sent from the sending tool's page shows on the receiving tool's page), and the company's set-up leaves this switch to you: read the hand-over's `rules` (`ownerOnly`) and the record's `AGENTS.md` first. Where either keeps this tool's cut-over, or its address, mail or subscribers, for the owner, no step below runs until his dated go is in the record.
 
 ## Steps
 
@@ -17,7 +17,7 @@ The new tool passes a walker's walkthrough on its staging name, its receipt matc
 2. **Prepare** the catch-up script and verify staging.
 3. **Check access** for the switch and its undo with `creds list`.
 4. **Last catch-up**: re-run `move-data-in`'s script for records since the trial, after a restore point; receipt with the new counts.
-5. **Switch**: change the record or setting; nothing else in the same step.
+5. **Switch**: read the record again (When), then change the record or setting; nothing else in the same step.
 6. **Watch** through the recorded watch period: TLS, health and version, a test event through each link, mail with DKIM passing; a walker walks the live name.
 7. **On a failure** you cannot fix in one round: undo with the recorded values, tell the owner what happened and what you will do.
 8. **Record** in `tools/<job>.md`: switched at, the old tool's state and readable-until, the undo. **Log** each step.
