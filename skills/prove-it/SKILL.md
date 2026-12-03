@@ -90,10 +90,15 @@ setup fix. Give that line to the company manager before continuing with the chec
 ## Example commands
 
 Set `PW` to the seed's installed test package folder, and use the company's exported `PLAYWRIGHT_BROWSERS_PATH`.
+For local proof, set `LOCAL_ORIGIN` to the exact scheme, host and port printed by this checkout's `rer dev` or `rer preview`.
+Use the printed address for the surface you are walking, such as `RER_SITE` for a separate site preview.
 
 ```bash
 # Run the walks and seed tests listed in .rer/walk/tracks.json.
-mkdir -p "$SEED/.rer/walk" && cp "$PACK/skills/prove-it/"{check,walk,test-form,first-run,proof-step,browser-runtime}.mjs "$SEED/.rer/walk/" && printf '%s\n' '[["--base","http://127.0.0.1:8787","--pages","customer-pages.txt"],["--state","owner-state","--base","http://127.0.0.1:8787","--pages","owner-pages.txt","--out","out/owner"]]' > "$SEED/.rer/walk/tracks.json"   # once, one folder for every tool (a second tool is more tracks, never a second folder); paths in tracks.json are relative to .rer/walk
+# One folder for all tools. The paths in tracks.json are relative to .rer/walk.
+mkdir -p "$SEED/.rer/walk" && cp "$PACK/skills/prove-it/"{check,walk,test-form,first-run,proof-step,browser-runtime}.mjs "$SEED/.rer/walk/"
+printf '[["--base","%s","--pages","customer-pages.txt"],["--state","owner-state","--base","%s","--pages","owner-pages.txt","--out","out/owner"]]\n' \
+  "${LOCAL_ORIGIN:?Use the origin printed by this checkout}" "$LOCAL_ORIGIN" > "$SEED/.rer/walk/tracks.json"
 printf '%s\n' "TMPDIR=$SEED-proof-tmp" > "$SEED/.rer/walk/browser.env"   # once, what the browser needs here (add proxy lines if the computer has one): check.mjs reads it, so no env or flag goes in front of the command; TMPDIR a visible folder beside the checkout, never under a dot-folder such as .rer, since a seed's browser runner installs the app there and Vite then refuses its /src ("Failed to load url /src/server.dev.ts")
 node .rer/walk/check.mjs > .rer/walk/result.txt
 node .rer/walk/walk.mjs --preflight --from "$PW"   # the seed’s Playwright pin and both Chromium builds
