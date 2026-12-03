@@ -22,9 +22,8 @@
 // its outcome, never a field's value, a page's text or an address beyond its path, and an error by its name alone (a
 // locator error carries what it matched). Exits 1 when an item fails. Run it from your Playwright folder, as walk.mjs;
 // a change to it passes fixtures/try.mjs before the pack takes it.
-import { createRequire } from 'node:module';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { checkBrowsers, proofPlaywright } from './browser-runtime.mjs';
 import { beforeAction, confirmSignIn, firstRun } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
@@ -41,18 +40,11 @@ const forms = {
   value: /^(fill|choose) "(.+?)" "(.*)"$/, shows: /^shows "(.+)"$/, open: /^open "(\/[^"]*)"$/ };
 const tests = readFileSync(a.steps, 'utf8').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))
   .map(l => { const [path, ...items] = l.split('|').map(s => s.trim()); return { path, items: items.filter(Boolean) }; });
-const { chromium } = (() => {   // Playwright as --from's folder holds it: playwright, else the seed's own @playwright/test. With no --from: this folder, else the first seed folder (or its test package folder) the company set up that holds it
-  const find = from => { const req = createRequire(join(from, 'walk.cjs'));
-    for (const n of ['playwright', '@playwright/test']) try { return req(n); } catch {} };
-  const kids = d => { try { return readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith('.')).map(e => join(d, e.name)); } catch { return []; } };
-  const cwd = process.cwd(), roots = [...new Set([cwd, join(cwd, '.rer'), resolve(import.meta.dirname, '..')])];
-  const seeds = a.from ? [] : roots.flatMap(kids).flatMap(d => [d, ...kids(d).filter(k => existsSync(join(k, 'package.json')))]);
-  const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
-  if (got) return got;
-  console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
+const pw = proofPlaywright(a.from, import.meta.dirname);
+checkBrowsers(pw);
+const { chromium } = pw;
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
-const browser = await chromium.launch({ headless: true, ...net.launch }).catch(e => /Executable doesn't exist/.test(e.message)
-  ? chromium.launch({ headless: true, ...net.launch, channel: 'chrome' }) : Promise.reject(e));   // no build yet: the machine's Chrome, never a wait
+const browser = await chromium.launch({ headless: true, ...net.launch });
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}) });
 for (const origin of [new URL(base).origin, other?.origin].filter(Boolean)) await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });

@@ -13,7 +13,10 @@ Find your case. Each path ends with the tool running. Open the one skill it name
 
 1. Clone the seed into `run-<id>/`, check out the catalogue tag (or its commit if there is no tag), and verify `git rev-parse HEAD`
    against the catalogue commit before editing, as [make-it-fit step 1](skills/make-it-fit/SKILL.md#steps) shows. Resolve any mismatch
-   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home), then run `npx -y @runeditrun/rer@VERSION dev` from the checkout (Node 22+ and Git). Wait for `RER_READY` and keep sign-in links in private files.
+   before continuing. Prepare [the seed's rer home](skills/make-it-fit/SKILL.md#the-seeds-rer-home) and run the
+   [shared browser setup](skills/prove-it/SKILL.md#shared-browser-setup) from the company folder. Install the seed's locked
+   dependencies, run preflight with the seed's test package, then run `npx -y @runeditrun/rer@VERSION dev` from the
+   checkout (Node 22+ and Git). Wait for `RER_READY` and keep sign-in links in private files.
 2. Read the seed's own `README.md` and `AGENTS.md` in `run-<id>/`, and run `npx -y @runeditrun/rer@VERSION describe --json` there for setup, checks and deploy.
 3. Complete first run with the company's settings, make the requested change and prove the customer path.
 4. Run `npx -y @runeditrun/rer@VERSION deploy --dry-run`, then `npx -y @runeditrun/rer@VERSION deploy` with the company's cloud access.

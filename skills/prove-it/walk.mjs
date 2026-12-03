@@ -2,7 +2,7 @@
 // signed out), visits each listed page at each width, presses the controls its line names, and prints only paths,
 // statuses, titles, counts, 429/5xx tallies and each control as opened or not found (with the names of the controls or
 // regions the page has, when one is not found). Never the link: a failed sign-in prints only the error's name.
-// usage: node walk.mjs --preflight [--from DIR]   (with no --from, from the folder it is run in, else the first seed folder under it that holds Playwright; prints the Playwright it resolves and whether its chromium build is there, else the machine's Chrome is used; starts no browser)
+// usage: node walk.mjs --preflight [--from DIR]   (prints the pinned Playwright and checks both Chromium builds in the company browser folder; starts no browser)
 //        node walk.mjs --pages FILE [--link-file FILE | --state FILE] [--netrc-file FILE] [--base ORIGIN] [--from DIR]
 //          [--widths 1440,390] [--time-zone IANA] [--per-minute N] [--timeout SECONDS] [--out DIR [--shots]] [--save-state FILE]
 // To complete setup, start the track at the setup page and name its controls.
@@ -49,31 +49,20 @@
 // The waits are functions: Playwright evaluates a string predicate again on every poll, which a page whose
 // Content-Security-Policy has no 'unsafe-eval' refuses (EvalError), so a string wait would end at once.
 // A change to this file passes fixtures/try.mjs, at 1440 and 390, before the pack takes it.
-// Run it from your own folder, where `npm install playwright` put Playwright, or give --from the folder of the seed's own test package (its pinned @playwright/test or playwright). Exits 1 when a page misses a text, or a
+// Run it with the company's PLAYWRIGHT_BROWSERS_PATH. Give --from the seed's own test package folder. Exits 1 when a page misses a text, or a
 // control or region it names is not found.
-import { createRequire } from 'node:module';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { checkBrowsers, proofPlaywright } from './browser-runtime.mjs';
 import { beforeAction, confirmSignIn, firstRun, isSetup } from './first-run.mjs';
 import { throughProxy } from './proof-step.mjs';
 
 const a = {}; const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) a[argv[i].replace(/^--/, '')] = argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[++i] : true;
-const pw = (() => {   // Playwright as --from's folder holds it: playwright, else the seed's own @playwright/test. With no --from: this folder, else the first seed folder (or its test package folder) the company set up that holds it
-  const find = from => { const req = createRequire(join(from, 'walk.cjs'));
-    for (const n of ['playwright', '@playwright/test']) try { return { ...req(n), name: n, from, version: req(`${n}/package.json`).version }; } catch {} };
-  const kids = d => { try { return readdirSync(d, { withFileTypes: true }).filter(e => e.isDirectory() && e.name !== 'node_modules' && !e.name.startsWith('.')).map(e => join(d, e.name)); } catch { return []; } };
-  const cwd = process.cwd(), roots = [...new Set([cwd, resolve(import.meta.dirname, '..', '..')])];
-  const seeds = a.from ? [] : roots.flatMap(kids).flatMap(d => [d, ...kids(d).filter(k => existsSync(join(k, 'package.json')))]);
-  const from = resolve(a.from || cwd), got = [from, ...seeds].map(find).find(Boolean);
-  if (got) return got;
-  console.error(`no playwright or @playwright/test resolves from ${from}${a.from ? '' : ' or any seed folder under it'}: run \`node ${process.argv[1]} ${argv.join(' ')} --from <the folder of the seed's test package>\`, or install its pinned version in ${from}`); process.exit(2); })();
+const pw = proofPlaywright(a.from, import.meta.dirname);
+checkBrowsers(pw, { preflight: a.preflight });
+if (a.preflight) process.exit(0);
 const { chromium } = pw;
-if (a.preflight) {   // the browser preflight: uses the same resolution as the walk
-  const exe = chromium.executablePath(), [root, rev] = exe.split(/\/chromium-(\d+)\//);   // the headless shell (--only-shell) counts
-  const ok = existsSync(exe) || (rev !== undefined && existsSync(`${root}/chromium_headless_shell-${rev}`));
-  console.log(`${pw.name} ${pw.version} from ${pw.from}; chromium ${exe.split('/').slice(-3).join('/')} ${ok ? 'present' : "missing: walks use the machine's Chrome"}`);
-  process.exit(0); }
 const locked = f => { if (statSync(f).mode & 0o077) { console.error(`${f} must be 0600`); process.exit(2); } return readFileSync(f, 'utf8'); };
 const link = a['link-file'] ? locked(a['link-file']).split(/\s+/).find(w => /^https?:\/\//.test(w)) : null;
 const base = a.base || (link && new URL(link).origin);
@@ -154,8 +143,7 @@ const seen = ({ els, want }) => {
 };
 
 const net = throughProxy();   // the computer's HTTPS_PROXY, which Chromium does not read by itself (proof-step.mjs)
-const browser = await chromium.launch({ headless: true, ...net.launch }).catch(e => /Executable doesn't exist/.test(e.message)
-  ? chromium.launch({ headless: true, ...net.launch, channel: 'chrome' }) : Promise.reject(e));   // no build yet: the machine's Chrome, never a wait
+const browser = await chromium.launch({ headless: true, ...net.launch });
 const ctx = await browser.newContext({ ...net.context, ...(a.state ? { storageState: JSON.parse(locked(a.state)) } : {}),
   ...(a['time-zone'] ? { timezoneId: a['time-zone'] } : {}),
   ...(basic ? { httpCredentials: { ...basic, origin: new URL(base).origin } } : {}) });   // basic auth: the base's origin only
