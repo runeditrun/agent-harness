@@ -22,7 +22,7 @@ Done is what the owner and a customer meet, **in a browser, at the tool's own ad
 
 **A builder proves its own tool where a customer meets it**, before a walker comes. A catalogue release whose clone carries the company's changes (set-up, content, a company migration, brand, a small code change; `roles/company-manager.md` step 3) is proved on its deployed copy before anyone is told it is live: the changed thing is visible on the deployed URL, at the widths below; its signed-out customer page shows the company's name at 1440 and 390 and is a page a customer can use, never an empty state (the second run's test below; one sends you back to step 3); and where it sends mail, the mail proof (Traps, "Mail is proved"). After deploy, when the seed's rer pin is 0.2.180 or later (smoke runs on the seed's own pin, and an older one refuses `--environment`), prove the copy with: `rer smoke --environment production --company-name "<company name>" --env-file "$ENVFILE" --json` (under the grant when it needs the host: `rer business run --grant "$G" -- rer smoke …`); quote its result line; `ok:false` or anything in `coreJob.left` is a failure to fix before he is told. Below 0.2.180, its `/health` names the deployed commit and the browser walk below proves the rest. Smoke covers `/health`, each signed-out entry, the company's name on the sign-in page and the seed's declared core job. Before any deploy it passed `put-it-live`'s proof ('When'). Other software, or a seed whose code you changed, is proved in two runs:
    - **On this computer**, for that software's change, before its deploy: start the tool as a real install, never the seed's demo or sample company (`bring-it-up` step 4; a demo lifts refusals a real company meets), with step 3's set-up in, and take the customer's path to your change in a browser through its own submit (the booking made, the order placed), at 1440 and 390 wide, as a track of the browser command (`prove-it`); a change only on his signed-in pages or a document he issues is taken the same way, signed in through a proof sign-in, to the page or document that shows it, for a TEST customer with every outside channel off. Reading the source is not this run, and neither are the seed's tests or a `curl` of its forms: they show the code holds, the run shows what this company's customer meets. Complete any missing setup and repeat the path. A local start that is not up is fixed from its own output before the deploy, never skipped.
-   - **After deploy**, a seed first passes `rer smoke` where its pin allows (above); then open the public page at both widths and use it as a signed-out customer. If it is empty or still shows the seed's name, finish setup and repeat the walk. Prove a signed-in change at both widths through the role the page requires. For member proof use the operator and record any refusal (`put-it-live` step 9). Lead the report with the result and the deployed version. If a page failed, record what you saw there.
+   - **After deploy**, a seed first passes `rer smoke` where its pin allows (above); then open the public page at both widths as a signed-out customer, walk to the submit and stop—never submit on production (submits run on the local copy). If it is empty or still shows the seed's name, finish setup and repeat the walk. Prove a signed-in change at both widths through the role the page requires. For member proof use the operator and record any refusal (`put-it-live` step 9). Lead the report with the result and the deployed version. If a page failed, record what you saw there.
 
 ## When
 
@@ -68,18 +68,14 @@ Everyone walks with `walk.mjs` beside this file: product agents for their own wa
 
 ## Shared browser setup
 
-The company manager runs one setup from the company root before browser work starts, passing all seed checkouts:
+The company manager runs one setup from the company root before browser work starts, once per distinct Playwright version pinned in the seed checkouts’ tracked lockfiles (`pnpm-lock.yaml` or `package-lock.json`):
 
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH="$PWD/.pw-browsers"
-node "$PACK/skills/prove-it/install-browsers.mjs" ./seed-a ./seed-b
+PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y "playwright@${PW_PIN:?Set PW_PIN from the seed lockfile}" install chromium chromium-headless-shell
 ```
 
-It reads the checkouts’ tracked pnpm and npm lockfiles, takes `.pw-browsers.lock`, and provisions Chromium and its
-headless shell for each distinct Playwright pin in the same folder, with browser garbage collection disabled. The
-five-minute limit covers lock wait and downloads. Rerun this step when taking a seed update with a new pin. For
-software without a Playwright pin, lock a Playwright package for the proof tools in `.rer/walk` and pass its
-`package-lock.json` to this same step alongside the seeds.
+This provisions Chromium and its headless shell for each distinct Playwright pin in the same folder, with browser garbage collection disabled. Rerun this step when taking a seed update with a new pin. For software without a Playwright pin, lock a Playwright package for the proof tools in `.rer/walk` and run the same command for its pinned version.
 
 Every helper, proof script and browser-backed rer command inherits the exported absolute path. Run
 `node "$PACK/skills/prove-it/walk.mjs" --preflight --from <test-package-folder>` before browser work. With no

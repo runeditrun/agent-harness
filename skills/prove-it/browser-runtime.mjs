@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 export const browserFolder = '.pw-browsers';
-export const browserFix = 'Run the company manager’s shared browser setup (install-browsers.mjs) from the company root, then retry.';
+export const browserFix = 'Run the company manager’s shared browser setup (PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y playwright@<pinned> install chromium chromium-headless-shell with PLAYWRIGHT_BROWSERS_PATH="$PWD/.pw-browsers") from the company root, then retry.';
 
 export function companyBrowserPath(env = process.env) {
   const path = env.PLAYWRIGHT_BROWSERS_PATH;

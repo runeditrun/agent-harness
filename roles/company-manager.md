@@ -20,11 +20,11 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    folder `./<seed>` in the company root, the session's rer version written out, `AGENTS.md`, and the skills for its steps, plus `AGENTS.md`'s **Mail is proved** line copied in word for word, whatever a Business-guide step says, and the test inbox the owner's words or the set-up name, and the company's website (`read_handover`'s `website.address`) for any start-URL setting its deploy env declares, and the drafts rule of step 3.
    What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Clone and verify each seed at its
    catalogue release before handing over the checkout. From the company root, run the
-   [shared browser setup](../skills/prove-it/SKILL.md#shared-browser-setup) once, passing all the checkout paths. It reads
-   their lockfiles and installs Chromium and its headless shell for each distinct pin under the company browser lock, with
-   one five-minute limit. Give every helper the same absolute `PLAYWRIGHT_BROWSERS_PATH` (the company's `.pw-browsers`,
-   beside its shared `RER_HOME`) in the brief and the environment. Start browser work after that step succeeds. Helpers
-   read the shared folder and send any missing build back to you to fix through that step.
+   [shared browser setup](../skills/prove-it/SKILL.md#shared-browser-setup) once for each distinct Playwright pin in the
+   seed checkouts’ lockfiles (`PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y playwright@<pinned> install chromium
+   chromium-headless-shell` into `.pw-browsers`). Give every helper the same absolute `PLAYWRIGHT_BROWSERS_PATH` (the
+   company's `.pw-browsers`, beside its shared `RER_HOME`) in the brief and the environment. Start browser work after
+   that step succeeds. Helpers read the shared folder and send any missing build back to you to fix through that step.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what
    none of them says (`bring-it-up` step 6; his way in live, `put-it-live` step 9). `read_handover`'s `website`
    {`address`, `read_by_start`} is the company's live site, written by Start (you cannot write it): fill each seed's
@@ -36,7 +36,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    is deployed, then proved on the deployed copy before anyone is told it is live (`prove-it`). Software from outside
    the catalogue is started here as a real install (`bring-it-up` steps 4 to 9), proved, deployed, then seen live,
    signed out, as the company's page with its change on it.
-   Put the first usable service, timetable or product in through the tool's own setup, as drafts (or the seed's own pending state) wherever the seed holds an owner approval over it (read its README and record states to find them); never set an approved or published state yourself, and list in your report what waits on his approval. Preserve existing customer records.
+   Put the first usable service, timetable or product in through the tool's own setup, as drafts (or the seed's own pending state) wherever the seed holds an owner approval over it (read its README and record states to find them); never set an approved or published state yourself, and list in your report what waits on his approval. Leave prices unset when the owner did not name them, never invent them, and say so in your report. Preserve existing customer records.
    A change only on his signed-in pages (or a document he issues) is run in a browser on this computer at 1440 and 390
    wide. Verify it live at both widths with a proof sign-in for the page's role
    (`put-it-live` step 9). Finish each tool's first run through its bootstrap and set customer mail as
