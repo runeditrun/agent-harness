@@ -13,14 +13,16 @@ Take the latest published stable release when newer than live, signed by its pub
 
 **On a test install with no newer release**, rehearse with an empty commit on the update branch. rer builds it as a new version.
 
+**Published Base package on an unchanged seed tag:** when `@runeditrun/rer` (or another published Base package) releases a newer version without a new seed tag, take it on an update branch from the recorded commit using `rer pnpm` (never editing `package.json` or `pnpm-lock.yaml` by hand), prove it against a local D1 restore in a separate worktree and a dry run, then roll out from the original checkout; keep the seed's upstream base tag unchanged in step 8.
+
 ## Steps
 
 1. **Read the release**: notes, `git log --oneline <base>..<tag>`, and the diff for every file `DIVERGENCE.md` names. List new migrations, changed settings or inputs, a moved deploy-tool pin.
 2. **Judge its effect.** Record customer-visible changes and apply any review the company specifies.
 3. **Baseline and backup.** Record the running version and its exact company commit in `record/tools/<job>.md`. Walk as the owner and a signed-out customer (`prove-it`, `--out`). Use the same relative paths and each install's own private sign-ins throughout. Keep the required texts and figures. Use a backup at that commit that is restorable in isolation within the company's allowed storage (`backup-and-restore`). Hold if there is none. Restart the original after any stopped export.
-4. **Restore, then merge.** Start an update worktree at the recorded commit. With separate stores, settings and ports, restrict access and disable external actions before restoring into empty state (`backup-and-restore` step 4). Check the backup counts and samples and walk the restored copy against the baseline. Stop it and merge the tag’s verified commit, or make the empty rehearsal commit. Resolve conflicts by the intent in `DIVERGENCE.md` and retire changes upstream covers. Take upstream's release metadata and regenerate derived files as documented. Commit and check any source re-lock after the merge.
+4. **Restore, then merge.** Start an update worktree at the recorded commit. With separate stores, settings and ports, restrict access and disable external actions before restoring into empty state (`backup-and-restore` step 4). Check the backup counts and samples and walk the restored copy against the baseline. Stop it and merge the tag’s verified commit, update the published Base package on an unchanged seed tag with `rer pnpm add -D -E "@runeditrun/rer@$BASE_VER"`, or make the empty rehearsal commit. Resolve conflicts by the intent in `DIVERGENCE.md` and retire changes upstream covers. Take upstream's release metadata and regenerate derived files as documented. Commit and check any source re-lock after the merge.
 5. **Prove the upgrade.** On the clean, committed update, run the software's tests for the company changes and conflict resolutions, its typecheck and the build for the rehearsal (`make-it-fit` step 7). For a deploy, use its dry run for that build. Apply its normal upgrade and migrations to the restored data. Read back the tested version or commit. Repeat both walks at the copy's address against the baseline, including the owner's way in, denied access, every must-keep and every `DIVERGENCE.md` item. Hold on any failure. Clean up the scratch data as in `backup-and-restore` step 4.
-6. **Roll out.** Give a tool in use or at cutover its notice and watch (`roles/manager.md`). Check that the running version, checkout and company branch still match step 3. Rehearse again if they moved. Record a fresh restore point for either install, during the stop if a local export needs it or under the update grant for a hosted tool with a Business. Activate the exact tested commit in the original checkout. Locally, stop before switching and upgrade on the original data and ports. If the switch is refused, restart the original. For a hosted install, deploy from the checkout that keeps the deploy records with the runbook's access (`put-it-live` step 6). At the original address, run the recorded health check, verify the tested commit or version, repeat both walks and have a walker check independently.
+6. **Roll out.** Give a tool in use or at cutover its notice and watch (`roles/manager.md`). Check that the running version, checkout and company branch still match step 3. Rehearse again if they moved. Record a fresh restore point for either install, during the stop if a local export needs it or under the update grant for a hosted tool with a Business. Activate the exact tested commit in the original checkout. Locally, stop before switching and upgrade on the original data and ports. If the switch is refused, restart the original. For a hosted install, run `rer install` if dependencies moved, then deploy from the checkout that keeps the deploy records with the runbook's access (`put-it-live` step 6). At the original address, run the recorded health check, verify the tested commit or version, repeat both walks and have a walker check independently.
 7. **On roll-out failure.** If the recorded version cannot start and serve with the current data and migration ledger, fix forward. Otherwise switch to the recorded commit and restart on the original data and ports, or redeploy it from the checkout that holds `.rer/deploy` with the same access. For other hosted software, use the runbook's rollback to the recorded version. Check that version and both walks. Follow `backup-and-restore` step 5 for data repair. Preserve later work and repair forward if rollback would lose it.
 8. **Record.** On success, fast-forward the company branch to the tested commit. Update that runbook and the retired items. Advance the upstream base only for a release and name its repository and live tag in `## Source and commit` for the release watch. On rollback, record the restored version and failed check. Draft upstream any conflict an extension point could avoid.
 
@@ -43,6 +45,19 @@ git worktree add -b "$UPDATE_BRANCH" "$WT" "$RECORDED_COMMIT"
 git -C "$WT" merge --no-ff "$RELEASE_COMMIT"   # after restoring, walking and stopping the copy
 git -C "$WT" commit --allow-empty -m "Rehearsal update"   # instead of merging for an empty rehearsal
 TESTED_COMMIT=$(git -C "$WT" rev-parse HEAD)   # after proof passes
+```
+
+For a published Base package update (`BASE_VER`) on an unchanged seed tag (hosted D1 restored locally into `$WT`):
+
+```bash
+rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh node_modules/.bin/wrangler d1 time-travel info "$DB" --json
+rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh node_modules/.bin/wrangler d1 export "$DB" --remote --output "$SCRATCH/$DB-$T.sql"
+git worktree add -b "$UPDATE_BRANCH" "$WT" "$RECORDED_COMMIT"
+( cd "$WT" && rer install && rer pnpm exec wrangler d1 execute "$DB" --local --file "$SCRATCH/$DB-$T.sql" )
+( cd "$WT" && rer pnpm add -D -E "@runeditrun/rer@$BASE_VER" && git commit -m "Update @runeditrun/rer to $BASE_VER" package.json pnpm-lock.yaml && rer install )
+( cd "$WT" && rer deploy --dry-run --environment production --env-file "$ENVFILE" --non-interactive )   # then test and walk $WT against the restored local D1
+# Switch $COPY to $TESTED_COMMIT (below), then install and roll out from $COPY:
+( cd "$COPY" && rer install && rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy --environment production --env-file "$ENVFILE" --non-interactive )
 ```
 
 After the restore point, switch the original checkout to the tested commit. Proceed with the upgrade only if the switch succeeds.
