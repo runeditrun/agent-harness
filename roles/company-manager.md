@@ -21,8 +21,8 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    What tools share (the cloud grant, mail senders) stays with you. One clone, one writer. Clone and verify each seed at its
    catalogue release before handing over the checkout. From the company root, run the
    [shared browser setup](../skills/prove-it/SKILL.md#shared-browser-setup) once for each distinct Playwright pin in the
-   seed checkouts’ lockfiles (`PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y playwright@<pinned> install chromium
-   chromium-headless-shell` into `.pw-browsers`). Give every helper the same absolute `PLAYWRIGHT_BROWSERS_PATH` (the
+   seed checkouts’ lockfiles (`npx -y @runeditrun/rer@VERSION browser-install` from a seed checkout with
+   `PLAYWRIGHT_BROWSERS_PATH` set to the company's `.pw-browsers`). Give every helper the same absolute `PLAYWRIGHT_BROWSERS_PATH` (the
    company's `.pw-browsers`, beside its shared `RER_HOME`) in the brief and the environment. Start browser work after
    that step succeeds. Helpers read the shared folder and send any missing build back to you to fix through that step.
 3. **Each tool, for this company**: put the company into it, from his words, his site and the proposal, drafting what

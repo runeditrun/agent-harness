@@ -72,10 +72,10 @@ The company manager runs one setup from the company root before browser work sta
 
 ```bash
 export PLAYWRIGHT_BROWSERS_PATH="$PWD/.pw-browsers"
-PLAYWRIGHT_SKIP_BROWSER_GC=1 npx -y "playwright@${PW_PIN:?Set PW_PIN from the seed lockfile}" install chromium chromium-headless-shell
+npx -y @runeditrun/rer@VERSION browser-install --cwd <seed-checkout>
 ```
 
-This provisions Chromium and its headless shell for each distinct Playwright pin in the same folder, with browser garbage collection disabled. Rerun this step when taking a seed update with a new pin. For software without a Playwright pin, lock a Playwright package for the proof tools in `.rer/walk` and run the same command for its pinned version.
+Run it once per seed checkout with a distinct Playwright pin: it reads the pin from that checkout and provisions Chromium and its headless shell into the same folder, with browser garbage collection disabled. Rerun this step when taking a seed update with a new pin. For software without a Playwright pin, lock a Playwright package for the proof tools in `.rer/walk` and run the same command with `--cwd .rer/walk`.
 
 Every helper, proof script and browser-backed rer command inherits the exported absolute path. Run
 `node "$PACK/skills/prove-it/walk.mjs" --preflight --from <test-package-folder>` before browser work. With no
