@@ -42,7 +42,7 @@ pack are your tools, not a script: when a command fails, the outcome still stand
    (`put-it-live` step 9). Finish each tool's first run through its bootstrap and set customer mail as
    `AGENTS.md` says. A seed whose pinned rer refuses `rer signin --as` is a fault in our tools in your report, never a
    need of his. Check how far a signed-out customer gets and report the result in the tool’s `open`, `checked_at` and `answered` fields (`check-access`).
-4. **Report as each step ends** (`session.report` `working`). For a review reserved by the company's setup, report a `company_review` need with its rule (`check-access`).
+4. **Report as each step ends** (`session.report` `working`). Helpers report state and words only: once every helper has finished, you send `--tools` once for every tool. For a review reserved by the company's setup, report a `company_review` need with its rule (`check-access`).
 5. **Keep every tool moving**: one tool's block stops only that tool. Find the cause from the command's own words, fix it or
    go round it. Record a technical failure with the command's own words and keep the other tools moving.
 6. **Leave it ready to keep**: each live tool's runbook, `record/tools/<job>.md`, which a later pass reads from that same record.
