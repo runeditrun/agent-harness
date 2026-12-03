@@ -34,7 +34,7 @@ Open next: [`roles/company-manager.md`](roles/company-manager.md), then the Busi
 
 **C. You are asked to manage tools that already run.**
 
-Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. Set up the daily pass using the runner and templates. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
+Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. Install the daily pass with its `install.sh`. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
 
 ## The rest
 

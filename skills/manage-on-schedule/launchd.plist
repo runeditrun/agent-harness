@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Fill LABEL (a unique job label), COMPANY (absolute path), AGENT (claude or codex), PATH_DIRS (directories
      of node, npx and the agent, colon-separated), and set Hour and Minute. XML-escape substituted text.
-     Install in ~/Library/LaunchAgents as described in skills/manage-on-schedule. -->
+     install.sh fills it and installs it in ~/Library/LaunchAgents (skills/manage-on-schedule). -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>LABEL</string>
