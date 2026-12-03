@@ -24,6 +24,31 @@ Done is what the owner and a customer meet, **in a browser, at the tool's own ad
    - **On this computer**, for that software's change, before its deploy: start the tool as a real install, never the seed's demo or sample company (`bring-it-up` step 4; a demo lifts refusals a real company meets), with step 3's set-up in, and take the customer's path to your change in a browser through its own submit (the booking made, the order placed), at 1440 and 390 wide, as a track of the browser command (`prove-it`); a change only on his signed-in pages or a document he issues is taken the same way, signed in through a proof sign-in, to the page or document that shows it, for a TEST customer with every outside channel off. Reading the source is not this run, and neither are the seed's tests or a `curl` of its forms: they show the code holds, the run shows what this company's customer meets. Complete any missing setup and repeat the path. A local start that is not up is fixed from its own output before the deploy, never skipped.
    - **After deploy**, a seed first passes `rer smoke` where its pin allows (above); then open the public page at both widths as a signed-out customer, walk to the submit and stop—never submit on production (submits run on the local copy). If it is empty or still shows the seed's name, finish setup and repeat the walk. Prove a signed-in change at both widths through the role the page requires. For member proof use the operator and record any refusal (`put-it-live` step 9). Lead the report with the result and the deployed version. If a page failed, record what you saw there.
 
+## Spool error tracking
+
+After the project exists, send one TEST error to the deployed Worker with the project's own ingest key from Capture or set-up. Use the project's registered release and build and keep outside alert delivery off for the proof. Set `SPOOL_URL` to the deployed address, `SPOOL_PROJECT` to its project ID, and pass `SPOOL_INGEST_KEY`, `SPOOL_RELEASE` and `SPOOL_BUILD` in the environment without printing the key.
+
+```bash
+node --input-type=module <<'JS'
+import { randomUUID } from 'node:crypto';
+const { SPOOL_URL, SPOOL_PROJECT, SPOOL_INGEST_KEY, SPOOL_RELEASE, SPOOL_BUILD } = process.env;
+const eventId = randomUUID();
+const response = await fetch(new URL(`/api/ingest/${encodeURIComponent(SPOOL_PROJECT)}`, SPOOL_URL), {
+  method: 'POST', redirect: 'error',
+  headers: { Authorization: `Bearer ${SPOOL_INGEST_KEY}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ version: 1, eventId, release: SPOOL_RELEASE, build: SPOOL_BUILD,
+    environment: 'production', type: 'Error', message: `TEST Spool setup ${eventId}`,
+    frames: [{ file: '/spool-setup-proof.js', line: 1, column: 1, function: 'spoolSetupProof' }], breadcrumbs: [] })
+});
+if (response.status !== 201) throw new Error(`Spool ingest returned HTTP ${response.status}`);
+console.log({ eventId, issue: (await response.json()).issue });
+JS
+```
+
+Open that issue in the same live project through a proof sign-in and find the matching TEST occurrence. That proves production ingest. With application source in the company folder or a reachable repo named in the handover, install and configure the SDK yourself using Capture's settings, allow the application's exact browser origin where needed, and verify one event sent from the running app in the live project.
+
+If the source is out of reach, put the SDK install in the tool row's `note` as your next step, with the exact init snippet for the app's stack and placeholders for private settings. For a web app, for example, `My next step with app source is npm install @just-every/spool and import {init} from '@just-every/spool'; init({endpoint,project,ingestKey,release,build});`.
+
 ## When
 
 When a builder says done (walk it), after a change to a live tool, and when a manager asks.
