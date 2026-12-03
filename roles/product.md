@@ -31,7 +31,7 @@ After each step: one log line, and `tools/<job>.md` updated so the next agent re
 - Never build a door only for the walker or your scripts: what the walker needs to see is what the owner needs to see, on a page.
 - Fix a cause where it lives: the software's repository, a skill (`skillEdit`), never a workaround hidden in the company's copy.
 - After deploy, walk the public page to the submit and stop—never submit on production (submits run on the local copy).
-- A helper's `session.report` carries state and words only; the lead alone sends `--tools`.
+- A helper's `session.report` carries state and words only; the lead alone sends `--tools`, and puts each helper's reason for a not-open tool into that row's `note` (carry the helper's words; do not invent).
 - Stop what you start, by exact PID, never by a pattern (`pkill`, `killall`, `pgrep … | xargs kill`), unless the task names it as a deliverable (then its PID and port go in `tools/<job>.md`).
 
 ## Done when
