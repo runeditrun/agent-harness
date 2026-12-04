@@ -65,11 +65,15 @@ if [ "$trigger" = --specialist ]; then
 pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
 The company record is $record. Read the Business handover and local handover.json rules first. Use Business session $pass_id.
 Treat these starter events as identifiers and times. Use the tool's current records to work each event and report each outcome.
+Before you end, write this pass's lines of the company's daily account to passes/$pass_id.account.json as the
+Daily account section of the scheduled skill says.
 $starter_wake"
 else
   prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
-Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result."
+Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result.
+Before you end, write this pass's lines of the company's daily account to passes/$pass_id.account.json as the
+Daily account section of the scheduled skill says."
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
   fi
@@ -86,9 +90,20 @@ elif [ "$trigger" = --wake ]; then
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
+status=0
 if [ -n "$starter_settings" ]; then
-  printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool
+  printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
-    "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1
+    "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
 fi
+# The day's account takes the runner's own line and the agent's checked lines, still under the pass lock; its outcome never
+# changes the pass's exit, which the starter reads.
+cause=scheduled
+case "$trigger" in
+  --release) cause=release ;;
+  --specialist) cause=specialist ;;
+  --wake) cause=wake; case "$starter_wake" in *'Daily management pass'*) cause=daily ;; esac ;;
+esac
+python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
+exit "$status"

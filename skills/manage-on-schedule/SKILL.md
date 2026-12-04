@@ -35,6 +35,7 @@ current records. The wake pass works its events ahead of daily and release work 
    company may decide as a Today decision.
 4. Use `working` for the final Business summary with checked tool rows, running versions and short notes. Commit the
    private record of the outcome. A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
+5. Write this pass's lines of the [daily account](#daily-account).
 
 ## Scheduled authority
 
@@ -55,6 +56,28 @@ its policy, and the host owner's jobs outside the pass.
 - Report on the Business with `started` or `working` only. Omit `sign_in`, carry forward `sign_in_door`, and use
   `need` only for a Today decision ([decide](../decide/SKILL.md)). End locally. Record material changes, outstanding decisions and accidental sends in
   `manager-daily.md` for the company's digest, with the date, counts and plain language.
+
+## Daily account
+
+The company's owner reads one account a day on the Business: what its agents did, what came of it, what waits on the owner and
+the evidence. You write it from this pass only. Before you end, write `passes/<pass id>.account.json`:
+
+```json
+{"items": [{"kind": "did", "words": "Rolled Uptime from 0.5.57 to 0.5.58 after its checks passed.", "evidence": "tools/uptime.md"}]}
+```
+
+- `kind`: `did` (an action this pass took), `outcome` (what you observed came of it, or a check's result), `decision`
+  (something that waits on the owner, with your default; the Today card stays the only ask) or `evidence` (a record
+  that shows it).
+- `words`: one plain sentence for the owner, at most 200 characters, only what this pass did or observed. No links,
+  addresses, phone numbers, ids, keys or customer details: counts and tool names only.
+- `evidence` (optional): the pass id, a record-relative path or a commit, comma-separated, at most 120 characters.
+- At most 20 lines. A quiet pass may write none: the runner adds its own line for every pass (when it ran, what woke it
+  and how it ended). Writing a line an earlier pass of the day already wrote adds nothing; write what changed as a new
+  line.
+
+After the pass the runner checks each line, adds it to `passes/account/<UTC date>.json` and publishes what is new to the
+Business's account door. A refused line is logged by reason in `passes/account/publish.log` and left out.
 
 ## Incidents
 
