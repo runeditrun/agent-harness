@@ -57,6 +57,23 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, report, cwd=company), 2, "an unknown field")
             self.assertEqual(self.check(company, "rm passes/today-asks.json", cwd=company), 2)
 
+    def test_company_hold_refuses_held_decision_and_keeps_others(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "pass-policy.json").write_text(json.dumps({"held_decisions": ["policy.moves", "tz-held"]}))
+            report = "rer business call session.report --state working --words 'Asked one decision' --need @need.json"
+            for case, (cls, request_id, code) in {"held class": ("policy.moves", "moves-1", 2),
+                                                  "held request": ("profile.timezone", "tz-held", 2),
+                                                  "other decision": ("profile.timezone", "tz-1", 0)}.items():
+                (company / "need.json").write_text(json.dumps({
+                    "kind": "decision", "class": cls, "request_id": request_id, "words": "Use Brisbane time",
+                    "action": "Set the time zone", "because": "It moves the day's boundary", "default": "Yes"}))
+                self.assertEqual(self.check(company, report, cwd=company), code, case)
+            self.assertEqual(list(json.loads((company / "passes/today-asks.json").read_text())), ["profile.timezone tz-1"],
+                             "a held decision takes no place in the day's quota")
+            self.assertEqual(self.check(company, "rer business call session.report --state working --words 'Checked'"), 0)
+
     def test_roll_requires_tool_restore_point_and_idle_move(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)

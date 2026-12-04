@@ -147,6 +147,10 @@ class Guard:
                 and isinstance(need.get("class"), str) and isinstance(need.get("request_id"), str)
                 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", need["request_id"])):
             return "a scheduled pass asks only Today decisions with a class and a stable request_id"
+        # pass-policy.json "held_decisions": decision classes or request ids the company holds back from Today.
+        held = self.config.get("held_decisions", [])
+        if not isinstance(held, list) or {need["class"], need["request_id"]} & set(held):
+            return "the company holds this decision; keep it in the record until the hold is lifted"
         ledger = self.company / "passes/today-asks.json"
         asked = json.loads(ledger.read_text()) if ledger.exists() else {}
         key, day = need["class"] + " " + need["request_id"], datetime.now(timezone.utc).strftime("%Y-%m-%d")
