@@ -25,6 +25,7 @@ test('due owner work, one health transition and a changed release each wake a pa
  assert.deepEqual(nextWork(changed, { [tool]: true }, stored, now + 60_000).reasons, ['Tool health changed at status.example']);
  assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
  assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 86_400_000).reasons, ['Daily management pass']);
+ assert.ok(nextWork(changed, {}, {}, now).reasons.includes('Daily management pass'));
 });
 
 test('the unattended health check only reads public HTTPS without credentials or query values', async () => {

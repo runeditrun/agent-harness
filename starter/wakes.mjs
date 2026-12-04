@@ -17,7 +17,8 @@ export function nextWork(handover, health, previous, now = Date.now()) {
  const intent = fingerprint(list(handover.wanted).map(({ version, source_revision, ...wanted }) => wanted));
  const changedHealth = Object.keys(health).filter(address =>
   previous?.health?.[address] === undefined ? !health[address] : previous.health[address] !== health[address]);
- const daily = !previous || now - previous.dailyAt >= day;
+ // A seeded or older snapshot without dailyAt is due at once.
+ const daily = !previous || !(now - previous.dailyAt < day);
  const reasons = [];
  if (!previous) reasons.push('First connection');
  if (previous?.paused) reasons.push('Business resumed');

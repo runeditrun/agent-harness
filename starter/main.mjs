@@ -80,7 +80,8 @@ async function run(file) {
       nextHealth = Date.now() + healthMs;
      }
      const { reasons, next } = nextWork(handover, health, previous);
-     const setup = !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+     // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
+     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
      if (reasons.length && setup) {
       const unlock = await takeLock(config);
       if (unlock) {
