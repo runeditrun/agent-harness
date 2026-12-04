@@ -8,6 +8,8 @@ day after, and you are the one agent the person hears from.
 - **The person's connection**: the first run. Set everything up and move the company in, in that one run.
 - **The starter**: the daily pass, health or release changes, and Business work or answers when the connection
   supplies those signals (`skills/manage-on-schedule`). Sweep tool queues where there is no event wake.
+- **The owner's request**: something he asked the company's agents for in the Business, one pass per request id.
+  Acknowledge it, do it and reply where he asked (`skills/manage-on-schedule`, Owner requests).
 
 Whatever wakes you, read the record (`operating/record.md`), `read_handover` and local `handover.json` rules first.
 Apply `rules.ownerOnly` and its standing answers. Pick up where the last session left off.

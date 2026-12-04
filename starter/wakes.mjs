@@ -4,6 +4,8 @@ const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
+const askWakeMs = 5_000;
+const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function queueWakes(handover, events) {
  let updated = events;
@@ -21,6 +23,32 @@ export function queueWakes(handover, events) {
   };
  }
  return updated;
+}
+
+// Each open request the Business lists queues one pass, once, by its id: a repeated handover, a second wake or a restart
+// adds nothing. A request another computer is working on is left to it. A request the Business no longer lists (closed by
+// any session or computer) is forgotten and its queued pass dropped. The queue holds ids and times only, never the words.
+// The Business writes a new_work wake in the same batch as each ask (requests/store.ts askRequest: the wake's time is the
+// ask's, give or take its own write): that wake is the request's own, so it starts no second, generic pass. A new_work
+// at any other time is other new work and stays queued.
+export function queueRequests(handover, events) {
+ const listed = list(handover.requests).filter(row => requestId.test(row?.id ?? '') && typeof row.asked_at === 'string'
+  && !(row.state === 'working' && row.taken_by_this_computer === false));
+ const open = new Set(listed.map(row => row.id));
+ const before = events.requests ?? {};
+ const requests = Object.fromEntries(Object.entries(before).filter(([id]) => open.has(id)));
+ const pending = events.pending.filter(row => row.reason !== 'owner_request' || open.has(row.id));
+ for (const { id, asked_at } of listed) {
+  if (Object.hasOwn(requests, id)) continue;
+  requests[id] = asked_at;
+  pending.push({ reason: 'owner_request', id, at: asked_at });
+ }
+ const asks = listed.map(row => Date.parse(row.asked_at));
+ const ownWake = row => row.reason === 'new_work' && asks.some(at => Date.parse(row.at) - at >= -askWakeMs && Date.parse(row.at) - at <= askWakeMs);
+ for (let index = pending.length - 1; index >= 0; index--) if (ownWake(pending[index])) pending.splice(index, 1);
+ const same = pending.length === events.pending.length && pending.every((row, index) => row === events.pending[index])
+  && Object.keys(requests).length === Object.keys(before).length;
+ return same ? events : { ...events, requests, pending };
 }
 
 export function nextWork(handover, health, previous, now = Date.now(), releasePending = false) {
