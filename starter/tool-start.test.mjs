@@ -14,10 +14,24 @@ const helper = fileURLToPath(new URL('./tool-start.py', import.meta.url));
 test('sealed local launches share reservations and reopen each checkout with its own runtime paths', async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'managed-tools-')));
  t.after(() => rm(root, { recursive: true, force: true }));
- const listener = createServer();
- await new Promise((resolve, reject) => listener.once('error', reject).listen(0, '127.0.0.1', resolve));
+ // The company range stays below every ephemeral range (Linux 32768+, macOS 49152+), where other programs' outgoing
+ // connections would take ports in it between checks; only listeners can hold it, and the helper's probe sees those.
+ const opens = (port, host) => new Promise(resolve => {
+  const probe = createServer().once('error', error =>
+   resolve(host === '::1' && ['EAFNOSUPPORT', 'EADDRNOTAVAIL'].includes(error.code)));
+  probe.listen(port, host, () => probe.close(() => resolve(true)));
+ });
+ let listener, busy;
+ for (let tries = 0; tries < 50 && busy === undefined; tries++) {
+  const base = 20000 + 20 * Math.floor(Math.random() * 600), range = Array.from({ length: 19 }, (_, i) => base + i);
+  const free = await Promise.all(range.map(async port => await opens(port, '127.0.0.1') && await opens(port, '::1')));
+  if (!free.every(Boolean)) continue;
+  listener = createServer();
+  const listening = await new Promise(resolve => listener.once('error', () => resolve(false)).listen(base + 2, '127.0.0.1', () => resolve(true)));
+  if (listening) busy = base + 2;
+ }
+ assert.ok(busy, 'no free 19-port range below the ephemeral ports');
  t.after(() => listener.close());
- const busy = listener.address().port;
  const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), temp = join(root, 'short-tmp');
  const keys = ['RER_LOCAL_PORTS', 'TMPDIR', 'RER_HOME', 'RER_SERVERS_DIR', 'RER_JOBS_DIR', 'RER_DOOR_DIR',
   'RER_OWNER_BROWSER_HOME', 'PLAYWRIGHT_BROWSERS_PATH'];
