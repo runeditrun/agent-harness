@@ -23,7 +23,7 @@ test('a joined starter stops its whole pass, resumes queued work once, and sees 
  await write('starter-events.json', JSON.stringify({ seen: {}, pending: [specialist] }));
 
  // Exercise run-pass.sh and its real lock. This company's pass workload runs a managed OS child before model startup.
- await write('pass.env', `printf '%s %s %s\\n' "$$" "$4" "$5" >> workers
+ await write('pass.env', `printf '%s %s %s\\n' "$$" "$4" "$starter_wake" >> workers
 if [ ! -f resume ]; then
  trap 'exit 0' TERM
  sh -c 'trap "" TERM; echo "$$" > managed.pid; exec sleep 90' &

@@ -9,7 +9,7 @@ const exec = promisify(execFile);
 const graceMs = 15_000;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
 // A sealed start (seal.py) gives the starter these variables; every child gets them over its settings' env.
-const sealKeys = ['PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
+const sealKeys = ['HOME', 'PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
  'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'ANTHROPIC_MODEL',
  'STARTER_SEALED'];
 const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};
@@ -45,10 +45,15 @@ export async function takeLock(config) {
 }
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
-function startGroup(config, bin, args, stdio = 'ignore') {
+// A prompt goes in on stdin, never in argv: every process of this user can read another's arguments.
+function startGroup(config, bin, args, { stdio = 'ignore', input } = {}) {
  const env = { ...childEnv(config), PATH: sealed.PATH ?? `${dirname(config.agent.bin)}:${config.env.PATH}` };
  if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
- const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
+ const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
+ if (input !== undefined) {
+  child.stdin.on('error', () => {});
+  child.stdin.end(input);
+ }
  let stopping, exited = false;
  const completed = new Promise(resolve => {
   child.once('error', () => resolve(-1));
@@ -89,24 +94,25 @@ Set up and prove the tools the company chose. Keep all available work moving whi
 The starter reported session ${session} started. Use that name for session.report updates and end it with finished or stopped.
 Keep legal commitments, provider sign-ins, payments and company-risk decisions with the owner. Respect Stop and use only the Business's grants for provider work.`;
  const args = config.agent.kind === 'claude'
-  ? ['-p', '--permission-mode', 'bypassPermissions', brief]
-  : ['exec', '--skip-git-repo-check', '--sandbox', 'danger-full-access', '-c', 'approval_policy=never', brief];
- const work = startGroup(config, config.agent.bin, args);
+  ? ['-p', '--permission-mode', 'bypassPermissions']
+  : ['exec', '--skip-git-repo-check', '--sandbox', 'danger-full-access', '-c', 'approval_policy=never', '-'];
+ const work = startGroup(config, config.agent.bin, args, { input: brief });
  return { ...work, completed: work.completed.finally(unlock) };
 }
 
 // A manager pass under the scheduled authority, its command guard and the pass lock (exit 75 while another pass holds it).
+// The wake's reasons go to run-pass.sh on stdin.
 export function runPass(config, reasons, event) {
  const input = event ? [...reasons, `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`] : reasons;
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake', input.join('; ')]);
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake'], { input: input.join('; ') });
 }
 
 export function runSpecialists(config, events) {
  const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist', JSON.stringify(payload)]);
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
 }
 
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
 export function watchReleases(config) {
- return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], ['ignore', 'inherit', 'ignore']);
+ return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], { stdio: ['ignore', 'inherit', 'ignore'] });
 }
