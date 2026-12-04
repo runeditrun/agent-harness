@@ -13,8 +13,8 @@ import tempfile
 
 
 # Public origin, run site, app, Miniflare entry and loopback, debug, registry.
-BLOCK_SIZE = 7
-USAGE = 'usage: tool-start.py CHECKOUT {setup|dev|preview} [rer flags], or tool-start.py reserve LOW[-HIGH]'
+BASE_PORTS = 7
+USAGE = 'usage: tool-start.py [--helpers COUNT] CHECKOUT {setup|dev|preview} [rer flags], or tool-start.py reserve LOW[-HIGH]'
 
 
 def ports(value):
@@ -56,7 +56,7 @@ def save(file, state):
         Path(staged).unlink(missing_ok=True)
 
 
-def assignment(directory, seal, checkout=None, reserve=None, stop=False):
+def assignment(directory, seal, checkout=None, reserve=None, stop=False, width=BASE_PORTS):
     company = ports(seal['ports'])
     file = directory / 'ports.json'
     lock = os.open(directory / 'ports.lock', os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600)
@@ -75,7 +75,7 @@ def assignment(directory, seal, checkout=None, reserve=None, stop=False):
         occupied = set(reserved)
         for tool, value in state['tools'].items():
             block = ports(value)
-            if (len(block) < BLOCK_SIZE or block[0] not in company or block[-1] not in company
+            if (len(block) < BASE_PORTS or block[0] not in company or block[-1] not in company
                     or occupied.intersection(block)):
                 raise ValueError(f'Assignment {value} for {tool} conflicts with the company port allocation or another reservation.')
             occupied.update(block)
@@ -91,16 +91,19 @@ def assignment(directory, seal, checkout=None, reserve=None, stop=False):
             return block
 
         if checkout in state['tools']:
-            return ports(state['tools'][checkout])
+            block = ports(state['tools'][checkout])
+            if len(block) < width:
+                raise ValueError(f'{checkout} already holds {port_text(block)}. It needs {width} ports; resolve the existing assignment before starting it.')
+            return block
         if stop:
             raise ValueError(f'No managed port assignment exists for {checkout}.')
-        for low in range(company.start, company.stop - BLOCK_SIZE + 1):
-            block = range(low, low + BLOCK_SIZE)
+        for low in range(company.start, company.stop - width + 1):
+            block = range(low, low + width)
             if not occupied.intersection(block) and all(available(port) for port in block):
                 state['tools'][checkout] = port_text(block)
                 save(file, state)
                 return block
-        raise ValueError(f'No free contiguous block of {BLOCK_SIZE} ports for {checkout} in company ports {port_text(company)}.')
+        raise ValueError(f'No free contiguous block of {width} ports for {checkout} in company ports {port_text(company)}.')
 
 
 def company_path(company, path):
@@ -114,6 +117,12 @@ def main(args):
     if args in ([], ['--help']):
         print(USAGE)
         return
+    width = BASE_PORTS
+    if args[0] == '--helpers':
+        if len(args) < 4 or not re.fullmatch(r'[0-9]{1,3}', args[1]):
+            raise ValueError(USAGE)
+        width += int(args[1])
+        args = args[2:]
     target, *command = args
     reserve = target == 'reserve' and len(command) == 1
     if not reserve and (not command or command[0] not in ('setup', 'dev', 'preview')):
@@ -136,6 +145,7 @@ def main(args):
         raise ValueError(f'Tool checkout does not exist: {checkout}.')
     company_home = company_path(company, settings['env']['RER_HOME'])
     npm_cache = company_path(company, company_home / 'npm')
+    browser_cache = company_path(company, company / settings['env'].get('PLAYWRIGHT_BROWSERS_PATH', '.pw-browsers'))
     verb, *flags = command
     if any(flag.split('=', 1)[0] in ('--cwd', '--port', '--door') for flag in flags):
         raise ValueError('The checkout and assigned port select the direct local origin. Omit --cwd, --port and --door.')
@@ -146,12 +156,17 @@ def main(args):
     os.chdir(checkout)
     # getcwd gives the actual directory name on case-insensitive company volumes too.
     checkout = Path.cwd().relative_to(company).as_posix()
-    block = assignment(directory, settings['seal'], checkout=checkout, stop=stop)
+    block = assignment(directory, settings['seal'], checkout=checkout, stop=stop, width=width)
     home = directory / str(block[0])
     if company_path(company, home) != home:
         raise ValueError('The tool rer home must be a real directory.')
+    browser_home = directory / f'{block[0]}-browser'
+    if company_path(company, browser_home) != browser_home:
+        raise ValueError('The tool owner browser home must be a real directory.')
+    browser_home.mkdir(exist_ok=True)
     env = {**os.environ, 'RER_LOCAL_PORTS': port_text(block), 'TMPDIR': tmp, 'RER_HOME': str(home),
-           'npm_config_cache': str(npm_cache)}
+           'npm_config_cache': str(npm_cache), 'RER_OWNER_BROWSER_HOME': str(browser_home),
+           'PLAYWRIGHT_BROWSERS_PATH': str(browser_cache)}
     for key, name in {'RER_SERVERS_DIR': 'servers', 'RER_JOBS_DIR': 'jobs', 'RER_DOOR_DIR': 'door',
                       'RER_LOCAL_HOME': 'local', 'XDG_CONFIG_HOME': 'config'}.items():
         path = home / name

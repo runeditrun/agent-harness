@@ -34,7 +34,8 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
 - In a sealed starter session, run assigned-port-capable seeds from the company folder with
   `python3 -I pack/starter/tool-start.py ./<seed> setup --answers <0600 file>`. Resolve file arguments from
   the seed checkout, as for rer run there. Use the same command with `dev` or `preview` to start the tool.
-  The helper keeps seven consecutive ports for this checkout and passes the first to rer. The host launcher
+  The helper keeps seven consecutive ports for this checkout and passes the first to rer. If the seed declares
+  extra helper listeners, put `--helpers COUNT` before the checkout on its first call. The host launcher
   and seed's pinned rer both need assigned-port support. For the Cloudflare stack, the seed also needs its
   version-matched Miniflare patch in the pnpm lockfile. Keep the managed tool held until those are installed.
 - In that same session, reserve each port or contiguous range for a manual listener before starting it:

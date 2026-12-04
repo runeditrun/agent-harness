@@ -19,22 +19,28 @@ test('sealed local launches share reservations and reopen each checkout with its
  t.after(() => listener.close());
  const busy = listener.address().port;
  const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), temp = join(root, 'short-tmp');
- const keys = ['RER_LOCAL_PORTS', 'TMPDIR', 'RER_HOME', 'RER_SERVERS_DIR', 'RER_JOBS_DIR', 'RER_DOOR_DIR'];
+ const keys = ['RER_LOCAL_PORTS', 'TMPDIR', 'RER_HOME', 'RER_SERVERS_DIR', 'RER_JOBS_DIR', 'RER_DOOR_DIR',
+  'RER_OWNER_BROWSER_HOME', 'PLAYWRIGHT_BROWSERS_PATH'];
  await Promise.all(['inkwell', 'second', 'full', 'short-tmp'].map(name => mkdir(join(root, name))));
  await writeFile(rer, `process.stdout.write(JSON.stringify({cwd: process.cwd(), args: process.argv.slice(2),
   env: Object.fromEntries(${JSON.stringify(keys)}.map(key => [key, process.env[key]]))}));`);
  await writeFile(settings, JSON.stringify({ folder: root, node: process.execPath, rer,
-  seal: { ports: `${busy - 2}-${busy + 14}`, reservedPorts: [String(busy - 2)] },
-  env: { RER_HOME: join(root, 'company-home') } }), { mode: 0o600 });
+  seal: { ports: `${busy - 2}-${busy + 16}`, reservedPorts: [String(busy - 2)] },
+  env: { RER_HOME: join(root, 'company-home'), PLAYWRIGHT_BROWSERS_PATH: join(root, 'company-browsers') } }), { mode: 0o600 });
  const run = (...args) => exec('python3', ['-I', helper, ...args], { cwd: root,
   env: { ...process.env, STARTER_SEALED: '1', RER_HARNESS_SETTINGS: settings, CLAUDE_CODE_TMPDIR: temp,
-   TMPDIR: root, RER_SERVERS_DIR: '/shared/servers', RER_JOBS_DIR: '/shared/jobs', RER_DOOR_DIR: '/shared/door' } });
+   TMPDIR: root, RER_SERVERS_DIR: '/shared/servers', RER_JOBS_DIR: '/shared/jobs', RER_DOOR_DIR: '/shared/door',
+   PLAYWRIGHT_BROWSERS_PATH: '/shared/browsers' } });
  const call = async (...args) => JSON.parse((await run(...args)).stdout);
  await run('reserve', String(busy - 1));
  const [first, second, repeated] = await Promise.all([call('inkwell', 'setup', '--answers', 'answers.json'),
-  call('second', 'dev'), call('inkwell', 'dev')]);
- const low = row => row.env.RER_LOCAL_PORTS.split('-').map(Number)[0];
- assert.deepEqual([low(first), low(second)].sort((a, b) => a - b), [busy + 1, busy + 8]);
+  call('--helpers', '2', 'second', 'dev'), call('inkwell', 'dev')]);
+ const block = row => row.env.RER_LOCAL_PORTS.split('-').map(Number);
+ const low = row => block(row)[0];
+ const [left, right] = [block(first), block(second)].sort((a, b) => a[0] - b[0]);
+ assert.deepEqual([left[0], left[1] + 1, right[1]], [busy + 1, right[0], busy + 16]);
+ assert.equal(block(first)[1] - low(first), 6);
+ assert.equal(block(second)[1] - low(second), 8);
  assert.equal(first.cwd, join(root, 'inkwell'));
  assert.equal(second.cwd, join(root, 'second'));
  assert.deepEqual(first.args, ['setup', '--port', String(low(first)), '--answers', 'answers.json']);
@@ -44,11 +50,18 @@ test('sealed local launches share reservations and reopen each checkout with its
   const home = row.env.RER_HOME;
   assert.ok(home.startsWith(root + '/'));
   assert.equal(row.env.TMPDIR, temp);
+  assert.ok(row.env.RER_OWNER_BROWSER_HOME.startsWith(root + '/'));
+  assert.equal(await realpath(row.env.RER_OWNER_BROWSER_HOME), row.env.RER_OWNER_BROWSER_HOME);
+  assert.equal(row.env.PLAYWRIGHT_BROWSERS_PATH, join(root, 'company-browsers'));
   for (const name of ['SERVERS', 'JOBS', 'DOOR']) assert.equal(row.env[`RER_${name}_DIR`], join(home, name.toLowerCase()));
  }
  assert.notEqual(first.env.RER_HOME, second.env.RER_HOME);
+ assert.notEqual(first.env.RER_OWNER_BROWSER_HOME, second.env.RER_OWNER_BROWSER_HOME);
  assert.deepEqual((await call('./inkwell', 'preview')).env, first.env);
  assert.deepEqual(await call('inkwell', 'preview', '--stop'), { ...first, args: ['preview', '--stop'] });
+ assert.deepEqual(await call('second', 'dev', '--stop'), { ...second, args: ['dev', '--stop'] });
+ assert.deepEqual(await call('second', 'dev'), second);
+ await assert.rejects(run('--helpers', '3', 'second', 'dev'), /already holds/);
  await assert.rejects(run('reserve', String(low(first))), /overlaps a managed tool/);
  await assert.rejects(run('full', 'dev'), /No free contiguous block/);
 });

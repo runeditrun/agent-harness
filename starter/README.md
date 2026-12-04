@@ -66,6 +66,11 @@ port allocation. From the company folder, use `python3 -I pack/starter/tool-star
 `RER_LOCAL_PORTS=LOW-HIGH`, `--port LOW` and `TMPDIR` from `CLAUDE_CODE_TMPDIR`. Use `dev --stop` or `preview --stop`
 through the same helper to use the same runtime paths. A stop passes the block in the environment.
 
+The block holds seven ports plus one for each additional seed helper. Set `--helpers COUNT` before `CHECKOUT`
+when first assigning a checkout with helper listeners. Later calls reuse the entire block. A request for more
+ports than the saved block holds refuses with the existing assignment. The helper gives the owner-entry browser
+its own private home and uses the company's `PLAYWRIGHT_BROWSERS_PATH` cache, defaulting to `.pw-browsers/`.
+
 The installer supplies `seal.ports` from `CO_PORTS` and a company-local `env.RER_HOME`. It can add
 `seal.reservedPorts`, an optional array of strings such as `["63250", "63253-63255"]`, for existing fixed listeners,
 including ones that are currently stopped. All entries are inclusive and inside `seal.ports`. For new manual
