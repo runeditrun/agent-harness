@@ -58,12 +58,13 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   ```
 
 - For Uptime Kuma 2.5.11, start `node server/server.js` with `UPTIME_KUMA_HOST=127.0.0.1` and
-  `UPTIME_KUMA_PORT` set to its assigned port (default 3001). In the sealed starter, keep Kuma held until
-  the separate startup repair for the macOS process-title stall is in place and `node extra/healthcheck.js`
-  passes with the same host and port.
-- Record the start command, listener assignments and user URL in the runbook. Open the actual app route
-  through the proxy if users enter through it. Check that the expected page or API response supports the
-  user's task before reporting `open: true`. Inkwell served CSS with HTTP 200 while its app failed to start.
+  `UPTIME_KUMA_PORT` set to its assigned port (default 3001). Its own health check is
+  `node extra/healthcheck.js` with the same host and port.
+- Record the start command, listener assignments and user URL in the runbook. Report a local tool
+  `open: true` only after both of your own checks pass: the tool's own health check (the seed's `/health`,
+  or the tool's, such as Kuma's) and the actual app route, through the proxy if users enter through it, with
+  the expected page or API response for the user's task. Until both pass, keep it held. Inkwell served CSS
+  with HTTP 200 while its app failed to start.
 
 ## Put it live
 
