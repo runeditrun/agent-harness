@@ -1,0 +1,16 @@
+name: Verify
+on: push
+permissions:
+  contents: read
+jobs:
+  manager:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          for script in skills/manage-on-schedule/*.sh; do bash -n "$script"; done
+          node --test skills/manage-on-schedule/fixtures/*.mjs
+          python3 -m unittest discover -s skills/manage-on-schedule/fixtures -p 'test_*.py'

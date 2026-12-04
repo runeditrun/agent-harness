@@ -1,35 +1,73 @@
 #!/bin/bash
-# One scheduled manager pass. Usage: run-pass.sh <company folder> [claude|codex] [--user]
-# See manage-on-schedule for the folder layout and pass.env. PASS_AGENT_FLAGS supplies extra agent arguments.
-# Without --user, keep the shared operator's protected pack, settings and directories.
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url>]
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
 not_ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -O "$1" ] && [ ! -w "$1" ]; }
-company=$(cd "${1:?usage: run-pass.sh <company folder> [claude|codex] [--user]}" && pwd)
+company=$(cd "${1:?usage: run-pass.sh <company folder> [claude|codex] [--user]}" && pwd -P)
 agent=${2:-claude}
+user_mode=${3:-}
+trigger=${4:-}
 [ "$(id -u)" -ne 0 ] || refuse "run the pass as an unprivileged OS user"
-if [ "${3:-}" != --user ]; then
+[ -z "$trigger" ] || { [ "$trigger" = --release ] && [ "$#" -eq 9 ]; } || refuse "give the full release wake"
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+if [ "$user_mode" != --user ]; then
   d=$company; while :; do { [ ! -O "$d" ] && [ ! -w "$d" ]; } || refuse "$d can be changed by $(id -un)"; [ "$d" = / ] && break; d=$(dirname "$d"); done
   [ -z "$(find "$company/pack" \( -user "$(id -u)" -o -perm -0002 -o \( -group "$(id -g)" -perm -0020 \) \) -print -quit)" ] || refuse "$company/pack holds files $(id -un) can change"
 fi
 cd "$company"
 umask 077
 mkdir -p passes work
-# One pass at a time: a second start ends at once.
-if ! mkdir passes/.lock 2>/dev/null; then echo "$(date -u +%FT%TZ) a pass is already running" >> passes/skipped.log; exit 0; fi
+# Both the daily scheduler and the release watcher reach this lock before starting a model.
+if ! mkdir passes/.lock 2>/dev/null; then
+  [ -d passes/.lock ] || refuse "cannot acquire the pass lock"
+  echo "$(date -u +%FT%TZ) a pass is already running" >> passes/skipped.log
+  [ "$trigger" != --release ] || exit 75
+  exit 0
+fi
 trap 'rmdir "$company/passes/.lock"' EXIT
 if [ -e pass.env ] || [ -L pass.env ]; then
-  [ "${3:-}" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
+  [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
 fi
+if [ "$user_mode" != --user ] && { [ -e pass-policy.json ] || [ -L pass-policy.json ]; }; then
+  not_ours pass-policy.json || refuse "$company/pass-policy.json must be owned by another user and not writable by $(id -un)"
+fi
 export PLAYWRIGHT_BROWSERS_PATH="$company/.pw-browsers"
-log=passes/$(date -u +%Y%m%dT%H%M%SZ)-$agent.log
-prompt="You are this company's manager, running one scheduled pass. Read pack/AGENTS.md, pack/roles/manager.md and \
-pack/skills/manage-on-schedule/SKILL.md, then run one pass exactly as that skill says, for the company whose record is \
-record/ in this folder ($company). Use the company's standing access and record the result and report it to the Business when connected."
-case $agent in
-  claude) claude -p "$prompt" --model opus --permission-mode bypassPermissions --output-format stream-json --verbose ${PASS_AGENT_FLAGS:-} > "$log" 2>&1 ;;
-  codex) # Run with full access on every OS.
-    codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never -C "$company" ${PASS_AGENT_FLAGS:-} "$prompt" > "$log" 2>&1 ;;
-  *) echo "run-pass.sh: agent is claude or codex" >&2; exit 2 ;;
+export MANAGER_RUNNER_PID=$$
+record="$company/record"
+if [ ! -d "$record" ] && [ -d "$company/operations" ]; then record="$company/operations"; fi
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+pass_id="manager-$stamp"
+log=passes/$stamp-$agent.log
+prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/manager.md and
+pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
+Follow the scheduled authority, do due work and record the result."
+if [ "$trigger" = --release ]; then
+  prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
+Check whether it can roll under the company record and report any durable hold there."
+fi
+mode=$agent
+case $mode in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
+settings=$(python3 -I - "$mode" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
+import json, shlex, sys
+mode, *args = sys.argv[1:]
+guard = " ".join(map(shlex.quote, ["python3", "-I", *args]))
+hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
+if mode == "claude":
+    print(json.dumps({"hooks": {"PreToolUse": hook}}))
+else:
+    print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
+PY
+)
+case $mode in
+  claude)
+    claude -p "$prompt" --model opus --permission-mode bypassPermissions --output-format stream-json --verbose \
+      --setting-sources "" --strict-mcp-config --no-session-persistence \
+      --append-system-prompt-file "$here/acting-policy.md" --settings "$settings" > "$log" 2>&1
+    ;;
+  codex)
+    policy=$(cat "$here/acting-policy.md")
+    codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never -C "$company" \
+      --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings" "$policy"$'\n\n'"$prompt" > "$log" 2>&1
+    ;;
 esac
