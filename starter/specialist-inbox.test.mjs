@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { businessHttp } from './fixtures/business-http.mjs';
-import { nextWork } from './wakes.mjs';
+import { specialistStarter } from './fixtures/specialist-starter.mjs';
 
-const local = name => fileURLToPath(new URL(name, import.meta.url));
 const iso = time => new Date(time).toISOString();
 const leaseMs = 300_000;
 
 test('Business leases dispatch locked specialists, carry verified acts and recover across expiry and restart', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'specialist-inbox-'));
- const lock = join(root, 'passes/.lock'), settings = join(root, 'starter.json'), agent = join(root, 'claude');
+ const lock = join(root, 'passes/.lock');
  const json = (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  const handled = async () => (await readFile(join(root, 'handled'), 'utf8')).trim().split('\n').map(row => JSON.parse(row));
  const results = async () => (await readdir(join(root, 'passes'))).filter(name => /^specialist-.*\.json$/.test(name));
@@ -65,10 +62,10 @@ test('Business leases dispatch locked specialists, carry verified acts and recov
   if (acks.length === 2) await new Promise(resolve => { resumeAck = resolve; });
   return { status: 'acknowledged', eventId, acknowledgedAt: iso(now) };
  });
+ const launch = await specialistStarter(root, business, handover, now);
  let starter, exited;
  const start = () => {
-  starter = spawn(process.execPath, ['--import', local('./fixtures/starter-clock.mjs'), local('./main.mjs'), settings],
-   { cwd: root, env: business.env, stdio: 'ignore' });
+  starter = launch();
   exited = new Promise(resolve => starter.once('close', resolve));
  };
  const stop = async () => { starter?.kill('SIGTERM'); assert.equal(await exited, 0); };
@@ -80,13 +77,7 @@ test('Business leases dispatch locked specialists, carry verified acts and recov
   await rm(root, { recursive: true, force: true });
  });
  const acts = [{ tool: 'Lamp', resourceId: 'draft-7', address: 'https://status.example/incidents/draft-7' }];
- await advance(now);
  await mkdir(lock, { recursive: true });
- await copyFile(local('./fixtures/specialist-agent.mjs'), agent);
- await chmod(agent, 0o700);
- await json('starter-wakes.json', nextWork(handover, {}, null, now).next);
- await json('starter.json', { folder: root, harness: local('..'), node: process.execPath,
-  rer: local('../node_modules/@runeditrun/rer/global/rer.mjs'), agent: { kind: 'claude', bin: agent }, ...business });
  await json('uptime-result', { acts });
  start();
  await until(async () => reads >= 2);
