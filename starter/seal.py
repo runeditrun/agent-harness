@@ -9,7 +9,7 @@ main.mjs under that profile, with a fixed environment. The starter, each setup s
 they start inherit the seal. The settings are the starter's own (README.md), plus an optional "seal": {"ports": "<low>-<high>"}:
 the company's loopback ports, the only ones its processes may connect to on this computer.
 """
-import hashlib, json, os, pwd, re, stat, sys
+import fcntl, hashlib, json, os, pwd, re, stat, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 HARNESS = os.path.dirname(HERE)
@@ -64,6 +64,17 @@ def resolve(path, home):
     return [link for link in links if inside(link, home)], root if inside(root, home) else None
 
 
+def program_reads(path, home, account, folder):
+    """What the seal opens (read only) for a program: nothing more inside the company or harness; else its links and versions."""
+    real = os.path.realpath(path)
+    if inside(real, folder) or inside(real, HARNESS):
+        return [], None
+    links, root = resolve(path, home)
+    if root and any(root == p or inside(p, root) for p in (home, account, folder)):
+        refuse(f'{path} lives in a folder that holds the home or the company ({root}); install it in its own folder')
+    return links, root
+
+
 def parents(path):
     out, p = [], os.path.dirname(path)
     while p not in ('/', ''):
@@ -99,6 +110,8 @@ def main(argv):
         refuse('env.HOME must be a folder this user owns')
     if not inside(folder, home) and not inside(folder, account):
         refuse('the company folder must be inside this user\'s home')
+    if any(p == HARNESS or inside(p, HARNESS) for p in (folder, home, account)):
+        refuse('the harness must not hold the company folder or the home')
     keychains = os.path.realpath(os.path.join(account, 'Library', 'Keychains'))
     agent_home = safe(env.get('CLAUDE_CONFIG_DIR'), 'env.CLAUDE_CONFIG_DIR')
     if not os.path.isdir(agent_home) or os.path.islink(agent_home) or not inside(agent_home, home):
@@ -140,7 +153,7 @@ def main(argv):
         if os.path.islink(link):
             reads.append(f'(literal "{link}")')
     for path in (node, agent_bin):
-        links, root = resolve(path, home)
+        links, root = program_reads(path, home, account, folder)
         reads += [f'(literal "{link}")' for link in links]
         if root:
             reads.append(f'(subpath "{safe(root, root)}")')
@@ -151,7 +164,14 @@ def main(argv):
     slug = re.sub(r'[^A-Za-z0-9]', '-', folder)
     agent_read = [f'(literal "{os.path.join(agent_home, n)}")' for n in AGENT_FILES]
     opened += [os.path.join(agent_home, 'projects', slug)]
-    stat_only = sorted({p for o in opened for p in parents(o)} | {agent_home, os.path.join(agent_home, 'projects')})
+    stat_only = {p for o in opened for p in parents(o)} | {agent_home, os.path.join(agent_home, 'projects')}
+    for fd in (0, 1, 2):  # the service's own stdio files: Node stops at start when it cannot stat one (writes go through the open file)
+        try:
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                stat_only.add(safe(fcntl.fcntl(fd, 50, bytes(1024)).split(b'\0', 1)[0].decode(), 'a stdio file'))  # F_GETPATH
+        except OSError:
+            pass
+    stat_only = sorted(stat_only)
     settings_dir = os.path.dirname(settings)
     fixed = sorted({p for target in (settings_dir, HARNESS, os.path.join(folder, 'sandbox', 'rer'), os.path.join(folder, 'launch'))
                     if inside(target, folder) for p in [target, *parents(target)] if inside(p, folder)})
