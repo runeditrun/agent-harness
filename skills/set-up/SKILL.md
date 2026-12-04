@@ -25,6 +25,36 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   `DIVERGENCE.md` so a release can be taken without losing it, with a page for anything the owner must see or change.
   Run the tests of what you touched and walk the change; leave the whole suite (`rer verify`, near an hour) to CI.
 
+## Start a local tool
+
+- Read this company's assigned `CO_PORTS` (`seal.ports` in the starter settings). Give every listener its own
+  free port from that range and bind it to `127.0.0.1`. Include the proxy, upstream and admin listeners, plus
+  any listeners opened by child processes. Port 0 is excluded. If a component cannot use an assigned port,
+  report the bind failure and keep that tool held.
+- For standalone Vite, use `vite --host 127.0.0.1 --port P --strictPort`, replacing `P` with its assigned port.
+- For Caddy 2.10.2 in front of Vite 8.2.2, set the admin address explicitly (Caddy defaults to `localhost:2019`).
+  This Caddyfile uses example allocations only. Substitute three distinct ports from the current company's range
+  and start Vite on the upstream port. Start the proxy with `caddy run --config Caddyfile --adapter caddyfile`.
+
+  ```caddyfile
+  {
+      admin 127.0.0.1:63264
+      auto_https off
+  }
+  http://127.0.0.1:63263 {
+      bind 127.0.0.1
+      reverse_proxy 127.0.0.1:63260
+  }
+  ```
+
+- For Uptime Kuma 2.5.11, start `node server/server.js` with `UPTIME_KUMA_HOST=127.0.0.1` and
+  `UPTIME_KUMA_PORT` set to its assigned port (default 3001). In the sealed starter, keep Kuma held until
+  the separate startup repair for the macOS process-title stall is in place and `node extra/healthcheck.js`
+  passes with the same host and port.
+- Record the start command, listener assignments and user URL in the runbook. Open the actual app route
+  through the proxy if users enter through it. Check that the expected page or API response supports the
+  user's task before reporting `open: true`. Inkwell served CSS with HTTP 200 while its app failed to start.
+
 ## Put it live
 
 - Dry run first (`rer deploy --dry-run --environment production …`), then deploy through the grant behind a 12-second

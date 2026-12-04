@@ -19,6 +19,17 @@ that is up but whose queue nobody works is not running the business.
   it only if the job still needs access. For `seed_token_unavailable`, follow the returned reason below.
 - **Other software**: its own API, with the key the company gave, under the same rules.
 
+## Check a local tool
+
+Read the runbook's start command, port assignments and user URL. On restart, use the company's assigned
+`CO_PORTS` for every listener, including the upstream and proxy admin. Give each listener a distinct
+`127.0.0.1` port and exclude port 0. See [local setup](../set-up/SKILL.md#start-a-local-tool) for the Vite,
+Caddy and Uptime Kuma settings and Kuma's startup prerequisite.
+
+Check the app through the URL and route the user actually uses, through the proxy where configured.
+Verify the expected page or API response and that the user's task can proceed. A static asset returning
+HTTP 200 is insufficient. If the app route fails, record the failure and keep the tool held.
+
 ## Business access readiness
 
 Pairing links the installation. Owner claim verifies the tool's native owner. Settings delivery has its own receipt.
