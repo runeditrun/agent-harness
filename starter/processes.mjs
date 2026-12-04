@@ -23,7 +23,9 @@ export async function call(config, tool, args = [], signal) {
   return JSON.parse(stdout);
  } catch (error) {
   const ended = /pairing was revoked or expired|computer is not paired|computer was revoked on the server|credential is missing/i.test(error.stderr ?? '');
-  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended });
+  // Only the Business refusal code is kept (never its message), so a watch can say why it waits.
+  const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(`${error.stdout ?? ''}\n${error.stderr ?? ''}`)?.[1];
+  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code });
  }
 }
 

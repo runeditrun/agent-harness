@@ -56,13 +56,18 @@ async function oncallAlerts(call) {
  return rows;
 }
 
+// A failed read carries a short reason for the watch receipt: where it stopped and the refusal code, never a message or payload.
+const failed = (reason, cause) => Object.assign(Error('The tool watch could not read its paired door.'), { reason, ended: cause?.ended });
+
 async function readTool(source, business, signal) {
  const { seed, scope, installation_id } = source;
  const args = JSON.stringify({ seed, scopes: [scope], installation_id });
- const access = await business('app.access', ['--args', args], signal);
+ const access = await business('app.access', ['--args', args], signal).catch(error => {
+  throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error);
+ });
  const url = `${source.origin}/mcp`;
  if (access.resource !== url || access.installation_id !== installation_id ||
-     access.seed !== seed || !access.access_token) throw Error('Invalid tool access response.');
+     access.seed !== seed || !access.access_token) throw failed(`access:${access.status ?? 'invalid'}`);
  return source.read(async (name, args) => {
   // The seed doors are stateless MCP. A redirect must never receive the bearer.
   const response = await fetch(url, {
@@ -70,12 +75,12 @@ async function readTool(source, business, signal) {
    headers: { Authorization: `Bearer ${access.access_token}`, 'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream', Origin: source.origin, 'MCP-Protocol-Version': '2025-11-25' },
    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-  });
-  if (!response.ok) throw Error('The tool door refused the read.');
-  const { result } = await response.json();
-  if (!result?.structuredContent || result.isError) throw Error('The tool door refused the read.');
+  }).catch(() => { throw failed(signal.aborted ? 'timeout' : `${name}:network`); });
+  if (!response.ok) throw failed(`${name}:http-${response.status}`);
+  const { result } = await response.json().catch(() => { throw failed(`${name}:not-json`); });
+  if (!result?.structuredContent || result.isError) throw failed(`${name}:refused`);
   return result.structuredContent;
- });
+ }).catch(error => { throw error.reason ? error : failed(`${seed}:shape`); });
 }
 
 export async function pollToolEvents(sources, business, signal) {

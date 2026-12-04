@@ -31,6 +31,9 @@ async function run(file) {
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  config.settingsFile = file;
  const eventFile = join(dirname(file), 'starter-events.json');
+ // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
+ const watchFile = join(dirname(file), 'starter-watch.json');
+ const receipt = { pid: process.pid, started_at: new Date().toISOString(), watches: {} };
  const sources = await toolSources(config.folder).catch(() => {
   console.error('The Business starter could not load its tool watch settings.');
   return [];
@@ -98,14 +101,19 @@ async function run(file) {
      nextToolPoll = Date.now() + toolPollMs;
      const results = await pollToolEvents(sources, business, stop.signal);
      if (stop.signal.aborted) break;
-     const admitted = [];
+     const admitted = [], at = new Date().toISOString();
      for (const [index, result] of results.entries()) {
       if (result.reason?.ended) throw result.reason;
-      const seed = sources[index].seed, ok = result.status === 'fulfilled';
-      if (available.get(seed) !== ok) console.log(`The ${seed} tool watch is ${ok ? 'reading the paired door' : 'waiting for a readable paired door'}.`);
+      const seed = sources[index].seed, ok = result.status === 'fulfilled', reason = ok ? null : result.reason?.reason ?? 'unknown';
+      const watch = receipt.watches[seed] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
+      Object.assign(watch, { polls: watch.polls + 1 }, ok ? { fulfilled: watch.fulfilled + 1, fulfilled_at: at } : { failed_at: at, reason });
+      if (available.get(seed) !== ok) {
+       console.log(`${at} The ${seed} tool watch (starter ${process.pid}) is ${ok ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
+      }
       available.set(seed, ok);
       if (ok) admitted.push(result.value);
      }
+     await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
      const detected = queueToolEvents(events, admitted);
      if (detected !== events) await saveEvents(detected);
     }
