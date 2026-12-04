@@ -20,7 +20,7 @@ class ScheduledAuthority(unittest.TestCase):
             for command in (
                 "rer business call session.report --state finished",
                 "rer business call session.report --state working --state=stopped",
-                "rer business call session.report --state working --need @decision.json",
+                "rer business call session.report --state working --sign-in @link.json",
                 "rer business call mail.sender --tool Lamp",
                 "curl -sS -X POST https://api.pingdom.com/checks/22",
                 "curl --json @checks.json https://api.pagerduty.com/alerts",
@@ -29,6 +29,32 @@ class ScheduledAuthority(unittest.TestCase):
             ):
                 self.assertEqual(self.check(company, command), 2, command)
             self.assertEqual(self.check(company, "curl -sS https://api.pingdom.com/checks"), 0)
+
+    def test_scheduled_report_asks_only_today_decisions_three_new_a_day(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            report = "rer business call session.report --state working --words 'Asked one decision' --need @need.json"
+            def need(request_id, **extra):
+                (company / "need.json").write_text(json.dumps({
+                    "kind": "decision", "class": "profile.timezone", "request_id": request_id, "words": "Use Brisbane time",
+                    "action": "Set the time zone", "because": "It moves the day's boundary", "default": "Yes, because the team is there",
+                    **extra}))
+            need("tz-1")
+            self.assertEqual(self.check(company, report, cwd=company), 0)
+            self.assertEqual(self.check(company, report, cwd=company), 0, "re-reporting the same proposal is not a new ask")
+            for request_id in ("tz-2", "tz-3"):
+                need(request_id)
+                self.assertEqual(self.check(company, report, cwd=company), 0)
+            need("tz-4")
+            self.assertEqual(self.check(company, report, cwd=company), 2, "a fourth new decision in one day")
+            need("tz-1")
+            self.assertEqual(self.check(company, report, cwd=company), 0)
+            (company / "need.json").write_text(json.dumps({"kind": "payment", "words": "Pay", "action": "Pay", "page": "/business/x/billing"}))
+            self.assertEqual(self.check(company, report, cwd=company), 2, "a legacy need")
+            need("tz-1", page="/business/x/settings")
+            self.assertEqual(self.check(company, report, cwd=company), 2, "an unknown field")
+            self.assertEqual(self.check(company, "rm passes/today-asks.json", cwd=company), 2)
 
     def test_roll_requires_tool_restore_point_and_idle_move(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,10 +80,10 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, f"{deploy} --env-file {env}"), 2)
 
     @staticmethod
-    def check(company, command):
+    def check(company, command, cwd=None):
         result = subprocess.run(
             [sys.executable, "-I", str(GUARD), str(company), str(company / "record"), "example"],
-            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, **({"cwd": str(cwd)} if cwd else {})}),
             capture_output=True, text=True,
         )
         if result.returncode not in (0, 2):

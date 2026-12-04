@@ -21,14 +21,37 @@ the company; the person sets direction and carries the risks only they can carry
 
 - **One whole question**: what it is, why it is the company's, what each answer changes, your default and why, and the
   work prepared so that a yes finishes it with no further step. Never a label in a list.
-- **Where**: with a Business, on a report: `--need '{"kind":"payment","words":"…","action":"…","page":"…","because":"…"}'` for a
-  `payment` or `provider_sign_in`, or `legal` or `cutover` for those company decisions. Use `company_review` with its `rule`. Include
-  `default` when the person must choose.
-  One active need per `action`. If the door cannot carry the decision, keep it in the record for the company's
-  decision channel. Follow the scheduled authority during unattended passes.
+- **Where**: with a Business, the company's decision goes on its Today as a decision card. Write the need to a file,
+  `{"kind":"decision","class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"<option>, because <why>"}`:
+  `class` is the stable kind of decision (lower-case, `a-z0-9._-`), which an "Always" answer covers from then on;
+  `request_id` names this one proposal and never changes while it waits; `action` is what a yes does, in one line. Record
+  it, then report it on a started or working session:
+  `python3 -I pack/skills/decide/answers.py RECORD asked need.json` and
+  `rer business call session.report --session <pass id> --state working --words "…" --need @need.json`.
+  The answer's `decision` says the card's state: `answer` null means it waits on Today; `always` means a standing answer
+  already covers it, so act now. A provider sign-in, payment, legal step or cutover outside a pass uses its own
+  `--need` kind with a `page`; `company_review` names its `rule`. Unattended passes ask only Today decisions, at most
+  three new ones a day (the command guard counts them); keep the rest in the record for the next day.
 - **Once**: read the record and the open needs first; never ask again unless something it depends on changed. While it
   waits, everything else goes on and the waiting tool says so in its row. One batch a day, except a provider click that
   blocks set-up or anything urgent for customers.
+
+## Acting on answers
+
+The person's tap on Today wakes the manager (`owner_answer`) and `read_handover` returns it in `decision_answers`, only
+for cards this computer raised. On that wake and on every pass, before other work:
+
+1. `rer business call read_handover --json | python3 -I pack/skills/decide/answers.py RECORD pending` lists each answer
+   to a decision this record asked that has not been acted on. An answer under `not_ours` (a card this record did not
+   prepare, or whose words changed) is never acted on: say so in the pass's report.
+2. For `yes`, `always` or `covered`, do exactly the recorded `action` once, read the result back the way the person
+   would see it, and record it. For `no`, leave things as they are. Either way, then run
+   `python3 -I pack/skills/decide/answers.py RECORD acted CLASS REQUEST_ID ANSWER "<what changed, and where to see it>"`.
+   It refuses a second act on the same answer, so a repeated wake, a restart or a later pass never does it twice.
+3. Say what the answer changed in the pass's working report. `always` also becomes a standing answer below.
+
+A Today answer is the company's decision for the agents; it is not a confirmed agent policy revision. Work a tool's door
+checks against the signed policy waits until the owner confirms the policy in the Business.
 
 ## Answers that last
 

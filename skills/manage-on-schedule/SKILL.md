@@ -30,8 +30,9 @@ current records. The wake pass works its events ahead of daily and release work 
 2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
    job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue
    (`skills/operate`).
-3. Work confirmed failures first, then due releases, backups, usage, expiries and the company's requests. Check each
-   job's preconditions in the record. Keep unanswered decisions there for the company's decision channel.
+3. Act on new Today answers ([decide](../decide/SKILL.md#acting-on-answers)), then work confirmed failures, due releases,
+   backups, usage, expiries and the company's requests. Check each job's preconditions in the record. Ask what only the
+   company may decide as a Today decision.
 4. Use `working` for the final Business summary with checked tool rows, running versions and short notes. Commit the
    private record of the outcome. A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
 
@@ -51,8 +52,8 @@ its policy, and the host owner's jobs outside the pass.
   counts or digests, and keep credentials, contents and sign-in links out of output, reports and repos. Follow the
   company's custody rules for authorised cleanup by exact path.
 - Keep project, Worker, D1 and package ids. Stop only the pass's own temporary processes by verified exact PID.
-- Report on the Business with `started` or `working` only. Omit `sign_in` and `need` and carry forward
-  `sign_in_door`. End locally. Record material changes, outstanding decisions and accidental sends in
+- Report on the Business with `started` or `working` only. Omit `sign_in`, carry forward `sign_in_door`, and use
+  `need` only for a Today decision ([decide](../decide/SKILL.md)). End locally. Record material changes, outstanding decisions and accidental sends in
   `manager-daily.md` for the company's digest, with the date, counts and plain language.
 
 ## Incidents

@@ -80,6 +80,9 @@ Check the serving version and the company's roll conditions. For a watched relea
 the command in the Releases section of the scheduled skill before you end the pass."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
+  case $starter_wake in *owner_answer*)
+    prompt+=$'\n'"The person answered on Today: act on each new answer once, as pack/skills/decide/SKILL.md says, before other work." ;;
+  esac
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")

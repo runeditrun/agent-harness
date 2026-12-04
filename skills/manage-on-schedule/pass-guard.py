@@ -1,5 +1,6 @@
 """PreToolUse guard for a scheduled manager. Denials log the rule, never tool input."""
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -41,6 +42,8 @@ FILE_VERBS = {"cp", "mv", "rm", "rmdir", "ln", "mkdir", "touch", "tee", "truncat
 TREE_VERBS = {"ls", "find", "rg", "grep", "du", "tree", "mv", "rm", "rmdir", "rsync"}
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
 MESSAGE_TOOLS = re.compile(r"(?i)^(?:SendMessage|SendUserMessage|PushNotification|.*__(?:send|reply|publish)(?:_|$))")
+DECISION_FIELDS = {"kind", "class", "request_id", "words", "action", "because", "default"}
+DECISIONS_PER_DAY = 3
 VENDOR_DOMAINS = {"pingdom.com", "pagerduty.com", "sentry.io", "zendesk.com", "sorryapp.com"}
 
 
@@ -126,10 +129,38 @@ class Guard:
                 return "keep Twilio and SendGrid bindings out of the deploy env file"
         return None
 
+    def decision(self, report, cwd):
+        """A scheduled report may carry one Today decision (skills/decide), never another kind of need."""
+        words = shell_words(report)
+        values = [w[len("--need="):] if w.startswith("--need=") else words[i + 1]
+                  for i, w in enumerate(words) if (w == "--need" and i + 1 < len(words)) or w.startswith("--need=")]
+        if len(values) != 1:
+            return "give one Today decision as --need @file"
+        try:
+            text = values[0]
+            if text.startswith("@"):
+                text = (cwd / Path(os.path.expanduser(text[1:]))).read_text()
+            need = json.loads(text)
+        except (OSError, ValueError):
+            return "give one Today decision as --need @file"
+        if not (isinstance(need, dict) and need.get("kind") == "decision" and set(need) <= DECISION_FIELDS
+                and isinstance(need.get("class"), str) and isinstance(need.get("request_id"), str)
+                and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", need["request_id"])):
+            return "a scheduled pass asks only Today decisions with a class and a stable request_id"
+        ledger = self.company / "passes/today-asks.json"
+        asked = json.loads(ledger.read_text()) if ledger.exists() else {}
+        key, day = need["class"] + " " + need["request_id"], datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        if key not in asked:
+            if sum(1 for first in asked.values() if first == day) >= DECISIONS_PER_DAY:
+                return f"at most {DECISIONS_PER_DAY} new Today decisions a day; keep the rest in the record for tomorrow"
+            asked[key] = day
+            ledger.write_text(json.dumps(asked, indent=1, sort_keys=True) + "\n")
+        return None
+
     def protected(self, value, cwd):
         path = (cwd / Path(os.path.expanduser(os.path.expandvars(value)))).resolve()
         paths = [self.settings, self.company / "pass.env", self.company / "release-watch.json",
-                 self.company / "pack", self.company / "passes/.lock",
+                 self.company / "pack", self.company / "passes/.lock", self.company / "passes/today-asks.json",
                  Path(__file__).resolve().parent.parent.parent]
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
         shared_host = Path.home() / ".orchestrator"
@@ -145,8 +176,10 @@ class Guard:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):
                 continue
             states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
-            if states not in (["started"], ["working"]) or re.search(r"--(?:need|sign[-_]in|args|input)\b", report):
-                return "use a started or working Business report without sign-in or a need"
+            if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args|input)\b", report):
+                return "use a started or working Business report without sign-in"
+            if re.search(r"--need\b", report) and (rule := self.decision(report, cwd)):
+                return rule
         if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(compact):
             return "submit the scheduled report through rer business call so its state can be checked"
         if re.search(r"\brer\s+business\s+mcp\b", compact):
