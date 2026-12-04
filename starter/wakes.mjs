@@ -21,7 +21,8 @@ export function nextWork(handover, health, previous, now = Date.now()) {
  const reasons = [];
  if (!previous) reasons.push('First connection');
  if (previous?.paused) reasons.push('Business resumed');
- if (wake.some(key => !previous?.wake.includes(key))) reasons.push('New work in the Business handover');
+ const handled = new Set(list(previous?.wake));
+ if (wake.some(key => !handled.has(key))) reasons.push('New work in the Business handover');
  if (previous && access !== previous.access) reasons.push('Business access changed');
  if (previous && intent !== previous.intent) reasons.push('The Business’s tool choices changed');
  if (previous && releases !== previous.releases) reasons.push('A tool’s published release changed');
