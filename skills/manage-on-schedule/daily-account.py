@@ -148,7 +148,7 @@ def merge(ledger_path, day, lines, log):
 
 
 def post(company, folder, day, pass_id, entries):
-    """One account.post call through the company's paired rer; returns (ok, code)."""
+    """One account.post call through the company's paired rer; returns (ok, code, refused path)."""
     args = {"date": day, "pass": pass_id,
             "items": [{k: e[k] for k in ("key", "kind", "words", "evidence") if k in e} for e in entries]}
     request = folder / f".post-{pass_id}.json"
@@ -157,7 +157,7 @@ def post(company, folder, day, pass_id, entries):
         done = subprocess.run([os.environ.get("RER_BIN", "rer"), "business", "call", ACCOUNT_TOOL, "--args", f"@{request}", "--json"],
                               cwd=company, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
-        return False, "rer_unavailable"
+        return False, "rer_unavailable", ""
     finally:
         request.unlink(missing_ok=True)
     try:
@@ -165,36 +165,47 @@ def post(company, folder, day, pass_id, entries):
     except ValueError:
         answer = {}
     if done.returncode == 0:
-        return True, "ok"
+        return True, "ok", ""
     code = answer.get("code") or answer.get("error")
     if code:
-        return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60]
+        return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60], str(answer.get("path", ""))[:40]
     # A door the Business does not serve yet is an MCP parameter error with no code: keep rer's own first line, cut short.
     said = re.sub(r"[^A-Za-z0-9 :._-]", "", (done.stderr.strip().splitlines() or [""])[0])[:80].strip()
-    return False, f"exit_{done.returncode}" + (f": {said}" if said else "")
+    return False, f"exit_{done.returncode}" + (f": {said}" if said else ""), ""
 
 
 def publish(company, folder, now, log):
+    """Post each day's pending lines, a pass at a time. A refused line is set aside by reason and the rest retried; a refused
+    pass waits; any other refusal (the door, the computer, a pause) stops until the next pass."""
     oldest = (now - timedelta(days=DAYS_KEPT)).strftime("%Y-%m-%d")
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for ledger_path in sorted(folder.glob("????-??-??.json")):
         day = ledger_path.stem
         if day < oldest:
             continue
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-        pending = [entry for entry in ledger["items"] if not entry.get("published_at")]
         by_pass = {}
-        for entry in pending:
-            by_pass.setdefault(entry["pass"], []).append(entry)
+        for entry in ledger["items"]:
+            if not entry.get("published_at") and not entry.get("refused"):
+                by_pass.setdefault(entry["pass"], []).append(entry)
         for pass_id, entries in by_pass.items():
-            for start in range(0, len(entries), POST_BATCH):
-                batch = entries[start:start + POST_BATCH]
-                ok, code = post(company, folder, day, pass_id, batch)
-                log({"date": day, "posted": len(batch), "result": code})
-                if not ok:
+            while entries:
+                batch = entries[:POST_BATCH]
+                ok, code, path = post(company, folder, day, pass_id, batch)
+                log({"date": day, "posted": len(batch), "result": code, **({"path": path} if path else {})})
+                line = re.fullmatch(r"items\[(\d+)\](?:\.\w+)?", path)
+                if ok:
+                    for entry in batch:
+                        entry["published_at"] = stamp
+                    entries = entries[len(batch):]
+                elif code == "account_arguments_invalid" and line and int(line[1]) < len(batch):
+                    batch[int(line[1])]["refused"] = path
+                    entries = [entry for entry in entries if not entry.get("refused")]
+                elif code == "account_arguments_invalid":
+                    break
+                else:
+                    write_json(ledger_path, ledger)
                     return
-                stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-                for entry in batch:
-                    entry["published_at"] = stamp
                 write_json(ledger_path, ledger)
 
 
