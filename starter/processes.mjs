@@ -3,6 +3,7 @@ import { lstat, mkdir, rmdir, symlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { appSession } from './app-session.mjs';
 
 const exec = promisify(execFile);
 // Under launchd's 20 s exit timeout, so Stop or Disconnect ends the whole session before the service is killed.
@@ -28,6 +29,14 @@ export async function call(config, tool, args = [], signal) {
   const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(`${error.stdout ?? ''}\n${error.stderr ?? ''}`)?.[1];
   throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code });
  }
+}
+
+// A paired app through this computer's isolated broker (`rer business app mcp`); the socket comes from the settings' env.
+export function appMcp(config, argv, signal) {
+ const child = spawn(config.node, [config.rer, 'business', 'app', 'mcp', ...argv], {
+  cwd: config.folder, env: childEnv(config), signal, stdio: ['pipe', 'pipe', 'ignore'],
+ });
+ return appSession(child, signal);
 }
 
 // The pass runner and release watcher read the harness as pack/ in the company folder.

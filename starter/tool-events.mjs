@@ -59,15 +59,25 @@ async function oncallAlerts(call) {
 // A failed read carries a short reason for the watch receipt: where it stopped and the refusal code, never a message or payload.
 const failed = (reason, cause) => Object.assign(Error('The tool watch could not read its paired door.'), { reason, ended: cause?.ended });
 
-async function readTool(source, business, signal) {
+// Train 43's Business returns the bearer from app.access. From Train 44 it returns broker metadata
+// (broker_required) and only the computer's isolated broker exchanges it, so the read goes through that broker.
+async function readTool(source, business, app, signal) {
  const { seed, scope, installation_id } = source;
  const args = JSON.stringify({ seed, scopes: [scope], installation_id });
  const access = await business('app.access', ['--args', args], signal).catch(error => {
   throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error);
  });
  const url = `${source.origin}/mcp`;
- if (access.resource !== url || access.installation_id !== installation_id ||
-     access.seed !== seed || !access.access_token) throw failed(`access:${access.status ?? 'invalid'}`);
+ if (access.resource !== url || access.installation_id !== installation_id || access.seed !== seed ||
+     !access.access_token && access.status !== 'broker_required') throw failed(`access:${access.status ?? 'invalid'}`);
+ if (!access.access_token) {
+  const session = await app(['--app', seed, '--installation-id', installation_id, '--scope', scope], signal).catch(error => {
+   throw error.reason ? error : failed('broker:unavailable');
+  });
+  try { return await source.read(session.call); }
+  catch (error) { throw error.reason ? error : failed(`${seed}:shape`); }
+  finally { await session.close(); }
+ }
  return source.read(async (name, args) => {
   // The seed doors are stateless MCP. A redirect must never receive the bearer.
   const response = await fetch(url, {
@@ -83,10 +93,10 @@ async function readTool(source, business, signal) {
  }).catch(error => { throw error.reason ? error : failed(`${seed}:shape`); });
 }
 
-export async function pollToolEvents(sources, business, signal) {
+export async function pollToolEvents(sources, business, app, signal) {
  return Promise.allSettled(sources.map(async source => {
   const now = Date.now();
-  const sampled = await readTool(source, business, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+  const sampled = await readTool(source, business, app, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
   return sampled.flatMap(({ id, subject, at }) => {
    if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
        !Number.isSafeInteger(at) || at < Math.max(source.after, now - lookbackMs) || at > now + toolPollMs) return [];
