@@ -9,7 +9,7 @@ const exec = promisify(execFile);
 const graceMs = 15_000;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
 // A sealed start (seal.py) gives the starter these variables; every child gets them over its settings' env.
-const sealKeys = ['PATH', 'TMPDIR', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
+const sealKeys = ['PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
  'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'ANTHROPIC_MODEL',
  'STARTER_SEALED'];
 const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};

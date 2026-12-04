@@ -272,6 +272,7 @@ def main(argv):
         'HOME': home, 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
         'PATH': child_path, 'STARTER_SEALED': '1',
         'TMPDIR': os.path.join(scaffold, 'tmp') + '/', 'CLAUDE_CODE_TMPDIR': tmp, 'MAC_CHROMIUM_TMPDIR': tmp,
+        'TMPPREFIX': os.path.join(tmp, 'zsh'),  # zsh's here-document files, /tmp/zsh by default (shared /tmp is closed)
         'XDG_CONFIG_HOME': os.path.join(scaffold, 'xdg'), 'NPM_CONFIG_USERCONFIG': os.path.join(scaffold, 'npmrc'),
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.path.join(scaffold, 'gitconfig'), 'GIT_TERMINAL_PROMPT': '0',
         'GIT_SSH_COMMAND': SSH, 'AWS_CONFIG_FILE': '/dev/null', 'AWS_SHARED_CREDENTIALS_FILE': '/dev/null',

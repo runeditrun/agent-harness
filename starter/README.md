@@ -48,7 +48,8 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   the seal run or trust them. A file among them with a second name (a hard link made before the seal) makes the start
   refuse, and `seal.py` builds the company's `.seal/` scaffold without following a link a sealed process put there.
 - The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
-  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets, git, npm, AWS and Azure
+  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets and zsh's here-documents
+  (`TMPPREFIX`), git, npm, AWS and Azure
   configuration that holds no login, and a PATH of the settings' folders the seal keeps open, with the agent's program
   through `.seal/bin`, so a program run by name never stops at a closed folder.
 
