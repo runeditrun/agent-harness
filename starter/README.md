@@ -45,8 +45,9 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   company's rer in `sandbox/rer` and the `pack` link cannot be changed or moved from inside, because programs outside
   the seal run or trust them.
 - The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
-  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets, and git, npm, AWS and
-  Azure configuration that holds no login.
+  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets, git, npm, AWS and Azure
+  configuration that holds no login, and a PATH of the settings' folders the seal keeps open, with the agent's program
+  through `.seal/bin`, so a program run by name never stops at a closed folder.
 
 Requirements: the settings and the company folder are private (0600 and 0700), the settings are inside the company
 folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`, and `env.HOME` is the home Claude

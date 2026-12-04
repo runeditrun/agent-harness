@@ -148,6 +148,16 @@ def main(argv):
     pack = os.path.join(folder, 'pack')  # main.mjs links it at its first start; inside the seal the link is fixed
     if not os.path.lexists(pack):
         os.symlink(os.path.relpath(HARNESS, folder), pack)
+    # The agent's program reaches PATH through a link in the company, not through its own folder: that folder (such as
+    # ~/.local/bin) often holds other programs the seal closes, and a program found by name there (execvp) stops at it.
+    sealed_bin = os.path.join(scaffold, 'bin')
+    os.makedirs(sealed_bin, mode=0o700, exist_ok=True)
+    private(sealed_bin, sealed_bin)
+    agent_link = os.path.join(sealed_bin, os.path.basename(agent_bin))
+    if os.path.lexists(agent_link + '.new'):
+        os.unlink(agent_link + '.new')
+    os.symlink(agent_bin, agent_link + '.new')
+    os.replace(agent_link + '.new', agent_link)
 
     reads, opened = [], [folder, tmp, keychains]
     for link in {os.path.join(home, 'Library', 'Keychains'), os.path.join(account, 'Library', 'Keychains')} - {keychains}:
@@ -165,6 +175,11 @@ def main(argv):
     slug = re.sub(r'[^A-Za-z0-9]', '-', folder)
     agent_read = [f'(literal "{os.path.join(agent_home, n)}")' for n in AGENT_FILES]
     opened += [os.path.join(agent_home, 'projects', slug)]
+    def reachable(entry):  # a PATH folder the seal keeps open: outside both homes, or inside what is opened above
+        real = os.path.realpath(entry)
+        return not any(real == h or inside(real, h) for h in (home, account)) or any(real == o or inside(real, o) for o in opened)
+    child_path = ':'.join(dict.fromkeys([sealed_bin, *(e for e in str(env.get('PATH') or '').split(':') if e.startswith('/') and reachable(e)),
+                                         os.path.dirname(node), '/usr/bin', '/bin', '/usr/sbin', '/sbin']))
     stat_only = {p for o in opened for p in parents(o)} | {agent_home, os.path.join(agent_home, 'projects')}
     for fd in (0, 1, 2):  # the service's own stdio files: Node stops at start when it cannot stat one (writes go through the open file)
         try:
@@ -202,7 +217,7 @@ def main(argv):
     # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.
     sealed_env = {
         'HOME': home, 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
-        'PATH': f'{os.path.dirname(node)}:/usr/bin:/bin:/usr/sbin:/sbin', 'STARTER_SEALED': '1',
+        'PATH': child_path, 'STARTER_SEALED': '1',
         'TMPDIR': os.path.join(scaffold, 'tmp') + '/', 'CLAUDE_CODE_TMPDIR': tmp, 'MAC_CHROMIUM_TMPDIR': tmp,
         'XDG_CONFIG_HOME': os.path.join(scaffold, 'xdg'), 'NPM_CONFIG_USERCONFIG': os.path.join(scaffold, 'npmrc'),
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.path.join(scaffold, 'gitconfig'), 'GIT_TERMINAL_PROMPT': '0',
