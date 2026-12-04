@@ -59,7 +59,7 @@ def private_file(name, parent):
         os.close(fd)
 
 
-def link(target, name, parent):
+def point_link(target, name, parent):
     """Points the link <name> in the folder <parent> at <target>, replacing whatever is there."""
     try:
         os.unlink(name + '.new', dir_fd=parent)
@@ -204,7 +204,7 @@ def main(argv):
     # The agent's program reaches PATH through a link in the company, not through its own folder: that folder (such as
     # ~/.local/bin) often holds other programs the seal closes, and a program found by name there (execvp) stops at it.
     bin_fd = private_dir('bin', seal_fd)
-    link(agent_bin, os.path.basename(agent_bin), bin_fd)
+    point_link(agent_bin, os.path.basename(agent_bin), bin_fd)
     for fd in (bin_fd, seal_fd, company):
         os.close(fd)
 
