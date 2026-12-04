@@ -65,8 +65,18 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   account for agents. Mint the owner's way in last, into a 0600 file, and report `sign_in_door: true` where the tool has
   one, so the person can make a fresh link themselves. Changing a tool's owner email: change the email the Business
   signs for it in the same step, or every signed door refuses (`invalid_grant`).
-- **Pair** each supported seed with the Business (`app.pair`, then `app.verify_owner`). If the installed version
-  lacks the door, keep setup moving and record what the specialist can use today.
+- **Pair** each supported seed with the Business. Call `app.pair`, deploy the returned trust settings through the
+  supported deploy path, then call `app.verify_owner`. If the installed version lacks the door, keep setup moving
+  and record what the specialist can use today.
+- **Verify the agent door.** Read the native owner claim and `settings.state` and `settings.code` from
+  `app.verify_owner`. Follow the actual reason. For `no-linked-installation`, check the intended pairing. For
+  `owner-not-claimed` or a claim refusal, follow the release's native owner claim path. If the owner is claimed and
+  settings are `pending` with `import-door-off`, use the installed release's documented sponsor settings path
+  only with its required role and authorized session and when company policy permits. The owner handles their
+  own sign-in and approval. See [operate](../operate/SKILL.md#business-access-readiness) for tool-specific paths.
+  Run `app.verify_owner` again after a settings change. Confirm settings are `delivered` before calling `app.access`
+  with only the scope the job needs. Record unresolved codes and continue setup that can proceed. Enabling the
+  door leaves adoption, undo and any live switch subject to their own sponsor and policy checks.
 - **Connect uptime to status and on-call** with the tools' supported deliveries. For Uptime and Lamp, set Uptime's
   `LAMP_INTAKE_ORIGIN` to the Lamp public page's HTTPS origin in the existing private deploy settings. Take a restore
   point and use the normal deploy command. The setting authorises the Lamp webhook destination. Create the source in

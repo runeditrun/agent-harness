@@ -12,12 +12,38 @@ that is up but whose queue nobody works is not running the business.
 
 - A seed declares its agent door in `agent-surface.json` at the root of its repository: its seat (`specialist`), each
   tool with its scope and the kinds of risk it carries, and `notTools`, what the door cannot do yet. It serves the door
-  as MCP at `<tool address>/mcp`; its `docs/AGENT-DOOR.md` explains it. Read both before your first act.
-- **With a Business**, a paired tool's door is reached as the company's agent: `rer business call app.access` with the
-  installation and the scopes you need returns a bearer of five minutes and the resource to use it at. Hold it in
-  memory only, never in a file, log or message, and ask for a new one when it ends. `seed_token_unavailable` means the
-  tool is not paired yet: pair it (`skills/set-up`).
+  as MCP at `<tool address>/mcp`. Read the declaration and the installed release's agent-door guide before your first act.
+- **With a Business**, call `rer business call app.access` for the seed and use `installation_id` to select the
+  intended installation if needed. Request only the documented `scopes` for the calls this job needs. The result
+  gives the resource and a five-minute bearer. Keep it in memory only, out of files, logs and messages, and renew
+  it only if the job still needs access. For `seed_token_unavailable`, follow the returned reason below.
 - **Other software**: its own API, with the key the company gave, under the same rules.
+
+## Business access readiness
+
+Pairing links the installation. Owner claim verifies the tool's native owner. Settings delivery has its own receipt.
+When checking a linked installation's readiness, call `app.verify_owner` under setup authority and read the error or
+`settings.state` and `settings.code` alongside `app.owner.claimed`.
+
+- `no-linked-installation` calls for checking the Business and intended installation, then pairing if needed
+  ([set-up](../set-up/SKILL.md)). `owner-not-claimed` calls for completing the tool's supported owner claim. If
+  `app.verify_owner` refuses the claim, follow its reason and the release's claim instructions.
+- `settings.state: pending` with `settings.code: import-door-off` on a claimed installation points to the tool's
+  effective import setting. Follow the installed release's documented settings path with its required sponsor role
+  and authorized session, only when company policy and the current run permit the change. Preserve an owner's
+  opt-out and any policy hold. Record the reason and who can act. The owner handles their own sign-in and approval.
+- Oncall's owner uses **Sign-in settings**, **Allow Business imports**, then **Save import settings**.
+  `RER_IMPORT_DOOR=on` supplies a first-run default. Check the saved setting on an already-claimed install.
+  For a job that only calls `oncall.alerts.list`, request `incidents:read`.
+  [Oncall move-in guide](https://github.com/just-every/run-oncall/blob/v0.5.58/MOVE-IN.md#optional-business-imports),
+  [Oncall agent guide](https://github.com/just-every/run-oncall/blob/v0.5.58/docs/agents.md#read-alerts)
+- Uptime's owner uses **Settings → Integrations → Business imports** and **Allow owner-approved imports from Business**.
+  [Uptime move-in guide](https://github.com/just-every/run-uptime/blob/v0.5.55/docs/moving-from-uptimerobot.md#owner-approved-moves-through-business)
+
+After an authorized change, call `app.verify_owner` again. Confirm `settings.state: delivered` and record its
+revision before requesting job-scoped access. For another pending or failed result, follow its actual code and
+report what remains held. Enabling access and receiving a bearer leave adoption, undo and any live switch subject
+to their own sponsor and policy checks.
 
 ## Acting
 
