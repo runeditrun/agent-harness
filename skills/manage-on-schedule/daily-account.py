@@ -166,8 +166,12 @@ def post(company, folder, day, pass_id, entries):
         answer = {}
     if done.returncode == 0:
         return True, "ok"
-    code = answer.get("code") or answer.get("error") or f"exit_{done.returncode}"
-    return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60]
+    code = answer.get("code") or answer.get("error")
+    if code:
+        return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60]
+    # A door the Business does not serve yet is an MCP parameter error with no code: keep rer's own first line, cut short.
+    said = re.sub(r"[^A-Za-z0-9 :._-]", "", (done.stderr.strip().splitlines() or [""])[0])[:80].strip()
+    return False, f"exit_{done.returncode}" + (f": {said}" if said else "")
 
 
 def publish(company, folder, now, log):
