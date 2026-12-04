@@ -58,6 +58,22 @@ letters, digits and `-` (Claude names its conversation folder by the path with e
 settings are inside the company folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`,
 and `env.HOME` is the home Claude signs in under. A refused start exits 2 and names the cause on stderr.
 
+### Managed local tool starts
+
+The starter passes its settings path as `RER_HARNESS_SETTINGS` to sealed setup sessions and passes with a company
+port allocation. From the company folder, use `python3 -I pack/starter/tool-start.py CHECKOUT setup`, `dev` or
+`preview` with the tool's usual rer flags. The helper calls the configured launcher in that checkout with
+`RER_LOCAL_PORTS=LOW-HIGH`, `--port LOW` and `TMPDIR` from `CLAUDE_CODE_TMPDIR`. Use `dev --stop` or `preview --stop`
+through the same helper to use the same runtime paths. A stop passes the block in the environment.
+
+The installer supplies `seal.ports` from `CO_PORTS` and a company-local `env.RER_HOME`. It can add
+`seal.reservedPorts`, an optional array of strings such as `["63250", "63253-63255"]`, for existing fixed listeners,
+including ones that are currently stopped. All entries are inclusive and inside `seal.ports`. For new manual
+listeners, `tool-start.py reserve LOW[-HIGH]` records the ports before starting them. The registry and tool homes
+live in the company's `.rer-tools/`. Each tool home has its own servers, jobs and door directories. Package
+downloads use the company home’s npm cache. Preserve the registry on refresh and keep the existing blocks when
+updating reservations. Stopping a tool leaves its block assigned to its company-relative checkout path.
+
 ## Testing the starter
 
 From the harness root, run `npm ci --prefix starter/fixtures --ignore-scripts` and `node --test starter/*.test.mjs`. The Stop, Resume and Disconnect fixture runs the pinned rer CLI against a loopback Business server.

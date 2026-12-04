@@ -31,6 +31,15 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   free port from that range and bind it to `127.0.0.1`. Include the proxy, upstream and admin listeners, plus
   any listeners opened by child processes. Port 0 is excluded. If a component cannot use an assigned port,
   report the bind failure and keep that tool held.
+- In a sealed starter session, run assigned-port-capable seeds from the company folder with
+  `python3 -I pack/starter/tool-start.py ./<seed> setup --answers <0600 file>`. Resolve file arguments from
+  the seed checkout, as for rer run there. Use the same command with `dev` or `preview` to start the tool.
+  The helper keeps seven consecutive ports for this checkout and passes the first to rer. The host launcher
+  and seed's pinned rer both need assigned-port support. For the Cloudflare stack, the seed also needs its
+  version-matched Miniflare patch in the pnpm lockfile. Keep the managed tool held until those are installed.
+- In that same session, reserve each port or contiguous range for a manual listener before starting it:
+  `python3 -I pack/starter/tool-start.py reserve LOW[-HIGH]` (for example, `reserve 63260`). The installer
+  can declare existing reservations. Record the chosen ports so the next shift reuses them.
 - For standalone Vite, use `vite --host 127.0.0.1 --port P --strictPort`, replacing `P` with its assigned port.
 - For Caddy 2.10.2 in front of Vite 8.2.2, set the admin address explicitly (Caddy defaults to `localhost:2019`).
   This Caddyfile uses example allocations only. Substitute three distinct ports from the current company's range

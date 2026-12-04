@@ -29,6 +29,7 @@ async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
+ config.settingsFile = file;
  const eventFile = join(dirname(file), 'starter-events.json');
  const sources = await toolSources(config.folder).catch(() => {
   console.error('The Business starter could not load its tool watch settings.');

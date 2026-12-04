@@ -26,6 +26,10 @@ Read the runbook's start command, port assignments and user URL. On restart, use
 `127.0.0.1` port and exclude port 0. See [local setup](../set-up/SKILL.md#start-a-local-tool) for the Vite,
 Caddy and Uptime Kuma settings and Kuma's startup prerequisite.
 
+For a managed seed in a sealed starter session, start it from the company folder with
+`python3 -I pack/starter/tool-start.py ./<seed> dev` or `preview`. Stop it with the same command and
+`--stop` after the verb. Reuse the same checkout path so rer finds its saved ports, registry and job queue.
+
 Check the app through the URL and route the user actually uses, through the proxy where configured.
 Verify the expected page or API response and that the user's task can proceed. A static asset returning
 HTTP 200 is insufficient. If the app route fails, record the failure and keep the tool held.

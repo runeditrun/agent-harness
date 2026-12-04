@@ -47,6 +47,7 @@ export async function takeLock(config) {
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
 function startGroup(config, bin, args, stdio = 'ignore') {
  const env = { ...childEnv(config), PATH: sealed.PATH ?? `${dirname(config.agent.bin)}:${config.env.PATH}` };
+ if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
  let stopping, exited = false;
  const completed = new Promise(resolve => {
