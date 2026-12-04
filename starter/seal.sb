@@ -21,8 +21,10 @@
 (deny user-preference-write)
 ; Preferences: the user's own domains (every app's settings in ~/Library/Preferences) are served by cfprefsd's per-user agent,
 ; which does not apply user-preference-read to these processes, so the agent is closed: they read the system's and the
-; global defaults only, which is all Node, git and Claude use.
-(deny mach-lookup (global-name "com.apple.cfprefsd.agent"))
+; global defaults only, which is all Node, git and Claude use. The deny files no violation report: with one, a few denied
+; lookups in a hundred never return (measured), so a program reading any preference hangs there (Node setting process.title,
+; through LaunchServices, among them); without one, every lookup is refused at once.
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent") (with no-report))
 (deny process-exec
   (literal "/bin/launchctl")
   (literal "/usr/bin/crontab")
