@@ -140,12 +140,15 @@ class Guard:
         compact = command.replace("\\\n", "")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
             return "scheduled passes do not send messages or mail"
-        if re.search(r"\bsession\.report\b", compact):
-            reports = re.findall(r"\bsession\.report\b([^;&|\n]*)", compact)
-            for report in reports:
-                states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
-                if states not in (["started"], ["working"]) or re.search(r"--(?:need|sign[-_]in|args|input)\b", report):
-                    return "use a started or working Business report without sign-in or a need"
+        reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
+        for report in reports:
+            if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):
+                continue
+            states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
+            if states not in (["started"], ["working"]) or re.search(r"--(?:need|sign[-_]in|args|input)\b", report):
+                return "use a started or working Business report without sign-in or a need"
+        if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(compact):
+            return "submit the scheduled report through rer business call so its state can be checked"
         if re.search(r"\brer\s+business\s+mcp\b", compact):
             return "use named rer business calls so the mail guard can check the tool"
         if ALWAYS_BLOCK.search(compact):

@@ -39,8 +39,9 @@ class ReleaseWatchTest(unittest.TestCase):
     def set_runner(self, status=0):
         self.runner.write_text(f'exit {status}\n' if status else 'printf "%s\\n" "$@" >> "$1/called"\n')
 
-    def set_remote(self, latest=TAG, exact_sha=COMMIT):
+    def set_remote(self, latest=TAG, exact_sha=COMMIT, newer_pending=False):
         git = self.company / "git"
+        pending = f"printf '%s\\t%s\\n' '{OTHER_COMMIT}' 'refs/tags/v1.3.0'" if newer_pending else ':'
         # A peeled annotated tag and a higher prerelease check both ordering and the exact commit.
         git.write_text(f"""#!/bin/sh
 set -eu
@@ -49,6 +50,7 @@ test "$HOME" = /var/empty
 test "$5" = https://github.com/{REPOSITORY}.git
 printf '%s\\t%s\\n' '{TAG_OBJECT}' 'refs/tags/{latest}'
 if [ "$6" = 'v*' ]; then
+  {pending}
   printf '%s\\t%s\\n' '{COMMIT}' 'refs/tags/{latest}^{{}}' '{OTHER_COMMIT}' 'refs/tags/v8.0.0-beta.1'
 else
   printf '%s\\t%s\\n' '{exact_sha}' 'refs/tags/{latest}^{{}}'
@@ -56,15 +58,17 @@ fi
 """)
         git.chmod(0o755)
 
-    def run_watch(self, runs):
+    def run_watch(self, runs, newer_pending=False):
         def respond(request, timeout):
             self.calls.append(request.full_url)
             url = urlsplit(request.full_url)
             self.assertEqual(url.netloc, "api.github.com")
             self.assertEqual(url.path, f"/repos/{REPOSITORY}/actions/runs")
-            self.assertEqual(parse_qs(url.query)["head_sha"], [COMMIT])
+            sha = parse_qs(url.query)["head_sha"]
+            self.assertIn(sha, [[COMMIT], [OTHER_COMMIT]] if newer_pending else [[COMMIT]])
             self.assertIsNone(request.get_header("Authorization"))
-            data = {"workflow_runs": runs, "total_count": len(runs)}
+            found = runs if sha == [COMMIT] else []
+            data = {"workflow_runs": found, "total_count": len(found)}
             return io.BytesIO(json.dumps(data).encode())
 
         args = [str(WATCH), str(self.company), "codex"]
@@ -116,6 +120,16 @@ fi
         self.assertFalse(self.model_log.exists())
 
     def test_green_wake_retries_a_busy_pass_then_delivers_once(self):
+        self.set_remote(newer_pending=True)
+        code, output = self.run_watch([self.verify()], newer_pending=True)
+        self.assertEqual(code, 0, output)
+        self.assertIn("v1.3.0", output)
+        self.assertIn(f"{TAG} delivered to the manager", output)
+
+        (self.company / "passes/release-watch.json").unlink()
+        self.model_log.unlink()
+        self.calls.clear()
+        self.set_remote()
         self.set_runner(status=75)
         code, output = self.run_watch([self.verify()])
         self.assertEqual(code, 0, output)

@@ -81,12 +81,11 @@ def remote_tags(repository, pattern):
     return {tag: peeled.get(tag, sha) for tag, sha in tags.items()}
 
 
-def latest_tag(target):
+def stable_tags(target):
     tags = remote_tags(target["repository"], ("v*",))
     if not tags:
         raise ValueError("publisher has no stable vMAJOR.MINOR.PATCH tags")
-    tag = max(tags, key=version)
-    return tag, tags[tag]
+    return sorted(tags.items(), key=lambda item: version(item[0]), reverse=True)
 
 
 def workflow_runs(repository, sha):
@@ -144,31 +143,40 @@ def save_delivery(path, delivered):
             scratch.unlink(missing_ok=True)
 
 
+def new_green_release(target, tags, last):
+    tool, repository = target["tool"], target["repository"]
+    for tag, sha in tags:
+        if version(tag) <= version(target["after"]):
+            break
+        if last.get("repository") == repository and version(tag) <= version(last["tag"]):
+            if tag == last["tag"] and sha != last["commit"]:
+                log(f"{tool} {tag} held, publisher moved a tag already delivered")
+            break
+        message, run_url = verdict(target, tag, sha)
+        log(f"{tool} {tag} {sha} {message}")
+        if run_url is None:
+            continue
+        tag_refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
+        if remote_tags(repository, tag_refs).get(tag) != sha:
+            log(f"{tool} {tag} held, publisher moved or removed the tag during verification")
+            continue
+        return tag, sha, run_url
+    return None
+
+
 def poll(company, agent, targets, state):
     delivered = json.loads(state.read_text()) if state.exists() else {}
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
-        candidates = [(target, pool.submit(latest_tag, target)) for target in targets]
+        candidates = [(target, pool.submit(stable_tags, target)) for target in targets]
         for target, candidate in candidates:
             tool, repository = target["tool"], target["repository"]
             try:
-                tag, sha = candidate.result()
-                last = delivered.get(tool, {})
-                if version(tag) <= version(target["after"]):
+                release = new_green_release(target, candidate.result(), delivered.get(tool, {}))
+                if release is None:
                     continue
-                if last.get("repository") == repository and version(tag) <= version(last["tag"]):
-                    if tag == last["tag"] and sha != last["commit"]:
-                        log(f"{tool} {tag} held, publisher moved a tag already delivered")
-                    continue
-                message, run_url = verdict(target, tag, sha)
-                log(f"{tool} {tag} {sha} {message}")
-                if run_url is None:
-                    continue
-                tag_refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
-                if remote_tags(repository, tag_refs).get(tag) != sha:
-                    log(f"{tool} {tag} held, publisher moved or removed the tag during verification")
-                    continue
+                tag, sha, run_url = release
                 result = subprocess.run([
                     "/bin/bash", str(runner), str(company), agent, "--user",
                     "--release", tool, repository, tag, sha, run_url,

@@ -36,7 +36,7 @@ case $label in *[!A-Za-z0-9.-]*|'') echo "install.sh: --label takes letters, dig
 bin=$(command -v "$agent" || true)
 [ -n "$bin" ] || [ "$agent" != codex ] || [ ! -x /Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex ] || bin=/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex
 [ -n "$bin" ] || refuse "$agent is not on this session's PATH"
-for t in node npx; do command -v "$t" >/dev/null || refuse "$t is not on this session's PATH"; done
+for t in node npx python3; do command -v "$t" >/dev/null || refuse "$t is not on this session's PATH"; done
 dirs=$(printf '%s\n' "$(dirname "$bin")" "$(dirname "$(command -v node)")" "$(dirname "$(command -v npx)")" | awk '!seen[$0]++' | paste -sd: -)
 mkdir -p "$company/passes" || refuse "could not make $company/passes"
 release_label="$label.release-watch"
