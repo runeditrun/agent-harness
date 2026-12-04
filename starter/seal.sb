@@ -49,13 +49,14 @@
 ; Other processes of this user: no signals, no process details and no arguments (other sessions' commands and prompts).
 ; The starter's own process groups stay in reach, and the kernel still answers the seal's own processes' arguments
 ; (kern.procargs2, measured). sysmond is closed too: it hands every process's arguments to pgrep and pkill, so those two do
-; not work inside (a process is stopped by its PID, never by a pattern).
+; not work inside (a process is stopped by its PID, never by a pattern). The deny files no violation report: with one, a
+; denied mach lookup now and then never returns under load (measured for cfprefsd's agent).
 (deny signal)
 (allow signal (target same-sandbox))
 (deny process-info* (target others))
 (allow process-info* (target same-sandbox))
 (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
-(deny mach-lookup (global-name "com.apple.sysmond"))
+(deny mach-lookup (global-name "com.apple.sysmond") (with no-report))
 
 ; Reads: every user's home and every mounted volume are closed; the company's own paths are re-opened below.
 (deny file-read*
