@@ -1,0 +1,41 @@
+#!/bin/bash
+# macOS looks up its user temp directory before TMPDIR unless -p is supplied.
+# Keep native creation, diagnostics and explicit templates by adding only a default -p.
+if [[ -n ${TMPDIR:-} ]]; then
+    operand=
+    remaining=$#
+    for arg in "$@"; do
+        (( remaining -= 1 ))
+        case "${arg%%=*}" in
+            --t|--tm|--tmp|--tmpd|--tmpdi|--tmpdir)
+                exec /usr/bin/mktemp "$@"
+                ;;
+        esac
+        case "$arg" in
+            --)
+                # Anything after -- is a template, even if it starts with '-'.
+                (( remaining == 0 )) || operand=1
+                break
+                ;;
+            --*) ;;
+            -?*)
+                options=${arg#-}
+                # Skip flags without values before checking the first -p or -t in a cluster.
+                options=${options#"${options%%[!dqu]*}"}
+                case "$options" in
+                    p*) exec /usr/bin/mktemp "$@" ;;
+                    t*) exec /usr/bin/mktemp -p "$TMPDIR" "$@" ;;
+                esac
+                ;;
+            *)
+                operand=1
+                # macOS normally recognizes options after a template too.
+                [[ -z ${POSIXLY_CORRECT+x} ]] || break
+                ;;
+        esac
+    done
+    if [[ -z "$operand" ]]; then
+        exec /usr/bin/mktemp -p "$TMPDIR" "$@"
+    fi
+fi
+exec /usr/bin/mktemp "$@"
