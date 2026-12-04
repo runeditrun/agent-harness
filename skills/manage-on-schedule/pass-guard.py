@@ -140,6 +140,8 @@ class Guard:
         compact = command.replace("\\\n", "")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
             return "scheduled passes do not send messages or mail"
+        if re.search(r"\brer\s+business\s+call\s+specialist\.events\.(?:pending|ack)\b", compact):
+            return "the starter owns specialist leases and acknowledges handled events"
         reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
         for report in reports:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):

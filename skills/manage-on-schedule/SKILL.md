@@ -16,9 +16,9 @@ Stop interrupts the pass. While the company's computer is off, work resumes when
 
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
 It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends each green
-release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
-events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
-Any source without an event wake stays on the daily sweep.
+release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Paired, owner-verified tools deliver signed events to the Business. The
+[starter](../../starter/README.md) leases each event for its specialist. The daily sweep covers older work
+and tools that do not deliver events.
 
 For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
 current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
@@ -28,7 +28,7 @@ current records. The wake pass works its events ahead of daily and release work 
 1. The runner holds `passes/.lock` for the pass. A busy starter or release wake retries. Read
    `read_handover`, the record, and local `handover.json` rules. Stop if the Business has stopped or access failed.
 2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
-   job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue
+   job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep queues without event delivery and work that predates it
    (`skills/operate`).
 3. Work confirmed failures first, then due releases, backups, usage, expiries and the company's requests. Check each
    job's preconditions in the record. Keep unanswered decisions there for the company's decision channel.

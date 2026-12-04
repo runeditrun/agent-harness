@@ -17,7 +17,9 @@ export async function call(config, tool, args = [], signal) {
   return JSON.parse(stdout);
  } catch (error) {
   const ended = /pairing was revoked or expired|computer is not paired|computer was revoked on the server|credential is missing/i.test(error.stderr ?? '');
-  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended });
+  let refusal;
+  try { refusal = JSON.parse(error.stdout).code; } catch { /* A transport error has no tool refusal. */ }
+  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, refusal });
  }
 }
 
@@ -39,6 +41,7 @@ export async function takeLock(config) {
 }
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
+/** @param {import('node:child_process').StdioOptions} [stdio] */
 function startGroup(config, bin, args, stdio = 'ignore') {
  const env = { ...config.env, PATH: `${dirname(config.agent.bin)}:${config.env.PATH}` };
  const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
@@ -94,9 +97,9 @@ export function runPass(config, reasons, event) {
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake', input.join('; ')]);
 }
 
-export function runSpecialists(config, events) {
- const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist', JSON.stringify(payload)]);
+export function runSpecialist(config, { event, result }) {
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind,
+  '--user', '--specialist', JSON.stringify(event), result, config.node]);
 }
 
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.

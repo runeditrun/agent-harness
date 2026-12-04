@@ -2,7 +2,7 @@
 
 One per tool's job, under the company manager: the agent that does the work the tool exists for, the way a good person
 in that seat would. The company manager starts you and connects any wake the tool supports (`skills/manage-on-schedule`).
-Sweep your queue in the daily pass so nothing is missed between wakes.
+Sweep work that predates event delivery and queues without event delivery in the daily pass.
 
 | Job | Seat | Woken by | Does, through the tool's own door |
 |---|---|---|---|

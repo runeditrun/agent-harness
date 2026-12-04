@@ -8,23 +8,18 @@ After setup, each `new_work` or `owner_answer` signal starts a manager pass with
 
 A `release` signal starts the existing `release-watch.py` as soon as the runner is free and the company has `release-watch.json`. The same watcher runs every ten minutes without a signal. It reads public tags and publisher runs without credentials or a model. It sends each verified release to the locked runner once, and leaves a busy or pending release for a later tick. When GitHub rate-limits the watcher, it logs the reset time and checks again at the next tick.
 
-To watch paired tool events, put a private (0600) `tool-watch.json` in the company folder and restart its starter service. Its keys select `uptime` and `oncall`; each value names the `installation_id` from the Business, the installation's exact HTTPS `origin` with no trailing slash, and an ISO `after` timestamp for the start of watching. For example:
+A `new_work` signal also checks the Business specialist inbox, including the latest saved signal after a restart. The starter calls `specialist.events.pending` with a limit of one through the connected computer’s `rer business call`. The Business gives it a five-minute lease and a `retryAt` for the next check. A busy pass lock keeps the event waiting. Uptime events go to the status editor, Oncall alerts to the on-call responder, and other tools to their specialist. The pass receives the installation, source, event type, resource ID, event ID and time. It reads current records through the tool’s door.
 
-```json
-{
-  "uptime": { "installation_id": "uptime-installation-id", "origin": "https://uptime.example.com", "after": "2026-12-01T12:00:00Z" },
-  "oncall": { "installation_id": "oncall-installation-id", "origin": "https://oncall.example.com", "after": "2026-12-01T12:00:00Z" }
-}
-```
+A specialist uses the installation and event ID together to find any earlier acts before making a change. After handling, it leaves the verified acts in a private result file. The starter saves the exact `specialist.events.ack` request in a private file, passes it to `rer` by filename, and removes both files on confirmation. It can replay a request whose response was lost. If the computer restarts or the lease expires, the Business can redeliver the event. A completed local result supplies the same acts under the new lease. Owner decisions go through the company’s existing `session.report` flow.
 
-Every minute the starter requests read-scoped access and reads the paired doors without a model. An open confirmed Uptime incident wakes the status editor. An active Oncall alert wakes the on-call responder. A read refusal leaves that source waiting for the next poll. The starter queues new native identifiers durably, retries when the shared pass lock is busy, and drops a queued wake after the specialist pass succeeds. It polls open records within the last 24 hours; the daily sweep covers older and already-closed records. The queue stores only seat, event type, identifiers and times.
+The company needs a connected runner with standing Business access and tools paired with `app.pair`, verified by `app.verify_owner`, and configured to sign and emit their events. The pairing supplies the Business issuer, installation and trust settings. The runner uses its existing Business-wide MCP bearer. The daily management pass sweeps work that predates event delivery and queues on tools without signed event delivery.
 
 Until setup has finished, the starter runs the company manager (`roles/company-manager.md`) for setup under the same lock. It checks public tool addresses every five minutes. Schedule progress survives service restarts in `starter-wakes.json`; once it exists, setup is done. A company set up before the starter gets `{}` written there (0600) before its first start.
 
-The starter itself reports only `started` and `working` during setup. Stop ends the active worker and releases its pass lock. The service keeps reading the handover every 30 seconds while paused. Resume lets the same starter run eligible work again. Disconnect removes the service, and a starter that learns of server-side revocation through rer exits even while paused.
+The starter itself reports only `started` and `working` during setup. Stop ends the active worker and releases its pass lock. While paused, the service reads only the handover every 30 seconds. On Resume, the same starter can lease pending events. An interrupted specialist event becomes eligible again when its lease expires. Disconnect removes the service, and a starter that learns of server-side revocation through rer exits even while paused.
 
 The service runs while the computer’s user services are running. A powered-off or sleeping computer resumes work when it comes back. Linux can keep its user manager running after logout when lingering is enabled by the OS.
 
 ## Testing the starter
 
-From the harness root, run `npm ci --prefix starter/fixtures --ignore-scripts` and `node --test starter/*.test.mjs`. The Stop, Resume and Disconnect fixture runs the pinned rer CLI against a loopback Business server.
+From the harness root, run `pnpm install --frozen-lockfile` and `npm ci --prefix starter/fixtures --ignore-scripts`, then `pnpm typecheck` and `node --test starter/*.test.mjs`. The specialist and lifecycle tests run the pinned rer CLI against a loopback Business server.
