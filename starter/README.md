@@ -42,7 +42,8 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   `ANTHROPIC_MODEL` (a pass's own `--model` still wins).
 - Every home folder, every other company, other Claude and Codex homes, other programs' temp folders (`/private/tmp`,
   `/private/var/tmp` and this user's `T`, `C` and `0` folders), the user's preferences (cfprefsd's per-user agent), other
-  processes, other loopback ports and launchd stay closed.
+  processes, other loopback ports and launchd stay closed. The preference deny files no violation report: with one, a
+  denied lookup now and then never returns and any program reading a preference (Node setting `process.title`) hangs.
 - The settings, the `starter-service.json` beside them, the harness, `launch/`, `ENV.sh`, `handover.json`, the
   company's rer in `sandbox/rer` and the `pack` link cannot be changed or moved from inside, because programs outside
   the seal run or trust them. A file among them with a second name (a hard link made before the seal) makes the start
