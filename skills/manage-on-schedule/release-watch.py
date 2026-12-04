@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Wake the company manager when a configured public publisher verifies a newer tag."""
+"""Wake the company manager when a configured public publisher verifies a newer tag that no release hold covers."""
 
 import argparse
+import importlib.util
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 import fcntl
@@ -29,6 +30,9 @@ FIELDS = {
     "after": TAG,
 }
 BUSY = 75
+_holds_spec = importlib.util.spec_from_file_location("release_holds", Path(__file__).with_name("release_holds.py"))
+release_holds = importlib.util.module_from_spec(_holds_spec)
+_holds_spec.loader.exec_module(release_holds)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -223,7 +227,7 @@ def save_state(path, state):
             scratch.unlink(missing_ok=True)
 
 
-def new_green_release(target, tags, last, listings):
+def new_green_release(target, tags, last, listings, holds):
     tool, repository = target["tool"], target["repository"]
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
@@ -232,6 +236,10 @@ def new_green_release(target, tags, last, listings):
             if tag == last["tag"] and sha != last["commit"]:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
             break
+        held = holds.blocking(repository, tag, sha)
+        if held:
+            log(f"{tool} {tag} {sha} release hold, not delivered: {'; '.join(held)}")
+            continue
         message, run_url = verdict(target, tag, sha, listings.at(repository, sha))
         log(f"{tool} {tag} {sha} {message}")
         if run_url is None:
@@ -244,9 +252,38 @@ def new_green_release(target, tags, last, listings):
     return None
 
 
-def poll(company, agent, targets, state):
+def assess_holds(holds, targets):
+    """Say, per known hold, which published tags it holds and whether this company runs that tool."""
+    watched = {target["repository"].lower(): target for target in targets}
+    for hold in holds.holds.values():
+        replacement = hold["replacement"]
+        target = watched.get(hold["repository"].lower())
+        if target is None:
+            scope = "not watched by this company: no installed-tool or rollout decision here"
+        elif version(target["after"]) >= version(hold["tag"]):
+            scope = f"installed {target['tool']} {target['after']} is at or past the held tag: keeping or rolling back is the manager's rollout decision"
+        else:
+            scope = f"installed {target['tool']} {target['after']} predates the hold and is not held by it"
+        log(f"hold {hold['id']} {hold['repository']} {hold['tag']} {hold['revision']} ({hold['source']}); "
+            f"replacement {replacement['tag'] + ' ' + replacement['revision'] if replacement else 'none'}; {scope}")
+        try:
+            tags = remote_tags(hold["repository"], ("v*",))
+        except (OSError, subprocess.SubprocessError) as error:
+            log(f"hold {hold['id']} published tags unreadable ({error}); hold kept")
+            continue
+        for tag, sha in sorted(tags.items(), key=lambda item: version(item[0]), reverse=True):
+            if version(tag) < version(hold["tag"]):
+                break
+            held = holds.blocking(hold["repository"], tag, sha)
+            log(f"  {hold['repository']} {tag} {sha} " + ("held: " + "; ".join(held) if held else "clear of release holds"))
+
+
+def poll(company, agent, targets, state, assess=False):
     delivered = json.loads(state.read_text()) if state.exists() else {}
     listings = RunListings(state.with_name(".release-watch-runs.json"))
+    holds = release_holds.Holds(company, state.with_name("release-holds.json"), PUBLIC_HTTP)
+    for line in ([holds.summary, *holds.notes] if assess else holds.news()):
+        log(line)
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -254,10 +291,13 @@ def poll(company, agent, targets, state):
         for target, candidate in candidates:
             tool, repository = target["tool"], target["repository"]
             try:
-                release = new_green_release(target, candidate.result(), delivered.get(tool, {}), listings)
+                release = new_green_release(target, candidate.result(), delivered.get(tool, {}), listings, holds)
                 if release is None:
                     continue
                 tag, sha, run_url = release
+                if assess:
+                    log(f"{tool} {tag} {sha} would wake the manager ({run_url}); the rollout decision is the manager's")
+                    continue
                 result = subprocess.run([
                     "/bin/bash", str(runner), str(company), agent, "--user",
                     "--release", tool, repository, tag, sha, run_url,
@@ -277,7 +317,11 @@ def poll(company, agent, targets, state):
             except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as error:
                 failed = True
                 log(f"{tool} check failed ({error})")
+    if assess:
+        assess_holds(holds, targets)
+        return int(failed)
     listings.save()
+    holds.save(save_state)
     return int(failed)
 
 
@@ -286,12 +330,16 @@ def main():
     parser.add_argument("company", type=Path)
     parser.add_argument("agent", nargs="?", choices=("claude", "codex"), default="claude")
     parser.add_argument("--check-config", action="store_true")
+    parser.add_argument("--assess", action="store_true",
+                        help="print each release decision and known hold; wake nothing and write nothing")
     args = parser.parse_args()
     company = args.company.resolve()
     try:
         targets = targets_at(company)
         if args.check_config:
             return 0
+        if args.assess:
+            return poll(company, args.agent, targets, company / "passes/release-watch.json", assess=True)
         os.umask(0o077)
         passes = company / "passes"
         passes.mkdir(exist_ok=True)

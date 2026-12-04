@@ -1,4 +1,4 @@
-"""Exercise the release-watch command with the Git, GitHub and paid model edges faked."""
+"""Exercise the release-watch command with the Git, GitHub, release-holds feed and paid model edges faked."""
 
 import contextlib
 from email.message import Message
@@ -36,6 +36,7 @@ class ReleaseWatchTest(unittest.TestCase):
         self.runner.parent.mkdir(parents=True)
         self.set_runner()
         self.calls = []
+        self.feed = {"releaseHolds": []}
         self.set_remote()
 
     def set_runner(self, status=0):
@@ -62,8 +63,15 @@ fi
 
     def run_watch(self, runs, newer_pending=False, *, status=200, headers=None, total=None, error_message=b""):
         def respond(request, timeout):
-            self.calls.append(request)
             url = urlsplit(request.full_url)
+            if url.netloc == "runeditrun.com":
+                self.assertEqual(url.path, "/data/seeds.json")
+                if isinstance(self.feed, int):
+                    raise HTTPError(request.full_url, self.feed, "fixture", Message(), io.BytesIO())
+                response = io.BytesIO(json.dumps(self.feed).encode())
+                response.headers = Message()
+                return response
+            self.calls.append(request)
             self.assertEqual(url.netloc, "api.github.com")
             self.assertEqual(url.path, f"/repos/{REPOSITORY}/actions/runs")
             sha = parse_qs(url.query)["head_sha"]
@@ -212,6 +220,38 @@ fi
         self.assertEqual(self.run_watch([])[0], 0)
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.model_log.read_text().splitlines(), args)
+
+    def test_release_holds_keep_newer_tags_until_an_exact_replacement(self):
+        def hold(repository=REPOSITORY, replacement=None):
+            row = {"id": "held", "repository": repository, "tag": "v1.1.0", "revision": "d" * 40, "reason": "fixture"}
+            return {**row, "replacement": replacement} if replacement else row
+
+        (self.company / "release-holds.json").write_text(json.dumps({"holds": [hold()]}))
+        code, output = self.run_watch([self.verify()])
+        self.assertEqual(code, 0, output)
+        self.assertIn("release hold, not delivered", output)
+        self.assertIn("company record", output)
+        (self.company / "release-holds.json").unlink()
+
+        cases = [
+            ({"releaseHolds": [hold()]}, "no qualified replacement named"),
+            ({"releaseHolds": []}, "not in this feed read, kept"),
+            (503, "feed unavailable"),
+            ({"releaseHolds": [hold(replacement={"tag": TAG, "revision": OTHER_COMMIT})]}, "publisher serves"),
+        ]
+        for feed, message in cases:
+            with self.subTest(feed=feed):
+                self.feed = feed
+                code, output = self.run_watch([self.verify()])
+                self.assertEqual(code, 0, output)
+                self.assertIn(message, output)
+                self.assertFalse(self.model_log.exists())
+
+        self.feed = {"releaseHolds": [hold(replacement={"tag": TAG, "revision": COMMIT}), hold("publisher/other")]}
+        code, output = self.run_watch([self.verify()])
+        self.assertEqual(code, 0, output)
+        self.assertIn(f"{TAG} delivered to the manager", output)
+        self.assertTrue(self.model_log.exists())
 
 
 if __name__ == "__main__":

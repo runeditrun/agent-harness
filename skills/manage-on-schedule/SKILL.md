@@ -16,7 +16,7 @@ Stop interrupts the pass. While the company's computer is off, work resumes when
 
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
 It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends each green
-release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Paired, owner-verified tools deliver signed events to the Business. The
+release no release hold covers to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Paired, owner-verified tools deliver signed events to the Business. The
 [starter](../../starter/README.md) leases each event for its specialist. The daily sweep covers older work
 and tools that do not deliver events.
 
@@ -79,6 +79,14 @@ its policy, and the host owner's jobs outside the pass.
 - Take a newer release only when its publisher's checks passed (a seed's catalogue row: `releasePin.tag`,
   `releaseProvenance.revision`, `releaseProvenance.gates.verify.conclusion`); a security fix on the pass that finds it,
   the rest one tool at a time, held while health fails, an incident is open, or usage is past half a daily limit.
+- **Release holds** are release-wide: the public feed's `releaseHolds[]` (`https://runeditrun.com/data/seeds.json`)
+  and the company's `release-holds.json`. A hold holds its tag and every newer tag of that repository until a hold row
+  names a `replacement`; take only that exact tag at its exact peeled revision, or a later one. A newer version or a
+  row missing from the feed proves nothing: keep every hold the watcher has seen (`passes/release-holds.json`), and when
+  the feed cannot be read, keep the known holds and say the read failed. A hold covers the release, not the running
+  tool: whether to keep or roll back an installed held version is a separate rollout decision, and a hold on one
+  repository never holds another tool's release. `release-watch.py <company> --assess` prints each decision without
+  waking a pass.
 - Check the exact tag, signature and publisher checks. For a roll, wait for active moves to finish, then write
   `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
@@ -108,7 +116,9 @@ record-relative `runbook`, deploy `references` and `move_markers` (absolute or c
 is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
 
 `release-watch.json` names the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename,
-verification `event` and the installed stable tag as `after`. A hosted workflow that already runs the pass directly
+verification `event` and the installed stable tag as `after`. An optional `release-holds.json` (`{"holds": [{id,
+repository, tag, revision, reason, replacement?}]}`) adds the company's own known holds; `RELEASE_HOLDS_URL` replaces
+the public feed address. A hosted workflow that already runs the pass directly
 uses the same guarded runner and is an alternative to a paired computer's starter.
 
 ## Done when
