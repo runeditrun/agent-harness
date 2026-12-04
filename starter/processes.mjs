@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 // Under launchd's 20 s exit timeout, so Stop or Disconnect ends the whole session before the service is killed.
 const graceMs = 15_000;
+const primaryAgent = config => Array.isArray(config.agent) ? config.agent[0] : config.agent;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
 // A sealed start (seal.py) gives the starter these variables; every child gets them over its settings' env.
 const sealKeys = ['HOME', 'PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
@@ -49,7 +50,9 @@ export async function takeLock(config) {
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
 // A prompt goes in on stdin, never in argv: every process of this user can read another's arguments.
 function startGroup(config, bin, args, { stdio = 'ignore', input } = {}) {
- const env = { ...childEnv(config), PATH: sealed.PATH ?? `${dirname(config.agent.bin)}:${config.env.PATH}` };
+ const primary = primaryAgent(config);
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile };
+ if (!sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
  if (input !== undefined) {
@@ -95,10 +98,9 @@ Reason for this session: ${JSON.stringify(reasons)}.
 Set up and prove the tools the company chose. Keep all available work moving while access is pending.
 The starter reported session ${session} started. Use that name for session.report updates and end it with finished or stopped.
 Keep legal commitments, provider sign-ins, payments and company-risk decisions with the owner. Respect Stop and use only the Business's grants for provider work.`;
- const args = config.agent.kind === 'claude'
-  ? ['-p', '--permission-mode', 'bypassPermissions']
-  : ['exec', '--skip-git-repo-check', '--sandbox', 'danger-full-access', '-c', 'approval_policy=never', '-'];
- const work = startGroup(config, config.agent.bin, args, { input: brief });
+ const args = ['-I', join(config.harness, 'starter', 'agent_pool.py'), config.settingsFile,
+  join(config.folder, 'passes', session), '--setup'];
+ const work = startGroup(config, 'python3', args, { input: brief });
  return { ...work, completed: work.completed.finally(unlock) };
 }
 
@@ -106,15 +108,17 @@ Keep legal commitments, provider sign-ins, payments and company-risk decisions w
 // The wake's reasons go to run-pass.sh on stdin.
 export function runPass(config, reasons, event) {
  const input = event ? [...reasons, `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`] : reasons;
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake'], { input: input.join('; ') });
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });
 }
 
 export function runSpecialists(config, events) {
  const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
 }
 
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
-export function watchReleases(config) {
- return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], { stdio: ['ignore', 'inherit', 'ignore'] });
+export function watchReleases(config, deferPasses = false) {
+ const args = ['-I', join(skill(config), 'release-watch.py'), config.folder, primaryAgent(config).kind];
+ if (deferPasses) args.push('--defer-passes');
+ return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'] });
 }

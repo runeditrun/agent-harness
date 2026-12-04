@@ -1,0 +1,206 @@
+"""Recognize subscription refusals before a pass has produced any work."""
+
+import json
+import math
+import re
+from datetime import datetime, timedelta
+from itertools import chain
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+UNKNOWN_RESET_SECONDS = 15 * 60
+LIMIT_MESSAGE = re.compile(
+    r"^(?:you(?:'ve| have) (?:hit|reached|exceeded) your (?:(?:weekly|session|usage|plan|5-hour) )*limit\b"
+    r"|(?:the )?usage limit (?:has been )?(?:reached|exceeded)\b"
+    r"|(?:weekly|session|usage) limit reached\b"
+    r"|you(?:'re| are) out of (?:extra |weekly |session )?usage\b)", re.I)
+RESET_PREFIX = r"\b(?:resets?|try again|retry)\s+(?:(?:at|on)\s+)?"
+DURATION_UNIT = r"(?:days?|hours?|hrs?|minutes?|mins?|seconds?|secs?|[dhms])"
+DURATION = re.compile(r"(\d+)\s*(" + DURATION_UNIT + r")", re.I)
+
+
+def _number(value):
+    if isinstance(value, (int, float, str)) and not isinstance(value, bool):
+        try:
+            number = float(value)
+            if math.isfinite(number) and number > 0:
+                return number
+        except (ValueError, OverflowError):
+            pass
+    return None
+
+
+def _instant(value):
+    number = _number(value)
+    if number:
+        # Provider timestamps may use Unix seconds or milliseconds.
+        return number / 1000 if number >= 100_000_000_000 else number
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except (ValueError, OverflowError, OSError):
+            pass
+    return None
+
+
+def _text_reset(message, now):
+    relative = re.search(RESET_PREFIX + r"in\s+((?:\d+\s*" + DURATION_UNIT
+                         + r"(?![a-z])[,\s]*(?:and\s+)?)+)", message, re.I)
+    if relative:
+        units = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+        return now + sum(float(n) * units[u[0].lower()] for n, u in DURATION.findall(relative[1]))
+
+    iso = re.search(RESET_PREFIX + r"(\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:\d\d)?)", message, re.I)
+    if iso:
+        return _instant(iso[1])
+
+    clock = re.search(RESET_PREFIX
+                      + r"(?:([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?[, ]+(?:at\s+)?)?"
+                      + r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?:\s*\(([\w/+_-]+)\))?", message, re.I)
+    if not clock:
+        return None
+    month_name, day, year, hour, minute, meridiem, zone_name = clock.groups()
+    if not minute and not meridiem:
+        return None
+    try:
+        zone = ZoneInfo(zone_name) if zone_name else None
+        local_now = datetime.fromtimestamp(now, zone)
+        hour = int(hour)
+        if meridiem:
+            if not 1 <= hour <= 12:
+                return None
+            hour = hour % 12 + (12 if meridiem.lower() == "pm" else 0)
+        deadline = local_now.replace(hour=hour, minute=int(minute or 0), second=0, microsecond=0)
+        if month_name:
+            month = datetime.strptime(month_name[:3].title(), "%b").month
+            deadline = deadline.replace(year=int(year or local_now.year), month=month, day=int(day))
+            if not year and deadline < local_now:
+                deadline = deadline.replace(year=deadline.year + 1)
+        elif deadline < local_now:
+            deadline += timedelta(days=1)
+        return deadline.timestamp()
+    except (ValueError, ZoneInfoNotFoundError, OverflowError, OSError):
+        return None
+
+
+def _named_reset(details, message, now):
+    for key in ("resetsAt", "resets_at", "reset_at"):
+        value = _instant(details.get(key))
+        if value:
+            return max(now + 1, value)
+    seconds = _number(details.get("resets_in_seconds"))
+    value = now + seconds if seconds else _text_reset(message, now)
+    return max(now + 1, value) if value and math.isfinite(value) else None
+
+
+def _codex_error(error, now):
+    if isinstance(error, str):
+        error = {"message": error}
+    if not isinstance(error, dict):
+        return None
+    message = error.get("message", "")
+    if not isinstance(message, str):
+        return None
+    # Some CLI versions wrap the service's JSON error in an HTTP diagnostic.
+    encoded = re.match(r"(?:unexpected status 429 [^:\n]+:\s*)?(\{.*)", message, re.I)
+    if encoded:
+        try:
+            body, _ = json.JSONDecoder().raw_decode(encoded[1])
+        except ValueError:
+            return None
+        if isinstance(body, dict) and isinstance(body.get("error"), dict):
+            error = body["error"]
+            message = error.get("message", "")
+    if (error.get("code") == "usage_limit_reached" or error.get("type") == "usage_limit_reached"
+            or (isinstance(message, str) and LIMIT_MESSAGE.match(message.replace("’", "'")))):
+        return _named_reset(error, message if isinstance(message, str) else "", now) or now + UNKNOWN_RESET_SECONDS
+    return None
+
+
+def _claude_events(events, now):
+    refused = False
+    reset = None
+    for event in events:
+        tag = event.get("type")
+        if tag == "system" and event.get("subtype") == "init":
+            continue
+        if tag == "rate_limit_event":
+            info = event.get("rate_limit_info")
+            refused = isinstance(info, dict) and info.get("status") == "rejected"
+            reset = _named_reset(info, "", now) if refused else None
+            continue
+        if tag == "assistant" and event.get("error") == "rate_limit":
+            message = event.get("message", {})
+            if not isinstance(message, dict):
+                return None
+            blocks = message.get("content", [])
+            if not isinstance(blocks, list) or any(
+                not isinstance(b, dict) or b.get("type") != "text" for b in blocks
+            ):
+                return None
+            words = " ".join(str(b.get("text", "")) for b in blocks)
+            refused = True
+            reset = reset or _named_reset(event, words, now)
+            continue
+        if tag == "result" and event.get("is_error") is True:
+            if event.get("api_error_type") != "rate_limit_error" and not (
+                refused and event.get("terminal_reason") in (None, "api_error")
+                and event.get("api_error_type") is None
+            ):
+                return None
+            if event.get("num_turns", 0) not in (0, 1):
+                return None
+            usage = event.get("usage", {})
+            if not isinstance(usage, dict) or usage.get("output_tokens", 0) != 0:
+                return None
+            refused = True
+            reset = reset or _named_reset(event, str(event.get("result", "")), now)
+            continue
+        # A regular assistant message, tool result or unknown event may represent work.
+        return None
+    return (reset or now + UNKNOWN_RESET_SECONDS) if refused else None
+
+
+def _codex_events(events, now):
+    refused = None
+    for event in events:
+        tag = event.get("type")
+        if tag in ("thread.started", "turn.started"):
+            refused = None
+        elif tag == "error":
+            refused = _codex_error(event, now)
+        elif tag == "turn.failed":
+            refused = _codex_error(event.get("error"), now)
+        else:
+            # In particular, every item.started / completed can carry work or a tool call.
+            return None
+    return refused
+
+
+def start_limit_reset(kind, log_path, now):
+    """Return a retry time for a failed CLI's startup usage refusal, or None."""
+    if kind not in ("claude", "codex"):
+        return None
+    now = float(now)
+    try:
+        with Path(log_path).open(encoding="utf-8") as stream:
+            lines = (line.strip() for line in stream if line.strip())
+            first = next(lines, "")
+            # Only accept a standalone CLI diagnostic in an otherwise empty plain log.
+            if not first.startswith("{"):
+                diagnostic = re.fullmatch(r"(?:ERROR|Error):\s*(.+)", first)
+                if diagnostic and next(lines, None) is None:
+                    return _codex_error(diagnostic[1], now)
+                return None
+
+            def objects():
+                for line in chain((first,), lines):
+                    event = json.loads(line)
+                    if not isinstance(event, dict):
+                        raise ValueError("invalid event")
+                    yield event
+
+            return (_claude_events if kind == "claude" else _codex_events)(objects(), now)
+    except (ValueError, OSError, RecursionError):
+        return None

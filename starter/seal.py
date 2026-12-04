@@ -131,6 +131,38 @@ def parents(path):
     return out
 
 
+def claude_connection(config, env, folder):
+    """Select the seal's single executable and Claude home before creating anything outside the seal."""
+    agents = config.get('agent')
+    pool = isinstance(agents, list)
+    if not pool:
+        agents = [agents]
+    if not agents or any(not isinstance(a, dict) or a.get('kind') != 'claude' for a in agents):
+        refuse('the sealed start requires one or more Claude Code connections')
+    agent_bin = safe(agents[0].get('bin'), 'agent.bin')
+    # The profile opens at most the same single external home as a legacy connection. Extra homes must
+    # already be accessible within the company. Never inspect their settings outside the seal.
+    agent_home = env.get('CLAUDE_CONFIG_DIR')
+    if pool and agent_home is None:
+        agent_home = agents[0].get('home')
+    agent_home = safe(agent_home, 'the sealed Claude home')
+    if pool and os.path.realpath(agent_home) != agent_home:
+        refuse('the sealed Claude home must not pass through a symlink')
+    for agent in agents:
+        if pool and (not isinstance(agent.get('model'), str) or not agent['model'].strip()):
+            refuse('each sealed agent connection must name a model')
+        binary = agent.get('bin')
+        if binary != agent_bin and not (binary is None and os.path.basename(agent_bin) == 'claude'):
+            refuse('all sealed agent connections must use the same Claude executable')
+        path = safe(agent.get('home') if pool else agent.get('home') or agent_home, 'agent.home')
+        if path != agent_home:
+            if not inside(path, folder):
+                refuse('additional sealed Claude homes must be inside the company folder')
+            if os.path.realpath(path) != path or not os.path.isdir(path):
+                refuse('a company-local Claude home must be an existing folder without symlinks')
+    return agent_bin, agent_home
+
+
 def main(argv):
     if sys.platform != 'darwin':
         refuse('the sealed start runs on macOS (sandbox-exec)')
@@ -152,10 +184,8 @@ def main(argv):
     harness = safe(config.get('harness'), 'harness')
     if os.path.realpath(harness) != HARNESS:
         refuse('the settings must name the harness this seal.py belongs to')
-    agent = config.get('agent') or {}
-    if agent.get('kind') != 'claude':
-        refuse('the sealed start runs Claude Code agents')
     env = config.get('env') or {}
+    agent_bin, agent_home = claude_connection(config, env, folder)
     home = safe(env.get('HOME'), 'env.HOME')  # the home the agent signs in under; the account's own home is closed too
     if os.path.realpath(home) != home or not os.path.isdir(home) or os.lstat(home).st_uid != os.getuid():
         refuse('env.HOME must be a folder this user owns')
@@ -164,10 +194,10 @@ def main(argv):
     if any(p == HARNESS or inside(p, HARNESS) for p in (folder, home, account)):
         refuse('the harness must not hold the company folder or the home')
     keychains = os.path.realpath(os.path.join(account, 'Library', 'Keychains'))
-    agent_home = safe(env.get('CLAUDE_CONFIG_DIR'), 'env.CLAUDE_CONFIG_DIR')
-    if not os.path.isdir(agent_home) or os.path.islink(agent_home) or not inside(agent_home, home):
-        refuse('env.CLAUDE_CONFIG_DIR must be a Claude home folder in this user\'s home')
-    node, agent_bin, rer = (safe(config.get('node'), 'node'), safe(agent.get('bin'), 'agent.bin'), safe(config.get('rer'), 'rer'))
+    local_pool_home = isinstance(config['agent'], list) and inside(agent_home, folder)
+    if not (inside(agent_home, home) or local_pool_home) or os.path.islink(agent_home) or not os.path.isdir(agent_home):
+        refuse('the sealed Claude home must be an existing Claude folder in the sign-in home or company')
+    node, rer = safe(config.get('node'), 'node'), safe(config.get('rer'), 'rer')
     for path in (node, agent_bin):
         if not os.access(path, os.X_OK):
             refuse(f'{path} is not executable')
@@ -268,12 +298,13 @@ def main(argv):
     if left:
         refuse('profile placeholders left unfilled: ' + ' '.join(sorted(set(left))))
 
-    # The home's settings stay closed inside, so a session runs on the model they choose (only that key is read, here).
+    # Pool entries pass their own model to Claude. Only the legacy connection needs the model from its closed settings.
     model = None
-    try:
-        model = json.load(open(os.path.join(agent_home, 'settings.json'))).get('model')
-    except (OSError, ValueError, AttributeError):
-        pass
+    if isinstance(config['agent'], dict):
+        try:
+            model = json.load(open(os.path.join(agent_home, 'settings.json'))).get('model')
+        except (OSError, ValueError, AttributeError):
+            pass
     # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.
     sealed_env = {
         'HOME': os.path.join(scaffold, 'home'), 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',

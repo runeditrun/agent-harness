@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
@@ -10,7 +10,17 @@ import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
-const busy = 75;
+const busy = 75, exhausted = 76;
+
+async function poolReadyAt(config) {
+ const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
+ if (!limits) return 0;
+ const agents = Array.isArray(config.agent) ? config.agent : [config.agent];
+ return Math.min(...agents.map(({ kind, home }) => {
+  const account = home ?? config.env[kind === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] ?? '';
+  return (limits[kind + ':' + account] ?? 0) * 1000;
+ }));
+}
 
 async function save(path, value) {
  const staged = path + '.' + randomUUID();
@@ -29,7 +39,7 @@ async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
- config.settingsFile = file;
+ config.settingsFile = resolve(file);
  const eventFile = join(dirname(file), 'starter-events.json');
  // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
  const watchFile = join(dirname(file), 'starter-watch.json');
@@ -123,10 +133,12 @@ async function run(file) {
       const reported = terminal.has(sessions.find(row => row.session === session)?.state);
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
       if (reported && code === 0) await saveProgress(next);
-      else retryAt = Date.now() + retryMs;
+      else if (code !== exhausted) retryAt = Date.now() + retryMs;
      } else if (code === 0) {
       await finishPass(worker);
-     } else if (code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
+     } else if (code === exhausted && kind === 'release') {
+      nextRelease = Math.min(nextRelease, await poolReadyAt(config));
+     } else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
       retryAt = Date.now() + retryMs;
      }
      worker = undefined;
@@ -143,6 +155,17 @@ async function run(file) {
      }
      if (stop.signal.aborted) break;
      const watchConfigured = existsSync(join(config.folder, 'release-watch.json'));
+     const readyAt = await poolReadyAt(config);
+     const untilReady = readyAt - Date.now();
+     if (untilReady > 0) {
+      pollDelay = Math.min(pollDelay, untilReady);
+      // Keep polling public release metadata on schedule while every agent is cooling down.
+      if (!setup && watchConfigured && Date.now() >= nextRelease) {
+       nextRelease = Math.min(Date.now() + releaseMs, readyAt);
+       begin('release', watchReleases(config, true));
+      }
+      continue;
+     }
      const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');

@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { businessFixture, rer } from './fixtures/business.mjs';
+
+test('a rate-limited manager pass continues on Codex and a later wake skips Claude after restart', { timeout: 60_000 }, async t => {
+ const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
+ let service, exited, output;
+ const stop = async () => {
+  if (!service) return;
+  service.kill('SIGTERM');
+  const status = await exited;
+  service = undefined;
+  return status;
+ };
+ t.after(async () => {
+  try { await stop(); } finally { await rm(root, { recursive: true, force: true }); }
+ });
+
+ const firstWake = { reason: 'owner_answer', at: new Date().toISOString() };
+ const handover = { wake: [firstWake], sessions: [{ session: 'setup-done', state: 'finished' }], wanted: [], hand_off: [] };
+ const business = await businessFixture(t, root, handover);
+ const resetsAt = Math.floor(Date.now() / 1000) + 3600;
+ const session_id = '3c358acd-4f79-47fe-a002-0d002d230446';
+ const rejected = [
+  { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' }, session_id },
+  { type: 'assistant', message: { id: 'msg_rate_limit', type: 'message', role: 'assistant', model: '<synthetic>',
+   content: [{ type: 'text', text: 'Request rejected' }] }, parent_tool_use_id: null, error: 'rate_limit', session_id },
+ ];
+ const agents = [
+  { kind: 'claude', bin: join(root, 'claude'), home: join(root, 'claude-home'), model: 'opus' },
+  { kind: 'codex', bin: join(root, 'codex'), home: join(root, 'codex-home'), model: 'gpt-6.2-astra' },
+ ];
+ const path = name => join(root, name);
+ await Promise.all(agents.map(async ({ kind, bin, home }) => {
+  await mkdir(home);
+  const events = kind === 'claude' ? rejected : [{ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }];
+  await writeFile(bin, `#!/usr/bin/env node
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+const kind = ${JSON.stringify(kind)};
+const prompt = readFileSync(0, 'utf8');
+const home = kind === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME;
+appendFileSync('agent-attempts.jsonl', JSON.stringify({
+ kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'),
+}) + '\\n');
+for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
+process.exitCode = kind === 'claude' ? 1 : 0;
+`, { mode: 0o700 });
+ }));
+ await writeFile(path('pass.env'), "export CLAUDE_CONFIG_DIR='./stale-claude-home' CODEX_HOME='./stale-codex-home'\n", { mode: 0o600 });
+ const harness = fileURLToPath(new URL('..', import.meta.url));
+ const settings = path('starter.json');
+ const env = { HOME: root, PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, RER_BUSINESS_STATE_DIR: business.directory };
+ await writeFile(settings, JSON.stringify({ folder: root, harness, agent: agents, env, node: process.execPath, rer, origin: business.origin }), { mode: 0o600 });
+ const start = () => {
+  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   join(harness, 'starter', 'main.mjs'), settings], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  output = '';
+  service.stdout.on('data', chunk => { output += chunk; });
+  service.stderr.on('data', chunk => { output += chunk; });
+  exited = once(service, 'close');
+ };
+ const attempts = async () => {
+  const lines = await readFile(path('agent-attempts.jsonl'), 'utf8').catch(error => {
+   if (error.code === 'ENOENT') return '';
+   throw error;
+  });
+  return lines.split('\n').slice(0, -1).map(line => JSON.parse(line));
+ };
+ const until = async check => {
+  while (!await check()) {
+   assert.equal(service.exitCode, null, 'starter exited before the expected wake: ' + output);
+   await delay(25, undefined, { signal: t.signal });
+  }
+ };
+ const handoverPolls = () => business.calls.filter(call => call.tool === 'read_handover').length;
+ const completedPass = async count => {
+  await until(async () => (await attempts()).length >= count);
+  await until(() => stat(path('passes/.lock')).then(() => false, error => {
+   if (error.code === 'ENOENT') return true;
+   throw error;
+  }));
+  // Let the starter observe the exit and acknowledge the wake before stopping the service.
+  const afterExit = handoverPolls();
+  await until(() => handoverPolls() >= afterExit + 2);
+  return attempts();
+ };
+
+ start();
+ const firstPass = await completedPass(2);
+ assert.deepEqual(firstPass.map(attempt => attempt.kind), ['claude', 'codex']);
+ const [claude, codex] = firstPass;
+ assert.equal(claude.home, agents[0].home);
+ assert.equal(codex.home, agents[1].home);
+ assert.equal(codex.args[codex.args.indexOf('--model') + 1], agents[1].model);
+ const passId = claude.prompt.match(/Use pass id (\S+)\./)?.[1];
+ assert.ok(passId);
+ assert.ok(codex.prompt.includes(passId));
+ for (const attempt of firstPass) {
+  assert.equal(attempt.locked, true);
+  assert.ok(attempt.prompt.includes(JSON.stringify(firstWake)));
+  assert.ok(attempt.args.every(arg => !arg.includes(JSON.stringify(firstWake))));
+ }
+ const hook = codex.args.find(arg => arg.startsWith('hooks.PreToolUse='))?.match(/command\s*=\s*("(?:\\.|[^"\\])*")/);
+ assert.ok(hook, 'Codex has a PreToolUse guard');
+ const toolStatus = command => spawnSync('/bin/bash', ['-c', JSON.parse(hook[1])], {
+  cwd: root, env, input: JSON.stringify({ tool_name: 'exec_command', tool_input: { command, workdir: root } }),
+ }).status;
+ assert.equal(toolStatus('pwd'), 0);
+ assert.equal(toolStatus('touch pass.env'), 2);
+
+ assert.deepEqual(await stop(), [0, null]);
+ const nextWake = { reason: 'new_work', at: new Date().toISOString() };
+ handover.wake.push(nextWake);
+ start();
+ const allAttempts = await completedPass(3);
+ assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['claude', 'codex', 'codex']);
+ assert.ok(allAttempts[2].prompt.includes(JSON.stringify(nextWake)));
+ assert.equal(allAttempts[2].home, agents[1].home);
+ assert.ok(Date.now() / 1000 < resetsAt);
+ assert.deepEqual(await stop(), [0, null]);
+});

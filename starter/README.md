@@ -2,6 +2,17 @@
 
 `rer join` installs this harness at the reviewed commit and starts `starter/main.mjs` in a user service. It uses the Business connection in the private company folder and Claude Code or Codex’s existing sign-in on that computer. It is the company computer’s one scheduler.
 
+In private starter settings, `agent` can be an ordered list of signed-in connections. Each entry gives the provider, absolute configuration home, and model. Set `bin` to the absolute executable path when it is outside the starter’s PATH.
+
+```json
+"agent": [
+  { "kind": "claude", "home": "/srv/manager/claude", "model": "claude-opus-5-5" },
+  { "kind": "codex", "home": "/srv/manager/codex", "model": "gpt-6.2-astra" }
+]
+```
+
+Setup, manager passes and specialists try connections in order. A subscription refusal at startup moves the same brief to the next available connection under the pass lock. The starter records the provider’s reset in the private `passes/.agent-limits.json` and uses a 15-minute delay when the provider omits it. When every connection is full, the queued work waits for the first reset. Business, health and publisher checks continue. A pass that already produced work follows the existing failure handling. Existing settings with one `agent` object continue to work.
+
 The starter uses the paired computer’s credential to run `rer business call read_handover --json` every 30 seconds. On errors it doubles the delay up to five minutes, then returns to 30 seconds after a valid handover. The read uses no model.
 
 After setup, each `new_work` or `owner_answer` signal starts a manager pass with that signal’s reason and timestamp. The starter queues signals in the private `starter-events.json` beside its settings and keeps the latest timestamp seen for each reason. Repeated handovers keep the same signal in the queue until a successful pass handles it. Each pass uses `skills/manage-on-schedule/run-pass.sh` with the scheduled authority, command guard and pass lock. Grant changes, tool choices, catalogue pins, health changes and the daily check can also wake a pass.
@@ -70,8 +81,8 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
 
 Requirements: the settings and the company folder are private (0600 and 0700), the company folder's name uses only
 letters, digits and `-` (Claude names its conversation folder by the path with every other character as `-`), the
-settings are inside the company folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`,
-and `env.HOME` is the home Claude signs in under. A refused start exits 2 and names the cause on stderr.
+settings are inside the company folder, `harness` is the harness that holds this `seal.py`, each connection uses Claude,
+and `env.HOME` is the home Claude signs in under. For a sealed pool, set the first entry’s absolute `bin`. Each connection uses that executable. The seal opens the existing external Claude home selected by `env.CLAUDE_CONFIG_DIR`, or the first entry’s home when that variable is absent. Additional homes must already exist inside the company folder. A refused start exits 2 and names the cause on stderr.
 
 Working on a sealed company from outside its seal: the agent can write the company's `CLAUDE.md`, `.claude/`
 (settings and hooks), `.mcp.json`, `.git/` (hooks and config) and its conversation folder's memory, and an unsealed

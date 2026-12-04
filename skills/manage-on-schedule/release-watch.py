@@ -29,6 +29,7 @@ FIELDS = {
     "after": TAG,
 }
 BUSY = 75
+EXHAUSTED = 76
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -244,7 +245,8 @@ def new_green_release(target, tags, last, listings):
     return None
 
 
-def poll(company, agent, targets, state):
+def poll(company, agent, targets, state, defer_passes=False):
+    waiting = False
     delivered = json.loads(state.read_text()) if state.exists() else {}
     listings = RunListings(state.with_name(".release-watch-runs.json"))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
@@ -258,10 +260,16 @@ def poll(company, agent, targets, state):
                 if release is None:
                     continue
                 tag, sha, run_url = release
+                if defer_passes:
+                    waiting = True
+                    continue
                 result = subprocess.run([
                     "/bin/bash", str(runner), str(company), agent, "--user",
                     "--release", tool, repository, tag, sha, run_url,
                 ]).returncode
+                if result == EXHAUSTED:
+                    defer_passes = waiting = True
+                    continue
                 if result == BUSY:
                     log(f"{tool} {tag} waiting for the running manager pass")
                     break
@@ -278,7 +286,7 @@ def poll(company, agent, targets, state):
                 failed = True
                 log(f"{tool} check failed ({error})")
     listings.save()
-    return int(failed)
+    return EXHAUSTED if waiting else int(failed)
 
 
 def main():
@@ -286,6 +294,7 @@ def main():
     parser.add_argument("company", type=Path)
     parser.add_argument("agent", nargs="?", choices=("claude", "codex"), default="claude")
     parser.add_argument("--check-config", action="store_true")
+    parser.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
     args = parser.parse_args()
     company = args.company.resolve()
     try:
@@ -300,7 +309,7 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return 0
-            return poll(company, args.agent, targets, passes / "release-watch.json")
+            return poll(company, args.agent, targets, passes / "release-watch.json", args.defer_passes)
     except (OSError, ValueError) as error:
         log(f"check failed ({error})")
         return 1

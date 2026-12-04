@@ -38,6 +38,7 @@ if ! mkdir passes/.lock 2>/dev/null; then
   exit 0
 fi
 trap 'rmdir "$company/passes/.lock"' EXIT
+readonly starter_settings=${RER_STARTER_SETTINGS:-}
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
@@ -53,7 +54,6 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
 pass_id="$seat-$stamp"
-log=passes/$stamp-$agent.log
 if [ "$trigger" = --specialist ]; then
   prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md, pack/roles/specialist.md,
 pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
@@ -74,28 +74,11 @@ Check whether it can roll under the company record and report any durable hold t
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
 fi
-mode=$agent
-case $mode in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
-settings=$(python3 -I - "$mode" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
-import json, shlex, sys
-mode, *args = sys.argv[1:]
-guard = " ".join(map(shlex.quote, ["python3", "-I", *args]))
-hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
-if mode == "claude":
-    print(json.dumps({"hooks": {"PreToolUse": hook}}))
-else:
-    print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
-PY
-)
-case $mode in
-  claude)
-    printf '%s' "$prompt" | claude -p --model opus --permission-mode bypassPermissions --output-format stream-json --verbose \
-      --setting-sources "" --strict-mcp-config --no-session-persistence \
-      --append-system-prompt-file "$here/SKILL.md" --settings "$settings" > "$log" 2>&1
-    ;;
-  codex)
-    policy=$(cat "$here/SKILL.md")
-    printf '%s' "$policy"$'\n\n'"$prompt" | codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never \
-      -C "$company" --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings" - > "$log" 2>&1
-    ;;
-esac
+case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
+attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
+if [ -n "$starter_settings" ]; then
+  printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool
+else
+  printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
+    "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1
+fi
