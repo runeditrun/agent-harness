@@ -171,7 +171,9 @@ time. The watcher keeps dispositions privately in `passes/release-dispositions.j
 
 Set paths and the agent sign-in environment in private `pass.env`. Keep credentials in their existing stores.
 `pass-policy.json` can set `untouched_hosts`, `read_only_hosts`, `write_hosts` (exact HTTP write hosts),
-`protected_paths` and `protected_tree_patterns` (patterns for capture trees). Its `tools` entries give the
+`protected_paths`, `protected_tree_patterns` (patterns for capture trees) and `held_decisions` (decision classes or
+request ids the company holds back: the guard refuses a Today decision naming one, and none is held when it is
+absent). Its `tools` entries give the
 record-relative `runbook`, deploy `references` and `move_markers` (absolute or company-relative). A present marker
 is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
 
