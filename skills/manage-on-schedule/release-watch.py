@@ -235,7 +235,7 @@ def green_release(target, tags, last, dispositions, listings):
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
             break
-        disposition = dispositions.get(Dispositions.key(target, tag))
+        disposition = dispositions.get(Dispositions.key(tool, repository, tag))
         if disposition is None:
             continue
         if disposition["commit"] != sha:
@@ -252,7 +252,7 @@ def green_release(target, tags, last, dispositions, listings):
             if tag == last["tag"] and sha != last["commit"]:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
             break
-        if Dispositions.key(target, tag) in dispositions:
+        if Dispositions.key(tool, repository, tag) in dispositions:
             continue
         release = verified_release(target, tag, sha, listings)
         if release is not None:
@@ -334,27 +334,25 @@ def main():
     args = parser.parse_args()
     company = args.company.resolve()
     try:
+        passes = company / "passes"
+        dispositions = Dispositions(passes)
+        if args.release_ready:
+            tool, repository, tag, sha = args.release_ready
+            disposition = dispositions.read().get(Dispositions.key(tool, repository, tag))
+            # Another manager pass may have settled or extended the hold before the runner got its lock.
+            return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
         targets = targets_at(company)
         if args.check_config:
             return 0
         os.umask(0o077)
-        passes = company / "passes"
         passes.mkdir(exist_ok=True)
         decision = args.hold_release or args.finish_release
         if decision:
             tool, tag, sha = decision[:3]
             retry_at = args.hold_release[3] if args.hold_release else None
             target = release_target(targets, tool, tag, sha)
-            Dispositions(passes).record(target, tag, sha, retry_at, datetime.now(timezone.utc))
+            dispositions.record(tool, target["repository"], tag, sha, retry_at, datetime.now(timezone.utc))
             return 0
-        if args.release_ready:
-            tool, repository, tag, sha = args.release_ready
-            target = release_target(targets, tool, tag, sha)
-            if target["repository"] != repository:
-                raise ValueError("publisher differs from the release watch target")
-            disposition = Dispositions(passes).read().get(Dispositions.key(target, tag))
-            # Another manager pass may have settled or extended the hold before the runner got its lock.
-            return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
         with (passes / ".release-watch.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -36,10 +36,10 @@ class Dispositions:
             return {}
 
     @staticmethod
-    def key(target, tag):
-        return f"{target['tool']}:{target['repository'].lower()}:{tag}"
+    def key(tool, repository, tag):
+        return f"{tool}:{repository.lower()}:{tag}"
 
-    def record(self, target, tag, sha, retry_at, now):
+    def record(self, tool, repository, tag, sha, retry_at, now):
         if retry_at is not None:
             try:
                 clear = datetime.strptime(retry_at, UTC).replace(tzinfo=timezone.utc)
@@ -47,7 +47,7 @@ class Dispositions:
                 raise ValueError("hold needs a UTC time in YYYY-MM-DDTHH:MM:SSZ form") from None
             if clear.strftime(UTC) != retry_at or clear <= now:
                 raise ValueError("hold needs a future UTC time in YYYY-MM-DDTHH:MM:SSZ form")
-        key = self.key(target, tag)
+        key = self.key(tool, repository, tag)
         with self.path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = self.read()

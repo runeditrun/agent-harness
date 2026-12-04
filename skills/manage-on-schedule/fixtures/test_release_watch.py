@@ -291,10 +291,14 @@ fi
         args = ["/bin/bash", str(WATCH.with_name("run-pass.sh")), str(self.company), "codex", "--user",
                 "--release", "tool", REPOSITORY, TAG, COMMIT, f"https://github.com/{REPOSITORY}/actions/runs/121"]
 
-        subprocess.run(args, env=env, check=True)
+        config = self.company / "release-watch.json"
+        watched_targets = config.read_bytes()
+        config.unlink()
+        subprocess.run(args, env=env, check=True)  # A hosted wake can call the runner without the watcher.
         self.assertTrue(self.model_log.read_text())
         self.model_log.unlink()
 
+        config.write_bytes(watched_targets)
         code, output = self.run_watch([], command=("--finish-release", "tool", TAG, COMMIT))
         self.assertEqual(code, 0, output)
         result = subprocess.run(args, env=env, capture_output=True)

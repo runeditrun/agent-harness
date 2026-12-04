@@ -76,8 +76,8 @@ Read the local handover.json rules if present. Follow the scheduled authority, d
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
-Check the serving version and the company's roll conditions. Record the release disposition with the command in
-the Releases section of the scheduled skill before you end the pass."
+Check the serving version and the company's roll conditions. For a watched release, record its disposition with
+the command in the Releases section of the scheduled skill before you end the pass."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
 fi

@@ -100,7 +100,8 @@ runs before waking the manager. Recheck the serving version and all roll conditi
 continues, record its next clear time. If a hold now depends on an event with no known clear time, record a future
 time to recheck it. A due hold stays active until it is extended or finished.
 
-After verifying the tag is serving, verifying a newer tag already serves, or making a final refusal of that tag, run:
+Finish the disposition after verifying the tag is serving, verifying a newer tag already serves, or making a final
+refusal of that tag.
 
 ```sh
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
