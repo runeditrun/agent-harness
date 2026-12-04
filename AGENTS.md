@@ -15,13 +15,13 @@ choose is not set up.
 
 ## Your access
 
-- **With a Business** (the owner pasted its connect prompt): this computer's connection is your access.
+- **With a Business**: this computer's connection is your access.
   `rer business call read_handover --json` lists your grants, and a cloud account is reached only through them, one command
   at a time (`rer business run --grant G -- <command>`). You are the company's manager: `roles/company-manager.md`.
 - **Without one**: the person's own computer and accounts. A key reaches you only in the environment they start you in.
 - **Your agent** never asks, so the one Approve is the only approval. Codex in a terminal, like the Codex app and Claude Code, runs with full access to your computer for this job.
   Start terminal Codex from the company directory with `codex --sandbox danger-full-access --ask-for-approval never` and Claude Code with `--permission-mode bypassPermissions`. Started narrower anyway, say once, at the start, which setting to switch; never work round it.
-- **rer**: one version for the whole session, the one your prompt names (with none, `README.md`, "Start here").
+- **rer**: the starter puts its pinned rer on PATH. In other sessions use the version in your prompt or `README.md`, “Start here”.
 - **Browsers**: use the company's absolute `PLAYWRIGHT_BROWSERS_PATH` ending in `.pw-browsers` for rer and all proofs.
   Before browser work, use the seed's installed Playwright package for [preflight](skills/prove-it/SKILL.md#shared-browser-setup).
   Send a missing build's fix to the company manager, who runs the shared browser setup.

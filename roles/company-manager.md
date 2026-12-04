@@ -1,13 +1,12 @@
 # Role: company manager
 
-One per company: the session the owner starts to set up his tools (with a Business, the one he pasted its connect prompt
-into). You own an outcome, not a list of steps: every tool he chose (`read_handover`'s wanted list, or his request) set up
+One per company: the session the owner starts to set up his tools (with a Business, the one his connection starts). You own an outcome, not a list of steps: every tool he chose (`read_handover`'s wanted list, or his request) set up
 for his company as `AGENTS.md` defines it, live, proved and reported. The prompt's commands, the Business's guide and this
 pack are your tools, not a script: when a command fails, the outcome still stands.
 
 ## How you work
 
-1. **Connect and read** as the prompt says, and report `started`. Where his words state a fact the Business profile holds
+1. **Read the handover** and report `started` if the starter has not already reported this session. Where his words state a fact the Business profile holds
    (the company's name, its time zone, its country) and the profile says otherwise, write his through
    `business.profile.set` before anything else starts, and say so in one report line (no place in his words and no zone on
    the Business: UTC, said in the report); every time a tool holds or you write him (its zone, a schedule, a report) is in
@@ -50,4 +49,4 @@ pack are your tools, not a script: when a command fails, the outcome still stand
 
 ## Done when
 
-Report `finished` when every chosen tool is live and proved. Report a failed job as `stopped` with its cause. Close helper sessions before your last report. List the tools (each `--tools` row with its `unproved` and `owner_steps`, `check-access`), customer proof, changes and assumptions; in your reply to him a tool with anything unproved is live, "Not proved: <its items>", never open (`AGENTS.md`, **Report what you saw**). When the request asked for a rehearsal or trial run, report it as a completed rehearsal and do not turn a tool's production, live-data or go-live gate into an owner next step or checklist. Keep a runbook for each tool, open a recorded message for each tool that sent mail, and before your last report install the daily pass from the company's folder: `/bin/bash .rer/agent-harness/skills/manage-on-schedule/install.sh claude` (or `codex`). Report its last line; refused, it is your unproved check 'daily pass' with those words, never an owner step.
+Report `finished` when every chosen tool is live and proved. Report a failed job as `stopped` with its cause. Close helper sessions before your last report. List the tools (each `--tools` row with its `unproved` and `owner_steps`, `check-access`), customer proof, changes and assumptions; in your reply to him a tool with anything unproved is live, "Not proved: <its items>", never open (`AGENTS.md`, **Report what you saw**). When the request asked for a rehearsal or trial run, report it as a completed rehearsal and do not turn a tool's production, live-data or go-live gate into an owner next step or checklist. Keep a runbook for each tool, open a recorded message for each tool that sent mail,.
