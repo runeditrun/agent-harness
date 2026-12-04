@@ -8,11 +8,16 @@ const exec = promisify(execFile);
 // Under launchd's 20 s exit timeout, so Stop or Disconnect ends the whole session before the service is killed.
 const graceMs = 15_000;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
+// A sealed start (seal.py) gives the starter these variables; every child gets them over its settings' env.
+const sealKeys = ['TMPDIR', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
+ 'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'STARTER_SEALED'];
+const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};
+const childEnv = config => ({ ...config.env, ...sealed });
 
 export async function call(config, tool, args = [], signal) {
  try {
   const { stdout } = await exec(config.node, [config.rer, 'business', 'call', tool, ...args, '--json'], {
-   cwd: config.folder, env: config.env, signal, timeout: 30_000, maxBuffer: 2_000_000,
+   cwd: config.folder, env: childEnv(config), signal, timeout: 30_000, maxBuffer: 2_000_000,
   });
   return JSON.parse(stdout);
  } catch (error) {
@@ -40,7 +45,7 @@ export async function takeLock(config) {
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
 function startGroup(config, bin, args, stdio = 'ignore') {
- const env = { ...config.env, PATH: `${dirname(config.agent.bin)}:${config.env.PATH}` };
+ const env = { ...childEnv(config), PATH: `${dirname(config.agent.bin)}:${config.env.PATH}` };
  const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
  let stopping, exited = false;
  const completed = new Promise(resolve => {

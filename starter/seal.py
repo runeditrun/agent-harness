@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Run the Business starter inside the company's seal (macOS). README.md, "Sealed start".
+
+usage: /usr/bin/python3 -I <harness>/starter/seal.py <starter settings>
+
+The company's user service runs this in place of `node <harness>/starter/main.mjs <settings>`. It runs outside the seal,
+checks the settings and every path they name, fills seal.sb for this company and replaces itself with sandbox-exec running
+main.mjs under that profile, with a fixed environment. The starter, each setup session, pass and specialist, and everything
+they start inherit the seal. The settings are the starter's own (README.md), plus an optional "seal": {"ports": "<low>-<high>"}:
+the company's loopback ports, the only ones its processes may connect to on this computer.
+"""
+import hashlib, json, os, pwd, re, stat, sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+HARNESS = os.path.dirname(HERE)
+SAFE = re.compile(r'^/[A-Za-z0-9._/ +@-]*$')  # every path goes into a profile string literal
+# The agent's home: what Claude reads to sign in and run (README.md, "Sealed start"); the rest of the home stays closed.
+AGENT_FILES = ('.claude.json', 'policy-limits.json', 'policy-limits.json.signature.json', 'policy-limits.json.stamp.json',
+               'remote-settings.json', 'remote-settings.json.signature.json', 'remote-settings.json.synced-at')
+SSH = 'ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=/dev/null'
+
+
+def refuse(why):
+    print(f'seal.py: refused: {why}', file=sys.stderr, flush=True)
+    sys.exit(2)
+
+
+def safe(path, what):
+    if not isinstance(path, str) or not SAFE.match(path) or os.path.normpath(path) != path:
+        refuse(f'{what} must be a plain absolute path')
+    return path
+
+
+def private(path, what, kind=stat.S_ISDIR):
+    info = os.lstat(path)
+    if not kind(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        refuse(f'{what} must be a private {"folder" if kind is stat.S_ISDIR else "file"} owned by this user')
+
+
+def inside(path, folder):
+    return path.startswith(folder + '/')
+
+
+def esc(path):
+    return re.sub(r'([.\[\](){}*+?^$|\\])', r'\\\1', path)
+
+
+def resolve(path, home):
+    """The symlinks met on the way to an executable (literals) and the folder its versions live in (subpath)."""
+    links, parts, current = [], path.strip('/').split('/'), '/'
+    for _ in range(40):
+        if not parts:
+            break
+        current = os.path.join(current, parts.pop(0))
+        if os.path.islink(current):
+            links.append(current)
+            target = os.readlink(current)
+            target = os.path.normpath(target if target.startswith('/') else os.path.join(os.path.dirname(current), target))
+            parts, current = target.strip('/').split('/') + parts, '/'
+    real = os.path.realpath(path)
+    root = os.path.dirname(real)
+    if os.path.basename(root) == 'bin':  # <versions>/<runtime>/bin/<exe>: every runtime of that kind, so an update keeps working
+        root = os.path.dirname(os.path.dirname(root))
+    return [link for link in links if inside(link, home)], root if inside(root, home) else None
+
+
+def parents(path):
+    out, p = [], os.path.dirname(path)
+    while p not in ('/', ''):
+        out.append(p)
+        p = os.path.dirname(p)
+    return out
+
+
+def main(argv):
+    if sys.platform != 'darwin':
+        refuse('the sealed start runs on macOS (sandbox-exec)')
+    if len(argv) != 1:
+        refuse('usage: seal.py <starter settings>')
+    account, user = pwd.getpwuid(os.getuid()).pw_dir, pwd.getpwuid(os.getuid()).pw_name
+    settings = safe(os.path.abspath(argv[0]), 'the settings')
+    private(settings, 'the settings', stat.S_ISREG)
+    config = json.load(open(settings))
+    folder = safe(config.get('folder'), 'folder')
+    if os.path.realpath(folder) != folder:
+        refuse('folder must not pass through a symlink')
+    private(folder, 'the company folder')
+    if not inside(settings, folder) or os.path.realpath(settings) != settings:
+        refuse('the settings must be a file inside the company folder')
+    harness = safe(config.get('harness'), 'harness')
+    if os.path.realpath(harness) != HARNESS:
+        refuse('the settings must name the harness this seal.py belongs to')
+    agent = config.get('agent') or {}
+    if agent.get('kind') != 'claude':
+        refuse('the sealed start runs Claude Code agents')
+    env = config.get('env') or {}
+    home = safe(env.get('HOME'), 'env.HOME')  # the home the agent signs in under; the account's own home is closed too
+    if os.path.realpath(home) != home or not os.path.isdir(home) or os.lstat(home).st_uid != os.getuid():
+        refuse('env.HOME must be a folder this user owns')
+    if not inside(folder, home) and not inside(folder, account):
+        refuse('the company folder must be inside this user\'s home')
+    keychains = os.path.realpath(os.path.join(account, 'Library', 'Keychains'))
+    agent_home = safe(env.get('CLAUDE_CONFIG_DIR'), 'env.CLAUDE_CONFIG_DIR')
+    if not os.path.isdir(agent_home) or os.path.islink(agent_home) or not inside(agent_home, home):
+        refuse('env.CLAUDE_CONFIG_DIR must be a Claude home folder in this user\'s home')
+    node, agent_bin, rer = (safe(config.get('node'), 'node'), safe(agent.get('bin'), 'agent.bin'), safe(config.get('rer'), 'rer'))
+    for path in (node, agent_bin):
+        if not os.access(path, os.X_OK):
+            refuse(f'{path} is not executable')
+    if not inside(os.path.realpath(rer), folder) and not inside(os.path.realpath(rer), HARNESS):
+        refuse('rer must be the company\'s own')
+    ports = (config.get('seal') or {}).get('ports')
+    port_rules = []
+    if ports is not None:
+        m = re.fullmatch(r'([0-9]{4,5})-([0-9]{4,5})', str(ports))
+        if not m or not 1024 <= int(m[1]) <= int(m[2]) <= 65535 or int(m[2]) - int(m[1]) >= 1000:
+            refuse('seal.ports is <low>-<high>, at most 1000 ports above 1023')
+        port_rules = [f'(allow network-outbound (remote ip "localhost:{p}"))' for p in range(int(m[1]), int(m[2]) + 1)]
+
+    # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach,
+    # a temp folder, and a short temp folder for sockets (Chromium's need a short path) and Claude's task files.
+    scaffold = os.path.join(folder, '.seal')
+    for d in (scaffold, *(os.path.join(scaffold, n) for n in ('tmp', 'xdg', 'azure'))):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        private(d, d)
+    for name in ('gitconfig', 'npmrc'):
+        path = os.path.join(scaffold, name)
+        if not os.path.lexists(path):
+            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+        private(path, path, stat.S_ISREG)
+    tmp = f'/private/tmp/rer-seal-{os.getuid()}-{hashlib.sha256(folder.encode()).hexdigest()[:12]}'
+    os.makedirs(tmp, mode=0o700, exist_ok=True)
+    private(tmp, tmp)
+    pack = os.path.join(folder, 'pack')  # main.mjs links it at its first start; inside the seal the link is fixed
+    if not os.path.lexists(pack):
+        os.symlink(os.path.relpath(HARNESS, folder), pack)
+
+    reads, opened = [], [folder, tmp, keychains]
+    for link in {os.path.join(home, 'Library', 'Keychains'), os.path.join(account, 'Library', 'Keychains')} - {keychains}:
+        if os.path.islink(link):
+            reads.append(f'(literal "{link}")')
+    for path in (node, agent_bin):
+        links, root = resolve(path, home)
+        reads += [f'(literal "{link}")' for link in links]
+        if root:
+            reads.append(f'(subpath "{safe(root, root)}")')
+            opened.append(root)
+    if not inside(HARNESS, folder):
+        reads.append(f'(subpath "{safe(HARNESS, "the harness")}")')
+        opened.append(HARNESS)
+    slug = re.sub(r'[^A-Za-z0-9]', '-', folder)
+    agent_read = [f'(literal "{os.path.join(agent_home, n)}")' for n in AGENT_FILES]
+    opened += [os.path.join(agent_home, 'projects', slug)]
+    stat_only = sorted({p for o in opened for p in parents(o)} | {agent_home, os.path.join(agent_home, 'projects')})
+    settings_dir = os.path.dirname(settings)
+    fixed = sorted({p for target in (settings_dir, HARNESS, os.path.join(folder, 'sandbox', 'rer'), os.path.join(folder, 'launch'))
+                    if inside(target, folder) for p in [target, *parents(target)] if inside(p, folder)})
+    values = {
+        '@HOME@': home, '@HOME_RE@': esc(home), '@ACCOUNT@': safe(account, 'the account home'), '@ACCOUNT_RE@': esc(account),
+        '@KEYCHAINS@': safe(keychains, keychains), '@C@': folder, '@C_RE@': esc(folder), '@TMP@': tmp, '@TMP_RE@': esc(tmp),
+        '@PORTS@': '\n'.join(port_rules) or '; (no loopback ports: the settings name none)',
+        '@READ@': '\n  '.join(reads) or '(literal "/dev/null")',
+        '@PARENTS@': '\n  '.join(f'(literal "{safe(p, p)}")' for p in stat_only),
+        '@AGENT_READ@': '\n  '.join(agent_read), '@AGENT_HOME@': agent_home, '@SLUG@': slug,
+        '@SETTINGS@': settings, '@SETTINGS_DIR@': settings_dir, '@HARNESS@': HARNESS,
+        '@FIXED@': '\n  '.join(f'(literal "{p}")' for p in fixed) or '(literal "/dev/null")',
+    }
+    profile = open(os.path.join(HERE, 'seal.sb')).read()
+    for key in sorted(values, key=len, reverse=True):
+        profile = profile.replace(key, values[key])
+    left = re.findall(r'@[A-Z_]+@', re.sub(r'(?m)^\s*;.*$', '', profile))
+    if left:
+        refuse('profile placeholders left unfilled: ' + ' '.join(sorted(set(left))))
+
+    # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.
+    sealed_env = {
+        'HOME': home, 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
+        'PATH': f'{os.path.dirname(node)}:/usr/bin:/bin:/usr/sbin:/sbin', 'STARTER_SEALED': '1',
+        'TMPDIR': os.path.join(scaffold, 'tmp') + '/', 'CLAUDE_CODE_TMPDIR': tmp, 'MAC_CHROMIUM_TMPDIR': tmp,
+        'XDG_CONFIG_HOME': os.path.join(scaffold, 'xdg'), 'NPM_CONFIG_USERCONFIG': os.path.join(scaffold, 'npmrc'),
+        'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.path.join(scaffold, 'gitconfig'), 'GIT_TERMINAL_PROMPT': '0',
+        'GIT_SSH_COMMAND': SSH, 'AWS_CONFIG_FILE': '/dev/null', 'AWS_SHARED_CREDENTIALS_FILE': '/dev/null',
+        'AZURE_CONFIG_DIR': os.path.join(scaffold, 'azure'),
+    }
+    os.chdir(folder)
+    os.execve('/usr/bin/sandbox-exec', ['sandbox-exec', '-p', profile, node, os.path.join(HERE, 'main.mjs'), settings], sealed_env)
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        refuse(f'{type(error).__name__}: {str(error)[:300]}')

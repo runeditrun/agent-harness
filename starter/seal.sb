@@ -1,0 +1,120 @@
+(version 1)
+; The company's seal for a sealed Business starter (macOS). starter/seal.py fills each @NAME@ for one company at each start
+; and runs starter/main.mjs inside it, so the starter, every setup session, pass and specialist it starts, and everything
+; they run stay inside. Inside, the company reads and writes its own folder, uses its agent's sign-in, and reaches the
+; network. Every home folder (the owner's files and keys, other companies, other agents' homes and sessions), other
+; processes, loopback services and the temp folders of other programs stay closed. Later rules win.
+(allow default)
+
+; Writes: refused everywhere, then re-opened below for the company folder, its short temp folder, the session's own
+; conversation folder, the login keychain (the agent's sign-in refresh), devices and rer's sockets.
+(deny file-write*)
+(allow file-write*
+  (subpath "/dev")
+  (subpath "@KEYCHAINS@")
+  (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$"))
+
+; No way out: nothing handed to launchd, cron, at, LaunchServices, Apple Events, Shortcuts, login items or preferences.
+(deny job-creation)
+(deny lsopen)
+(deny appleevent-send)
+(deny user-preference-write)
+(deny process-exec
+  (literal "/bin/launchctl")
+  (literal "/usr/bin/crontab")
+  (literal "/usr/bin/at")
+  (literal "/usr/bin/atq")
+  (literal "/usr/bin/atrm")
+  (literal "/usr/bin/batch")
+  (literal "/usr/bin/open")
+  (literal "/usr/bin/osascript")
+  (literal "/usr/bin/osacompile")
+  (literal "/usr/bin/shortcuts")
+  (literal "/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister"))
+(deny mach-lookup
+  (global-name-regex #"^com\.apple\.backgroundtaskmanagement")
+  (global-name-regex #"^com\.apple\.coreservices\.sharedfilelistd")
+  (global-name "com.apple.xpc.smd")
+  (global-name "com.apple.coreservices.appleevents")
+  (global-name "com.apple.lsd.open")
+  (global-name "com.apple.lsd.openurl")
+  (global-name "com.apple.lsd.modifydb")
+  (global-name-regex #"^com\.apple\.(shortcuts|siriactionsd|WorkflowKit)")
+  (global-name-regex #"^com\.apple\.pasteboard\.")
+  (global-name-regex #"^com\.apple\.metadata\.mds"))
+
+; Other processes of this user: no signals and no process details. The starter's own process groups stay in reach.
+(deny signal)
+(allow signal (target same-sandbox))
+(deny process-info* (target others))
+(allow process-info* (target same-sandbox))
+
+; Reads: every user's home and every mounted volume are closed; the company's own paths are re-opened below.
+(deny file-read*
+  (subpath "/Users")
+  (subpath "/Volumes")
+  (subpath "@HOME@")
+  (subpath "@ACCOUNT@"))
+
+; /private/tmp and this user's temp folder: closed but for rer's sockets, xcrun's cache and the company's short temp
+; folder (re-opened below).
+(deny file-read-data (literal "/private/tmp"))
+(deny file-read* file-write*
+  (regex #"^/private/tmp/[^/]+/")
+  (regex #"^/private/tmp/[^/]+$"))
+(deny network-outbound (remote unix-socket (path-regex #"^/private/tmp/[^/]+/")))
+(allow file-read* file-write*
+  (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$"))
+(deny file-read*
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/.+"))
+(deny file-read-data
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/?$"))
+(allow file-read*
+  (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$"))
+
+; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below.
+(deny network-outbound
+  (remote unix-socket (path-regex #"^/Users/"))
+  (remote unix-socket (path-regex #"^@HOME_RE@/"))
+  (remote unix-socket (path-regex #"^@ACCOUNT_RE@/"))
+  (remote ip "localhost:*"))
+
+; Re-opened: the company folder and its short temp folder; the login keychain; the starter, Node and the agent's
+; program (read only); the parents of these, stat only, so a path resolves step by step.
+(allow file-read* file-write*
+  (subpath "@C@")
+  (subpath "@TMP@"))
+(allow network-outbound
+  (remote unix-socket (path-regex #"^@C_RE@/"))
+  (remote unix-socket (path-regex #"^@TMP_RE@/")))
+@PORTS@
+(allow file-read*
+  (subpath "@KEYCHAINS@")
+  @READ@)
+(allow file-read-metadata
+  @PARENTS@)
+
+; The agent's home: its sign-in and account files (read only) and this company's conversation folder. Its settings,
+; hooks, instructions, skills, plugins, other conversations, history and session records stay closed.
+(allow file-read*
+  @AGENT_READ@)
+(allow file-read* file-write*
+  (subpath "@AGENT_HOME@/projects/@SLUG@"))
+
+; Closed again inside the company: what runs outside the seal or decides it. The settings and the service receipt beside
+; them, the harness, the launcher folder (launch/), the files the launcher sources or the host writes (ENV.sh,
+; handover.json), the company's pinned rer (the launcher runs it) and the pack link.
+; None of these folders, or the folders above them, can be moved or replaced.
+(deny file-write*
+  (literal "@SETTINGS@")
+  (literal "@SETTINGS_DIR@/starter-service.json")
+  (subpath "@HARNESS@")
+  (subpath "@C@/launch")
+  (literal "@C@/ENV.sh")
+  (literal "@C@/handover.json")
+  (subpath "@C@/sandbox/rer")
+  (literal "@C@/pack"))
+(deny file-write-unlink file-write-create
+  (literal "@C@")
+  (literal "@TMP@")
+  @FIXED@)

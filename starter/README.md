@@ -25,6 +25,32 @@ The starter itself reports only `started` and `working` during setup. Stop ends 
 
 The service runs while the computer’s user services are running. A powered-off or sleeping computer resumes work when it comes back. Linux can keep its user manager running after logout when lingering is enabled by the OS.
 
+## Sealed start
+
+On macOS a company whose agent must not see the rest of its computer runs the starter sealed: its user service runs
+`/usr/bin/python3 -I <harness>/starter/seal.py <settings>` in place of `node <harness>/starter/main.mjs <settings>`.
+`seal.py` checks the settings outside the seal, fills `seal.sb` for the company and replaces itself with `sandbox-exec`
+running `main.mjs`. The starter, each setup session, pass and specialist, and everything they run inherit the seal:
+
+- They read and write the company folder, and connect to the network and to the company's own loopback ports
+  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent).
+- They read the agent's program, Node, the login keychain (Claude's sign-in) and the sign-in and account files of the
+  Claude home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That
+  home's settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
+  Claude's defaults.
+- Every home folder, every other company, other Claude and Codex homes, other programs' temp folders, other processes,
+  other loopback ports and launchd stay closed.
+- The settings, the `starter-service.json` beside them, the harness, `launch/`, `ENV.sh`, `handover.json`, the
+  company's rer in `sandbox/rer` and the `pack` link cannot be changed or moved from inside, because programs outside
+  the seal run or trust them.
+- The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
+  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets, and git, npm, AWS and
+  Azure configuration that holds no login.
+
+Requirements: the settings and the company folder are private (0600 and 0700), the settings are inside the company
+folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`, and `env.HOME` is the home Claude
+signs in under. A refused start exits 2 and names the cause on stderr.
+
 ## Testing the starter
 
 From the harness root, run `npm ci --prefix starter/fixtures --ignore-scripts` and `node --test starter/*.test.mjs`. The Stop, Resume and Disconnect fixture runs the pinned rer CLI against a loopback Business server.
