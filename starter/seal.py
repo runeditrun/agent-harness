@@ -205,6 +205,7 @@ def main(argv):
     # ~/.local/bin) often holds other programs the seal closes, and a program found by name there (execvp) stops at it.
     bin_fd = private_dir('bin', seal_fd)
     point_link(agent_bin, os.path.basename(agent_bin), bin_fd)
+    point_link(os.path.join(HERE, 'bin', 'mktemp'), 'mktemp', bin_fd)
     for fd in (bin_fd, seal_fd, company):
         os.close(fd)
 

@@ -51,7 +51,8 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets and zsh's here-documents
   (`TMPPREFIX`), git, npm, AWS and Azure
   configuration that holds no login, and a PATH of the settings' folders the seal keeps open, with the agent's program
-  through `.seal/bin`, so a program run by name never stops at a closed folder.
+  through `.seal/bin`, so a program run by name never stops at a closed folder. The `mktemp` command there defaults
+  generated names to the company temp folder. macOS `mktemp` handles explicit templates and `-p` as usual.
 
 Requirements: the settings and the company folder are private (0600 and 0700), the company folder's name uses only
 letters, digits and `-` (Claude names its conversation folder by the path with every other character as `-`), the
