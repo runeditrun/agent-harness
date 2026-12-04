@@ -24,8 +24,9 @@ the company; the person sets direction and carries the risks only they can carry
 - **Where**: with a Business, the company's decision goes on its Today as a decision card. Write the need to a file,
   `{"kind":"decision","class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"<option>, because <why>"}`:
   `class` is the stable kind of decision (lower-case, `a-z0-9._-`), which an "Always" answer covers from then on;
-  `request_id` names this one proposal and never changes while it waits; `action` is what a yes does, in one line. Record
-  it, then report it on a started or working session:
+  `request_id` names this one proposal and never changes while it waits; `words` (at most 200 characters) is the whole
+  question; `action` (at most 60) is the yes button's label and what a yes does. Record
+  it, then report it in its own command (the guard reads the file first) on a started or working session:
   `python3 -I pack/skills/decide/answers.py RECORD asked need.json` and
   `rer business call session.report --session <pass id> --state working --words "…" --need @need.json`.
   The answer's `decision` says the card's state: `answer` null means it waits on Today; `always` means a standing answer

@@ -142,7 +142,7 @@ class Guard:
                 text = (cwd / Path(os.path.expanduser(text[1:]))).read_text()
             need = json.loads(text)
         except (OSError, ValueError):
-            return "give one Today decision as --need @file"
+            return "write the decision's JSON file first, then report it with --need @file in its own command"
         if not (isinstance(need, dict) and need.get("kind") == "decision" and set(need) <= DECISION_FIELDS
                 and isinstance(need.get("class"), str) and isinstance(need.get("request_id"), str)
                 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", need["request_id"])):
@@ -173,7 +173,7 @@ class Guard:
             return "scheduled passes do not send messages or mail"
         reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
         for report in reports:
-            if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):
+            if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]*)?\s*", report):
                 continue
             states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
             if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args|input)\b", report):
