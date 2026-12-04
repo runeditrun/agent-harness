@@ -14,8 +14,9 @@ import fcntl, hashlib, json, os, pwd, re, stat, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 HARNESS = os.path.dirname(HERE)
 SAFE = re.compile(r'^/[A-Za-z0-9._/ +@-]*$')  # every path goes into a profile string literal
-# The agent's home: what Claude reads to sign in and run (README.md, "Sealed start"); the rest of the home stays closed.
-AGENT_FILES = ('.claude.json', 'policy-limits.json', 'policy-limits.json.signature.json', 'policy-limits.json.stamp.json',
+# The agent's home: only its managed policy files open (README.md, "Sealed start"). Claude signs in through the keychain;
+# its account file (the account's address, every project the home has run) and the rest of the home stay closed.
+AGENT_FILES = ('policy-limits.json', 'policy-limits.json.signature.json', 'policy-limits.json.stamp.json',
                'remote-settings.json', 'remote-settings.json.signature.json', 'remote-settings.json.synced-at')
 SSH = 'ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=/dev/null'
 

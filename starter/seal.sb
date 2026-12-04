@@ -94,8 +94,8 @@
 (allow file-read-metadata
   @PARENTS@)
 
-; The agent's home: its sign-in and account files (read only) and this company's conversation folder. Its settings,
-; hooks, instructions, skills, plugins, other conversations, history and session records stay closed.
+; The agent's home: its managed policy files (read only) and this company's conversation folder. Its account file,
+; settings, hooks, instructions, skills, plugins, other conversations, history and session records stay closed.
 (allow file-read*
   @AGENT_READ@)
 (allow file-read* file-write*

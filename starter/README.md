@@ -34,9 +34,9 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
 
 - They read and write the company folder, and connect to the network and to the company's own loopback ports
   (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent).
-- They read the agent's program, Node, the login keychain (Claude's sign-in) and the sign-in and account files of the
-  Claude home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That
-  home's settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
+- They read the agent's program, Node, the login keychain (Claude's sign-in) and the managed policy files of the Claude
+  home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That home's
+  account file, settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
   Claude's defaults but for the model: `seal.py` reads only the `model` those settings name and passes it on as
   `ANTHROPIC_MODEL` (a pass's own `--model` still wins).
 - Every home folder, every other company, other Claude and Codex homes, other programs' temp folders, other processes,
