@@ -3,10 +3,28 @@ import { createHash } from 'node:crypto';
 const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
+const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
 
-export function nextWork(handover, health, previous, now = Date.now()) {
+export function queueWakes(handover, events) {
+ let updated = events;
+ for (const row of list(handover.wake)) {
+  if (!eventKinds.has(row?.reason) || typeof row.at !== 'string') continue;
+  const time = Date.parse(row.at);
+  if (!Number.isFinite(time) || new Date(time).toISOString() !== row.at) continue;
+  const { reason, at } = row;
+  // The Business retains the latest timestamp for each reason. A read never acknowledges it.
+  if (time <= (updated.seen[reason] ?? -Infinity)) continue;
+  updated = {
+   seen: { ...updated.seen, [reason]: time },
+   pending: [...updated.pending, { reason, at }],
+  };
+ }
+ return updated;
+}
+
+export function nextWork(handover, health, previous, now = Date.now(), releasePending = false) {
  const wake = [...new Set(list(handover.wake)
-  .filter(entry => typeof entry?.reason === 'string' && entry.reason.length <= 500 && typeof entry.at === 'string'
+  .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
   .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   .slice(0, 256)
@@ -26,7 +44,7 @@ export function nextWork(handover, health, previous, now = Date.now()) {
  if (wake.some(key => !handled.has(key))) reasons.push('New work in the Business handover');
  if (previous && access !== previous.access) reasons.push('Business access changed');
  if (previous && intent !== previous.intent) reasons.push('The Business’s tool choices changed');
- if (previous && releases !== previous.releases) reasons.push('A tool’s published release changed');
+ if (previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
  if (daily && previous) reasons.push('Daily management pass');
  return { reasons, next: { wake, access, releases, intent, health, dailyAt: daily ? now : previous.dailyAt, paused: false } };

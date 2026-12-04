@@ -33,13 +33,14 @@ Role: manager (`roles/manager.md`). The [scheduled authority](acting-policy.md) 
 ## Schedule it
 
 **On the company's computer.** The owner's `rer join` installs the harness starter (`starter/`) as a user service. It is the
-one scheduler: it wakes this pass for new Business work, access or tool-choice changes, a changed catalogue release, a tool
-health change and once a day, and every ten minutes runs `release-watch.py` when the company folder holds
-`release-watch.json`. Each wake runs `run-pass.sh` under its lock (`passes/.lock`), so a running pass defers the next.
+one scheduler. It wakes this pass for new Business work, owner answers, access or tool-choice changes, catalogue releases,
+tool health changes and the daily check. It runs `release-watch.py` when a Business release signal arrives or the ten-minute
+timer is due and the company folder holds `release-watch.json`. Each pass runs under the same lock (`passes/.lock`).
 `release-watch.json` lists each tool id, its public GitHub `repository` as `owner/name`, the publisher `workflow` filename,
 the verification `event` and the current stable tag as `after` (for example `v1.2.3`). The watcher uses public tags and the
-exact commit's publisher workflow, with no credentials and no model; only a green release wakes the pass. Record any roll
-hold for later passes. Stop on the Business interrupts the running pass; Disconnect removes the service.
+exact commit's publisher workflow with no credentials or model. A green release wakes the pass. If GitHub rate-limits the
+watcher, it logs the reset time and tries on the next tick. Record any roll hold for later passes. Stop on the Business
+interrupts the running pass and exits the starter. Disconnect removes the service.
 
 On a shared operator host, use its dedicated user's [sealed launcher](../../operating/sealed-sessions.md) without `--user`, or the hosted workflow below. Report the exact error if the schedule cannot be installed or run.
 

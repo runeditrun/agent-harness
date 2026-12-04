@@ -3,7 +3,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import fcntl
 import json
 import os
@@ -12,8 +12,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
@@ -27,8 +28,19 @@ FIELDS = {
     "event": re.compile(r"[a-z_]+"),
     "after": TAG,
 }
-PUBLIC_HTTP = build_opener(ProxyHandler({}))
 BUSY = 75
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+PUBLIC_HTTP = build_opener(ProxyHandler({}), NoRedirect())
+
+
+class RateLimited(Exception):
+    pass
 
 
 def log(words):
@@ -88,28 +100,96 @@ def stable_tags(target):
     return sorted(tags.items(), key=lambda item: version(item[0]), reverse=True)
 
 
-def workflow_runs(repository, sha):
-    runs = []
-    for page in range(1, 11):
-        query = urlencode({"head_sha": sha, "per_page": 100, "page": page})
-        endpoint = f"https://api.github.com/repos/{repository}/actions/runs?{query}"
-        request = Request(endpoint, headers={"Accept": "application/vnd.github+json"})
+def rate_limit_reset(error):
+    remaining = error.headers.get("X-RateLimit-Remaining")
+    retry_after = error.headers.get("Retry-After")
+    if error.code != 429 and (
+        error.code != 403
+        or (remaining != "0" and retry_after is None and b"rate limit" not in error.read(4096).lower())
+    ):
+        return None
+
+    now = datetime.now(timezone.utc)
+    deadlines = []
+    if retry_after is not None:
+        try:
+            deadlines.append(now + timedelta(seconds=int(retry_after)))
+        except (ValueError, OverflowError):
+            pass
+    if remaining == "0":
+        try:
+            deadlines.append(datetime.fromtimestamp(int(error.headers.get("X-RateLimit-Reset", "")), timezone.utc))
+        except (ValueError, OverflowError, OSError):
+            pass
+    return max(deadlines, default=now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def workflow_runs(repository, sha, previous):
+    query = urlencode({"head_sha": sha, "per_page": 100})
+    endpoint = f"https://api.github.com/repos/{repository}/actions/runs?{query}"
+    headers = {"Accept": "application/vnd.github+json"}
+    if previous is not None:
+        headers["If-None-Match"] = previous["etag"]
+    request = Request(endpoint, headers=headers)
+    try:
         with PUBLIC_HTTP.open(request, timeout=15) as response:
             result = json.load(response)
-        batch = result["workflow_runs"]
-        total = result["total_count"]
-        if not isinstance(batch, list) or type(total) is not int or not 0 <= total <= 1000:
-            raise ValueError("publisher run listing could not be verified")
-        runs.extend(batch)
-        if len(runs) == total and len({run["id"] for run in runs}) == total:
-            return runs
-        if len(batch) != 100:
-            break
-    raise ValueError("publisher run listing was incomplete")
+            etag = response.headers.get("ETag")
+            next_page = 'rel="next"' in response.headers.get("Link", "")
+    except HTTPError as error:
+        with error:
+            if error.code == 304:
+                if previous is None:
+                    raise ValueError("publisher returned 304 without a cached run listing") from error
+                return previous
+            reset = rate_limit_reset(error)
+            if reset is not None:
+                raise RateLimited(reset) from error
+            raise
+
+    runs = result["workflow_runs"]
+    total = result["total_count"]
+    if not isinstance(runs, list) or type(total) is not int or total < 0:
+        raise ValueError("publisher run listing could not be verified")
+    if next_page or len(runs) != total or len({run["id"] for run in runs}) != total:
+        raise ValueError("publisher run listing was incomplete")
+    return {"etag": etag, "runs": runs}
 
 
-def verdict(target, tag, sha):
-    runs = workflow_runs(target["repository"], sha)
+class RunListings:
+    def __init__(self, path):
+        self.path = path
+        self.previous = json.loads(path.read_text()) if path.exists() else {}
+        self.cached = self.previous.copy()
+        self.checked = {}
+
+    def at(self, repository, sha):
+        key = f"{repository.lower()}@{sha}"
+        if key not in self.checked:
+            try:
+                listing = workflow_runs(repository, sha, self.cached.get(key))
+            except (OSError, KeyError, TypeError, ValueError) as error:
+                self.checked[key] = error
+            else:
+                self.checked[key] = listing["runs"]
+                if listing["etag"]:
+                    self.cached[key] = listing
+                else:
+                    self.cached.pop(key, None)
+        runs = self.checked[key]
+        if isinstance(runs, Exception):
+            raise runs
+        return runs
+
+    def forget(self, repository, sha):
+        self.cached.pop(f"{repository.lower()}@{sha}", None)
+
+    def save(self):
+        if self.cached != self.previous:
+            save_state(self.path, self.cached)
+
+
+def verdict(target, tag, sha, runs):
     if any(run.get("head_sha") != sha for run in runs):
         raise ValueError("publisher returned a run for another commit")
     for run in runs:
@@ -132,18 +212,18 @@ def verdict(target, tag, sha):
     return "green", f"https://github.com/{target['repository']}/actions/runs/{run_id}"
 
 
-def save_delivery(path, delivered):
+def save_state(path, state):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
         scratch = Path(output.name)
         try:
-            json.dump(delivered, output)
+            json.dump(state, output)
             output.flush()
             os.replace(scratch, path)
         finally:
             scratch.unlink(missing_ok=True)
 
 
-def new_green_release(target, tags, last):
+def new_green_release(target, tags, last, listings):
     tool, repository = target["tool"], target["repository"]
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
@@ -152,7 +232,7 @@ def new_green_release(target, tags, last):
             if tag == last["tag"] and sha != last["commit"]:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
             break
-        message, run_url = verdict(target, tag, sha)
+        message, run_url = verdict(target, tag, sha, listings.at(repository, sha))
         log(f"{tool} {tag} {sha} {message}")
         if run_url is None:
             continue
@@ -166,6 +246,7 @@ def new_green_release(target, tags, last):
 
 def poll(company, agent, targets, state):
     delivered = json.loads(state.read_text()) if state.exists() else {}
+    listings = RunListings(state.with_name(".release-watch-runs.json"))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -173,7 +254,7 @@ def poll(company, agent, targets, state):
         for target, candidate in candidates:
             tool, repository = target["tool"], target["repository"]
             try:
-                release = new_green_release(target, candidate.result(), delivered.get(tool, {}))
+                release = new_green_release(target, candidate.result(), delivered.get(tool, {}), listings)
                 if release is None:
                     continue
                 tag, sha, run_url = release
@@ -187,11 +268,16 @@ def poll(company, agent, targets, state):
                 if result != 0:
                     raise ValueError(f"manager pass exited {result}")
                 delivered[tool] = {"repository": repository, "tag": tag, "commit": sha}
-                save_delivery(state, delivered)
+                save_state(state, delivered)
+                listings.forget(repository, sha)
                 log(f"{tool} {tag} delivered to the manager ({run_url})")
+            except RateLimited as error:
+                log(f"{tool} waiting for GitHub rate limit reset at {error}")
+                break
             except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as error:
                 failed = True
                 log(f"{tool} check failed ({error})")
+    listings.save()
     return int(failed)
 
 

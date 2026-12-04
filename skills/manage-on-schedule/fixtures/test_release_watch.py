@@ -1,6 +1,7 @@
 """Exercise the release-watch command with the Git, GitHub and paid model edges faked."""
 
 import contextlib
+from email.message import Message
 import io
 import json
 import os
@@ -10,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -58,18 +60,25 @@ fi
 """)
         git.chmod(0o755)
 
-    def run_watch(self, runs, newer_pending=False):
+    def run_watch(self, runs, newer_pending=False, *, status=200, headers=None, total=None, error_message=b""):
         def respond(request, timeout):
-            self.calls.append(request.full_url)
+            self.calls.append(request)
             url = urlsplit(request.full_url)
             self.assertEqual(url.netloc, "api.github.com")
             self.assertEqual(url.path, f"/repos/{REPOSITORY}/actions/runs")
             sha = parse_qs(url.query)["head_sha"]
             self.assertIn(sha, [[COMMIT], [OTHER_COMMIT]] if newer_pending else [[COMMIT]])
             self.assertIsNone(request.get_header("Authorization"))
+            response_headers = Message()
+            for key, value in (headers or {}).items():
+                response_headers[key] = value
+            if status != 200:
+                raise HTTPError(request.full_url, status, "fixture", response_headers, io.BytesIO(error_message))
             found = runs if sha == [COMMIT] else []
-            data = {"workflow_runs": found, "total_count": len(found)}
-            return io.BytesIO(json.dumps(data).encode())
+            data = {"workflow_runs": found, "total_count": len(found) if total is None else total}
+            response = io.BytesIO(json.dumps(data).encode())
+            response.headers = response_headers
+            return response
 
         args = [str(WATCH), str(self.company), "codex"]
         env = {"PATH": str(self.company) + os.pathsep + os.environ["PATH"], "GH_TOKEN": "fixture", "GIT_CONFIG_COUNT": "1"}
@@ -118,6 +127,62 @@ fi
         self.assertEqual(code, 0, output)
         self.assertIn("moved or removed the tag", output)
         self.assertFalse(self.model_log.exists())
+
+    def test_github_rate_limit_ends_the_tick_and_retries_on_the_next(self):
+        self.set_remote(newer_pending=True)
+        reset = "2033-05-18T03:33:20Z"
+        cases = [
+            (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"}, b"", reset),
+            (403, {}, b' {"message":"You have exceeded a secondary rate limit."}', None),
+            (429, {"Retry-After": "120"}, b"", None),
+        ]
+        for status, headers, error_message, reset_at in cases:
+            with self.subTest(status=status):
+                self.calls.clear()
+                code, output = self.run_watch([], newer_pending=True, status=status, headers=headers,
+                                              error_message=error_message)
+                self.assertEqual(code, 0, output)
+                self.assertRegex(output, r"waiting for GitHub rate limit reset at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+                if reset_at:
+                    self.assertIn(reset_at, output.partition("reset at ")[2])
+                self.assertEqual(len(self.calls), 1)
+                self.assertFalse(self.model_log.exists())
+
+        code, output = self.run_watch([self.verify()], newer_pending=True)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(self.model_log.exists())
+
+    def test_a_github_forbidden_response_without_rate_limit_evidence_fails(self):
+        code, output = self.run_watch([], status=403)
+        self.assertEqual(code, 1, output)
+        self.assertIn("HTTP Error 403", output)
+        self.assertFalse(self.model_log.exists())
+
+    def test_incomplete_listing_stops_after_one_api_call(self):
+        first_page = [self.verify(id=number) for number in range(1, 101)]
+        code, output = self.run_watch(first_page, total=len(first_page) + 1, headers={"ETag": '"partial"'})
+        self.assertEqual(code, 1, output)
+        self.assertIn("run listing was incomplete", output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertFalse(self.model_log.exists())
+
+        code, output = self.run_watch([], status=304)
+        self.assertEqual(code, 1, output)
+        self.assertIsNone(self.calls[-1].get_header("If-none-match"))
+        self.assertFalse(self.model_log.exists())
+
+    def test_not_modified_listing_can_deliver_after_a_busy_pass(self):
+        self.set_runner(status=75)
+        etag = 'W/"verified-runs"'
+        code, output = self.run_watch([self.verify()], headers={"ETag": etag})
+        self.assertEqual(code, 0, output)
+        self.assertFalse(self.model_log.exists())
+
+        self.set_runner()
+        code, output = self.run_watch([], status=304)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.calls[-1].get_header("If-none-match"), etag)
+        self.assertTrue(self.model_log.exists())
 
     def test_green_wake_retries_a_busy_pass_then_delivers_once(self):
         self.set_remote(newer_pending=True)

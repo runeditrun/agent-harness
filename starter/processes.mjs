@@ -8,14 +8,14 @@ const exec = promisify(execFile);
 const graceMs = 15_000;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
 
-export async function call(config, tool, args = []) {
+export async function call(config, tool, args = [], signal) {
  try {
   const { stdout } = await exec(config.node, [config.rer, 'business', 'call', tool, ...args, '--json'], {
-   cwd: config.folder, env: config.env, timeout: 60_000, maxBuffer: 2_000_000,
+   cwd: config.folder, env: config.env, signal, timeout: 30_000, maxBuffer: 2_000_000,
   });
   return JSON.parse(stdout);
  } catch (error) {
-  const ended = /pairing was revoked or expired|computer is not paired|credential is missing/i.test(error.stderr ?? '');
+  const ended = /pairing was revoked or expired|computer is not paired|computer was revoked on the server|credential is missing/i.test(error.stderr ?? '');
   throw Object.assign(Error(`Business could not answer ${tool}.`), { ended });
  }
 }
@@ -38,9 +38,9 @@ export async function takeLock(config) {
 }
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
-function startGroup(config, bin, args) {
+function startGroup(config, bin, args, stdio = 'ignore') {
  const env = { ...config.env, PATH: `${dirname(config.agent.bin)}:${config.env.PATH}` };
- const child = spawn(bin, args, { cwd: config.folder, env, stdio: 'ignore', detached: true });
+ const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
  let timer, exited = false;
  const completed = new Promise(resolve => {
   child.once('error', () => resolve(-1));
@@ -76,11 +76,12 @@ Keep legal commitments, provider sign-ins, payments and company-risk decisions w
 }
 
 // A manager pass under the scheduled authority, its command guard and the pass lock (exit 75 while another pass holds it).
-export function runPass(config, reasons) {
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake', reasons.join('; ')]);
+export function runPass(config, reasons, event) {
+ const input = event ? [...reasons, `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`] : reasons;
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake', input.join('; ')]);
 }
 
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
 export function watchReleases(config) {
- return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind]);
+ return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], ['ignore', 'inherit', 'ignore']);
 }

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
-import { nextWork } from './wakes.mjs';
+import { nextWork, queueWakes } from './wakes.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
@@ -28,13 +28,23 @@ async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
+ const eventFile = join(dirname(file), 'starter-events.json');
  await linkPack(config);
+ let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
+ let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
+ let stoppedByBusiness = false;
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
- const report = (session, state, words) => call(config, 'session.report', ['--session', session, '--state', state, '--words', words]);
- let previous = await read(snapshot), worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0;
+ const business = (tool, args) => call(config, tool, args, stop.signal);
+ const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
+ const saveProgress = async next => { await save(snapshot, next); previous = next; };
+ const saveEvents = async next => { await save(eventFile, next); events = next; };
+ const finishPass = async ({ next, event }) => {
+  if (next) await saveProgress(stoppedByBusiness ? { ...next, paused: true } : next);
+  if (event) await saveEvents({ ...events, pending: events.pending.filter(row => row !== event) });
+ };
  const begin = (kind, work, fields = {}) => {
   worker = { ...work, ...fields, kind, done: false, code: -1 };
   const active = worker;
@@ -42,47 +52,56 @@ async function run(file) {
  };
  try {
   while (!stop.signal.aborted) {
+   let readHandover = false;
    try {
-    const handover = await call(config, 'read_handover');
+    const handover = await business('read_handover');
     if (typeof handover?.stopped !== 'boolean') throw Error('Business returned an invalid handover.');
+    if (stop.signal.aborted) break;
+    readHandover = true;
+    pollDelay = pollMs;
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     if (handover.stopped) {
-     if (worker && !worker.cancelled) { worker.cancelled = true; worker.stop(); }
+     stoppedByBusiness = true;
+     worker?.stop();
      if (previous && !previous.paused) {
-      previous = { ...previous, paused: true };
-      await save(snapshot, previous);
+      await saveProgress({ ...previous, paused: true }).catch(() => {
+       console.error('The Business starter could not save its pause state.');
+      });
      }
+     return;
     }
+    const queued = queueWakes(handover, events);
+    if (queued !== events) await saveEvents(queued);
     if (worker?.done) {
-     const { kind, session, code, next, cancelled } = worker;
-     worker = undefined;
-     const counted = !cancelled && !handover.stopped;
+     const { kind, session, code, next, event } = worker;
      if (kind === 'setup') {
       const reported = terminal.has(sessions.find(row => row.session === session)?.state);
-      if (counted && !reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
-      if (counted && reported && code === 0) {
-       previous = next;
-       await save(snapshot, previous);
-      } else if (!cancelled) retryAt = Date.now() + retryMs;
-     } else if (kind === 'pass') {
-      if (counted && code === 0) {
-       previous = next;
-       await save(snapshot, previous);
-      } else if (!cancelled && code !== busy) retryAt = Date.now() + retryMs;
+      if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
+      if (reported && code === 0) await saveProgress(next);
+      else retryAt = Date.now() + retryMs;
+     } else if (code === 0) {
+      await finishPass(worker);
+     } else if (code !== busy && (kind === 'pass' || event)) {
+      retryAt = Date.now() + retryMs;
      }
+     worker = undefined;
     }
-    if (!handover.stopped && !worker && Date.now() >= retryAt) {
+    if (!worker && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
       try {
-       const { apps } = await call(config, 'installations.list');
+       const { apps } = await business('installations.list');
        if (Array.isArray(apps)) health = await watchTools(apps);
       } catch (error) { if (error.ended) throw error; }
       nextHealth = Date.now() + healthMs;
      }
-     const { reasons, next } = nextWork(handover, health, previous);
+     if (stop.signal.aborted) break;
+     const watchConfigured = existsSync(join(config.folder, 'release-watch.json'));
+     const event = events.pending.find(row => row.reason !== 'release' || watchConfigured);
+     const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
+     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
-     if (reasons.length && setup) {
+     if (setup) {
       const unlock = await takeLock(config);
       if (unlock) {
        const session = 'setup-' + randomUUID();
@@ -90,14 +109,14 @@ async function run(file) {
        if (stop.signal.aborted) { await unlock(); break; }
        begin('setup', startSetup(config, session, reasons, unlock), { session, next });
       }
-     } else if (reasons.length) {
-      begin('pass', runPass(config, reasons), { next });
+     } else if (event?.reason === 'release') {
+      nextRelease = Date.now() + releaseMs;
+      begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
+     } else if (event || reasons.length) {
+      begin('pass', runPass(config, reasons, event), { event, next });
      } else {
-      if (JSON.stringify(previous) !== JSON.stringify(next)) {
-       await save(snapshot, next);
-       previous = next;
-      }
-      if (Date.now() >= nextRelease && existsSync(join(config.folder, 'release-watch.json'))) {
+      if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
+      if (Date.now() >= nextRelease && watchConfigured) {
        nextRelease = Date.now() + releaseMs;
        begin('release', watchReleases(config));
       }
@@ -105,13 +124,19 @@ async function run(file) {
     }
    } catch (error) {
     if (error.ended) { console.log('Business disconnected this computer.'); return; }
+    if (stop.signal.aborted) break;
+    if (!readHandover) pollDelay = Math.min(retryMs, pollDelay * 2);
     console.error('The Business starter could not complete a check. It will retry.');
    }
-   await delay(pollMs, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
+   await delay(pollDelay, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
   }
  } finally {
+  const finishedEvent = worker?.done && worker.code === 0 && worker.event;
   worker?.stop();
   await worker?.completed;
+  if (finishedEvent) await finishPass(worker).catch(() => {
+   console.error('The Business starter could not save its completed wake.');
+  });
   process.off('SIGINT', finish);
   process.off('SIGTERM', finish);
  }
