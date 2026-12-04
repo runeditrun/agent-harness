@@ -37,7 +37,8 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
 - They read the agent's program, Node, the login keychain (Claude's sign-in) and the sign-in and account files of the
   Claude home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That
   home's settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
-  Claude's defaults.
+  Claude's defaults but for the model: `seal.py` reads only the `model` those settings name and passes it on as
+  `ANTHROPIC_MODEL` (a pass's own `--model` still wins).
 - Every home folder, every other company, other Claude and Codex homes, other programs' temp folders, other processes,
   other loopback ports and launchd stay closed.
 - The settings, the `starter-service.json` beside them, the harness, `launch/`, `ENV.sh`, `handover.json`, the

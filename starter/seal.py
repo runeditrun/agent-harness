@@ -192,6 +192,12 @@ def main(argv):
     if left:
         refuse('profile placeholders left unfilled: ' + ' '.join(sorted(set(left))))
 
+    # The home's settings stay closed inside, so a session runs on the model they choose (only that key is read, here).
+    model = None
+    try:
+        model = json.load(open(os.path.join(agent_home, 'settings.json'))).get('model')
+    except (OSError, ValueError, AttributeError):
+        pass
     # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.
     sealed_env = {
         'HOME': home, 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
@@ -202,6 +208,8 @@ def main(argv):
         'GIT_SSH_COMMAND': SSH, 'AWS_CONFIG_FILE': '/dev/null', 'AWS_SHARED_CREDENTIALS_FILE': '/dev/null',
         'AZURE_CONFIG_DIR': os.path.join(scaffold, 'azure'),
     }
+    if isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9.\[\]_-]{1,80}', model):
+        sealed_env['ANTHROPIC_MODEL'] = model
     os.chdir(folder)
     os.execve('/usr/bin/sandbox-exec', ['sandbox-exec', '-p', profile, node, os.path.join(HERE, 'main.mjs'), settings], sealed_env)
 
