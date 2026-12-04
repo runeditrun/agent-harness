@@ -1,0 +1,66 @@
+"""Local release dispositions shared by the manager and the watcher."""
+
+from datetime import datetime, timezone
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+
+TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
+COMMIT = re.compile(r"[0-9a-f]{40}")
+UTC = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def save_state(path, state):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
+        scratch = Path(output.name)
+        try:
+            json.dump(state, output)
+            output.flush()
+            os.replace(scratch, path)
+        finally:
+            scratch.unlink(missing_ok=True)
+
+
+class Dispositions:
+    def __init__(self, passes):
+        self.path = passes / "release-dispositions.json"
+
+    def read(self):
+        try:
+            return json.loads(self.path.read_text())
+        except FileNotFoundError:
+            return {}
+
+    @staticmethod
+    def key(target, tag):
+        return f"{target['tool']}:{target['repository'].lower()}:{tag}"
+
+    def record(self, target, tag, sha, retry_at, now):
+        if retry_at is not None:
+            try:
+                clear = datetime.strptime(retry_at, UTC).replace(tzinfo=timezone.utc)
+            except ValueError:
+                raise ValueError("hold needs a UTC time in YYYY-MM-DDTHH:MM:SSZ form") from None
+            if clear.strftime(UTC) != retry_at or clear <= now:
+                raise ValueError("hold needs a future UTC time in YYYY-MM-DDTHH:MM:SSZ form")
+        key = self.key(target, tag)
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.read()
+            prior = state.get(key)
+            if prior is not None:
+                if prior["commit"] != sha:
+                    raise ValueError("release commit differs from the recorded tag")
+                if prior["retry_at"] is None and retry_at is not None:
+                    raise ValueError("release is already final")
+            state[key] = {"commit": sha, "retry_at": retry_at}
+            save_state(self.path, state)
+
+
+def due(disposition, sha, now):
+    return (disposition["commit"] == sha and disposition["retry_at"] is not None
+            and disposition["retry_at"] <= now.strftime(UTC))

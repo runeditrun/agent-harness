@@ -1,12 +1,14 @@
 """Exercise the release-watch command with the Git, GitHub and paid model edges faked."""
 
 import contextlib
+from datetime import datetime, timedelta, timezone
 from email.message import Message
 import io
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +24,8 @@ TAG = "v1.2.0"
 COMMIT = "a" * 40
 TAG_OBJECT = "b" * 40
 OTHER_COMMIT = "c" * 40
+CLEAR_AT = datetime(2033, 6, 1, 12, tzinfo=timezone.utc)
+BEFORE_CLEAR = CLEAR_AT - timedelta(minutes=1)
 
 
 class ReleaseWatchTest(unittest.TestCase):
@@ -60,7 +64,8 @@ fi
 """)
         git.chmod(0o755)
 
-    def run_watch(self, runs, newer_pending=False, *, status=200, headers=None, total=None, error_message=b""):
+    def run_watch(self, runs, newer_pending=False, *, status=200, headers=None, total=None, error_message=b"",
+                  command=("codex",), now=None):
         def respond(request, timeout):
             self.calls.append(request)
             url = urlsplit(request.full_url)
@@ -80,10 +85,18 @@ fi
             response.headers = response_headers
             return response
 
-        args = [str(WATCH), str(self.company), "codex"]
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                if tz is None:
+                    return now.astimezone().replace(tzinfo=None)
+                return now.astimezone(tz)
+
+        args = [str(WATCH), str(self.company), *command]
         env = {"PATH": str(self.company) + os.pathsep + os.environ["PATH"], "GH_TOKEN": "fixture", "GIT_CONFIG_COUNT": "1"}
+        clock = patch("datetime.datetime", Clock) if now is not None else contextlib.nullcontext()
         with patch.dict(os.environ, env), patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as logs:
-            with patch("urllib.request.OpenerDirector.open", side_effect=respond):
+            with clock, patch("urllib.request.OpenerDirector.open", side_effect=respond):
                 original_umask = os.umask(0o077)
                 try:
                     with self.assertRaises(SystemExit) as result:
@@ -98,6 +111,17 @@ fi
             "head_repository": {"full_name": REPOSITORY}, "path": ".github/workflows/verify.yml",
             "event": "push", "status": "completed", "conclusion": "success", **overrides,
         }
+
+    def hold_delivered_release(self):
+        code, output = self.run_watch([self.verify()], now=BEFORE_CLEAR)
+        self.assertEqual(code, 0, output)
+        self.assertTrue(self.model_log.exists())
+        state = self.company / "passes/release-watch.json"
+        checkpoint = state.read_bytes()
+        command = ("--hold-release", "tool", TAG, COMMIT, CLEAR_AT.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        code, output = self.run_watch([], command=command, now=BEFORE_CLEAR)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(state.read_bytes(), checkpoint)
 
     def test_a_baseline_tag_uses_no_api_or_model(self):
         self.set_remote(latest="v1.0.0")
@@ -212,6 +236,70 @@ fi
         self.assertEqual(self.run_watch([])[0], 0)
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.model_log.read_text().splitlines(), args)
+
+    def test_a_held_release_wakes_after_clear_then_a_final_outcome_stops_replay(self):
+        self.hold_delivered_release()
+        state = self.company / "passes/release-watch.json"
+        checkpoint = state.read_bytes()
+        first_pass = self.model_log.read_text().splitlines()
+
+        self.calls.clear()
+        code, output = self.run_watch([], now=BEFORE_CLEAR)
+        self.assertEqual(code, 0, output)
+        self.assertFalse(self.calls)
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass)
+        self.assertEqual(state.read_bytes(), checkpoint)
+
+        code, output = self.run_watch([], now=CLEAR_AT, status=429, headers={"Retry-After": "120"})
+        self.assertEqual(code, 0, output)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass)
+
+        after_reset = CLEAR_AT + timedelta(minutes=3)
+        verified = self.verify(id=123)
+        self.set_remote(newer_pending=True)
+        code, output = self.run_watch([verified], newer_pending=True, now=after_reset)
+        self.assertEqual(code, 0, output)
+        replay = first_pass[:-1] + [f"https://github.com/{REPOSITORY}/actions/runs/{verified['id']}"]
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + replay)
+        self.assertEqual(state.read_bytes(), checkpoint)
+
+        code, output = self.run_watch([], command=("--finish-release", "tool", TAG, COMMIT), now=after_reset)
+        self.assertEqual(code, 0, output)
+        self.calls.clear()
+        code, output = self.run_watch([], newer_pending=True, now=after_reset + timedelta(minutes=1))
+        self.assertEqual(code, 0, output)
+        self.assertEqual([parse_qs(urlsplit(call.full_url).query)["head_sha"] for call in self.calls], [[OTHER_COMMIT]])
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + replay)
+        self.assertEqual(state.read_bytes(), checkpoint)
+
+    def test_a_tag_that_moves_during_held_release_verification_does_not_wake(self):
+        self.hold_delivered_release()
+        first_pass = self.model_log.read_text()
+        self.set_remote(exact_sha=OTHER_COMMIT)
+
+        code, output = self.run_watch([self.verify()], now=CLEAR_AT)
+
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.model_log.read_text(), first_pass)
+
+    def test_runner_skips_a_release_settled_by_another_pass(self):
+        model = self.company / "codex"
+        model.write_text('#!/bin/sh\ncat > "$PWD/called"\n')
+        model.chmod(0o755)
+        env = dict(os.environ, PATH=str(self.company) + os.pathsep + os.environ["PATH"], RER_STARTER_SETTINGS="")
+        args = ["/bin/bash", str(WATCH.with_name("run-pass.sh")), str(self.company), "codex", "--user",
+                "--release", "tool", REPOSITORY, TAG, COMMIT, f"https://github.com/{REPOSITORY}/actions/runs/121"]
+
+        subprocess.run(args, env=env, check=True)
+        self.assertTrue(self.model_log.read_text())
+        self.model_log.unlink()
+
+        code, output = self.run_watch([], command=("--finish-release", "tool", TAG, COMMIT))
+        self.assertEqual(code, 0, output)
+        result = subprocess.run(args, env=env, capture_output=True)
+        self.assertEqual(result.returncode, 77, result.stderr)
+        self.assertFalse(self.model_log.exists())
 
 
 if __name__ == "__main__":

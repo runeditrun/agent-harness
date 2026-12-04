@@ -33,6 +33,8 @@ Nothing waits inside a session: a session that ends is started again from the re
 ## Every day after
 
 - Work what woke you, settle what the specialists handed up, and run the daily pass (`skills/manage-on-schedule`).
+- Check the serving version for a watched release. [Record its disposition](../skills/manage-on-schedule/SKILL.md#record-the-release-disposition)
+  before the pass ends so the watcher can revisit a timed hold or retire a rolled, superseded or finally refused tag.
 - Bring the day's decisions in one batch, act on answers and requests the day they arrive, and remove what keeps
   reaching the person, so the number falls week by week (`skills/decide`).
 - Leave one short note on the Business: what the agents did today and what waits on whom.

@@ -38,6 +38,12 @@ if ! mkdir passes/.lock 2>/dev/null; then
   exit 0
 fi
 trap 'rmdir "$company/passes/.lock"' EXIT
+if [ "$trigger" = --release ]; then
+  python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
+    [ "$?" -eq 77 ] && exit 77
+    refuse "could not read the release disposition"
+  }
+fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
@@ -70,7 +76,8 @@ Read the local handover.json rules if present. Follow the scheduled authority, d
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
-Check whether it can roll under the company record and report any durable hold there."
+Check the serving version and the company's roll conditions. Record the release disposition with the command in
+the Releases section of the scheduled skill before you end the pass."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
 fi

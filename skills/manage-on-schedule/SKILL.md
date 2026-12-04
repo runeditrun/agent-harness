@@ -15,9 +15,9 @@ a model, waking a pass for a daily check, changes in health, access or tool choi
 Stop interrupts the pass. While the company's computer is off, work resumes when the computer comes back.
 
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
-It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends each green
-release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
-events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
+It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends green
+releases to the same runner and rechecks timed holds when due. A busy pass or rate limit waits for the next check.
+Tool events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
 Any source without an event wake stays on the daily sweep.
 
 For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
@@ -84,6 +84,31 @@ its policy, and the host owner's jobs outside the pass.
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
+
+### Record the release disposition
+
+From the company folder, use the watched tool id, stable tag and verified commit. Check the actual serving version
+first. When the release still needs to roll and a hold has a clear time, record that future time in UTC. Keep the reason
+and preconditions in the private runbook.
+
+```sh
+python3 -I pack/skills/manage-on-schedule/release-watch.py . --hold-release TOOL TAG COMMIT CLEAR_UTC
+```
+
+Use `YYYY-MM-DDTHH:MM:SSZ` for `CLEAR_UTC`. The next eligible watcher tick rechecks that exact tag and its publisher
+runs before waking the manager. Recheck the serving version and all roll conditions on that pass. If a timed hold
+continues, record its next clear time. If a hold now depends on an event with no known clear time, record a future
+time to recheck it. A due hold stays active until it is extended or finished.
+
+After verifying the tag is serving, verifying a newer tag already serves, or making a final refusal of that tag, run:
+
+```sh
+python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
+```
+
+Record the outcome in the runbook and finish the disposition before the pass ends. Use these commands on any
+manager wake that decides a watched release, including when another wake resolves a recorded hold before its clear
+time. The watcher keeps dispositions privately in `passes/release-dispositions.json` beside its delivery checkpoint.
 
 ## Backups, usage, expiries
 

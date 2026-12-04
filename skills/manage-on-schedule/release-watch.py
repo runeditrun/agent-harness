@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wake the company manager when a configured public publisher verifies a newer tag."""
+"""Wake the company manager for verified releases and recorded holds that are due."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -11,14 +11,15 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-import tempfile
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+# The starter runs Python in isolated mode. Import only from the installed pack.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_state import COMMIT, TAG, Dispositions, due, save_state
 
-TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
-COMMIT = re.compile(r"[0-9a-f]{40}")
+
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 WORKFLOW = re.compile(r"[A-Za-z0-9_-]+\.ya?ml")
 FIELDS = {
@@ -30,6 +31,7 @@ FIELDS = {
 }
 BUSY = 75
 EXHAUSTED = 76
+DECIDED = 77
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -213,19 +215,36 @@ def verdict(target, tag, sha, runs):
     return "green", f"https://github.com/{target['repository']}/actions/runs/{run_id}"
 
 
-def save_state(path, state):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
-        scratch = Path(output.name)
-        try:
-            json.dump(state, output)
-            output.flush()
-            os.replace(scratch, path)
-        finally:
-            scratch.unlink(missing_ok=True)
-
-
-def new_green_release(target, tags, last, listings):
+def verified_release(target, tag, sha, listings):
     tool, repository = target["tool"], target["repository"]
+    message, run_url = verdict(target, tag, sha, listings.at(repository, sha))
+    log(f"{tool} {tag} {sha} {message}")
+    if run_url is None:
+        return None
+    tag_refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
+    if remote_tags(repository, tag_refs).get(tag) != sha:
+        log(f"{tool} {tag} held, publisher moved or removed the tag during verification")
+        return None
+    return tag, sha, run_url
+
+
+def green_release(target, tags, last, dispositions, listings):
+    tool, repository = target["tool"], target["repository"]
+    now = datetime.now(timezone.utc)
+    # A later delivery advances the checkpoint independently of any outstanding holds.
+    for tag, sha in tags:
+        if version(tag) <= version(target["after"]):
+            break
+        disposition = dispositions.get(Dispositions.key(target, tag))
+        if disposition is None:
+            continue
+        if disposition["commit"] != sha:
+            log(f"{tool} {tag} held, publisher moved a tag with a recorded disposition")
+        elif due(disposition, sha, now):
+            release = verified_release(target, tag, sha, listings)
+            if release is not None:
+                return release
+
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
             break
@@ -233,21 +252,18 @@ def new_green_release(target, tags, last, listings):
             if tag == last["tag"] and sha != last["commit"]:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
             break
-        message, run_url = verdict(target, tag, sha, listings.at(repository, sha))
-        log(f"{tool} {tag} {sha} {message}")
-        if run_url is None:
+        if Dispositions.key(target, tag) in dispositions:
             continue
-        tag_refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
-        if remote_tags(repository, tag_refs).get(tag) != sha:
-            log(f"{tool} {tag} held, publisher moved or removed the tag during verification")
-            continue
-        return tag, sha, run_url
+        release = verified_release(target, tag, sha, listings)
+        if release is not None:
+            return release
     return None
 
 
 def poll(company, agent, targets, state, defer_passes=False):
     waiting = False
     delivered = json.loads(state.read_text()) if state.exists() else {}
+    dispositions = Dispositions(state.parent)
     listings = RunListings(state.with_name(".release-watch-runs.json"))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
@@ -256,7 +272,8 @@ def poll(company, agent, targets, state, defer_passes=False):
         for target, candidate in candidates:
             tool, repository = target["tool"], target["repository"]
             try:
-                release = new_green_release(target, candidate.result(), delivered.get(tool, {}), listings)
+                last = delivered.get(tool, {})
+                release = green_release(target, candidate.result(), last, dispositions.read(), listings)
                 if release is None:
                     continue
                 tag, sha, run_url = release
@@ -273,10 +290,14 @@ def poll(company, agent, targets, state, defer_passes=False):
                 if result == BUSY:
                     log(f"{tool} {tag} waiting for the running manager pass")
                     break
+                if result == DECIDED:
+                    log(f"{tool} {tag} disposition changed before dispatch")
+                    continue
                 if result != 0:
                     raise ValueError(f"manager pass exited {result}")
-                delivered[tool] = {"repository": repository, "tag": tag, "commit": sha}
-                save_state(state, delivered)
+                if last.get("repository") != repository or version(tag) > version(last["tag"]):
+                    delivered[tool] = {"repository": repository, "tag": tag, "commit": sha}
+                    save_state(state, delivered)
                 listings.forget(repository, sha)
                 log(f"{tool} {tag} delivered to the manager ({run_url})")
             except RateLimited as error:
@@ -289,12 +310,27 @@ def poll(company, agent, targets, state, defer_passes=False):
     return EXHAUSTED if waiting else int(failed)
 
 
+def release_target(targets, tool, tag, sha):
+    target = next((target for target in targets if target["tool"] == tool), None)
+    if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
+        raise ValueError("give a watched tool, stable tag and exact commit")
+    if version(tag) <= version(target["after"]):
+        raise ValueError("release must be newer than the watch baseline")
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("company", type=Path)
     parser.add_argument("agent", nargs="?", choices=("claude", "codex"), default="claude")
-    parser.add_argument("--check-config", action="store_true")
-    parser.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-config", action="store_true")
+    mode.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
+    mode.add_argument("--hold-release", nargs=4, metavar=("TOOL", "TAG", "COMMIT", "CLEAR_UTC"),
+                      help="record a manager hold until a future UTC time")
+    mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
+                      help="record a manager's final release disposition")
+    mode.add_argument("--release-ready", nargs=4, help=argparse.SUPPRESS)
     args = parser.parse_args()
     company = args.company.resolve()
     try:
@@ -304,6 +340,21 @@ def main():
         os.umask(0o077)
         passes = company / "passes"
         passes.mkdir(exist_ok=True)
+        decision = args.hold_release or args.finish_release
+        if decision:
+            tool, tag, sha = decision[:3]
+            retry_at = args.hold_release[3] if args.hold_release else None
+            target = release_target(targets, tool, tag, sha)
+            Dispositions(passes).record(target, tag, sha, retry_at, datetime.now(timezone.utc))
+            return 0
+        if args.release_ready:
+            tool, repository, tag, sha = args.release_ready
+            target = release_target(targets, tool, tag, sha)
+            if target["repository"] != repository:
+                raise ValueError("publisher differs from the release watch target")
+            disposition = Dispositions(passes).read().get(Dispositions.key(target, tag))
+            # Another manager pass may have settled or extended the hold before the runner got its lock.
+            return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
         with (passes / ".release-watch.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
