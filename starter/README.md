@@ -11,7 +11,7 @@ In private starter settings, `agent` can be an ordered list of signed-in connect
 ]
 ```
 
-Setup, manager passes and specialists try connections in order. A subscription refusal at startup moves the same brief to the next available connection under the pass lock. The starter records the provider’s reset in the private `passes/.agent-limits.json` and uses a 15-minute delay when the provider omits it. When every connection is full, the queued work waits for the first reset. Business, health and publisher checks continue. A pass that already produced work follows the existing failure handling. Existing settings with one `agent` object continue to work.
+Setup, manager passes and specialists try connections in order. A subscription refusal at startup moves the same brief to the next available connection under the pass lock. The starter records the provider’s reset in the private `passes/.agent-limits.json` and uses a 15-minute delay when the provider omits it. When every connection is full, the queued work waits for the first reset. Business, health and publisher checks continue. A refusal after work has started records the same reset and ends that attempt without replaying its work. Existing settings with one `agent` object continue to work.
 
 The starter uses the paired computer’s credential to run `rer business call read_handover --json` every 30 seconds. On errors it doubles the delay up to five minutes, then returns to 30 seconds after a valid handover. The read uses no model.
 

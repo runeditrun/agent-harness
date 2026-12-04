@@ -13,7 +13,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_limits import start_limit_reset
+from agent_limits import usage_refusal
 
 EXHAUSTED = 76
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
@@ -95,12 +95,15 @@ def run(settings, prefix, command):
             if result.returncode < 0:
                 return 128 - result.returncode
             now = time.time()
-            reset = start_limit_reset(kind, Path(log.name), now)
-        if reset is None:
+            refusal = usage_refusal(kind, Path(log.name), now)
+        if refusal is None:
             return result.returncode
         limits = {k: until for k, until in limits.items() if until > now}
+        reset, before_work = refusal
         limits[key] = reset
         save_limits(path, limits)
+        if not before_work:
+            return result.returncode
     return EXHAUSTED
 
 

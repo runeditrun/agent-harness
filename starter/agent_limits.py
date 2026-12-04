@@ -1,4 +1,4 @@
-"""Recognize subscription refusals before a pass has produced any work."""
+"""Recognize terminal subscription refusals and determine whether replay is safe."""
 
 import json
 import math
@@ -119,6 +119,7 @@ def _codex_error(error, now):
 
 
 def _claude_events(events, now):
+    before_work = True
     refused = False
     reset = None
     for event in events:
@@ -130,15 +131,15 @@ def _claude_events(events, now):
             refused = isinstance(info, dict) and info.get("status") == "rejected"
             reset = _named_reset(info, "", now) if refused else None
             continue
-        if tag == "assistant" and event.get("error") == "rate_limit":
+        if tag == "assistant" and event.get("error") == "rate_limit" and not event.get("parent_tool_use_id"):
             message = event.get("message", {})
-            if not isinstance(message, dict):
-                return None
-            blocks = message.get("content", [])
+            blocks = message.get("content", []) if isinstance(message, dict) else None
             if not isinstance(blocks, list) or any(
                 not isinstance(b, dict) or b.get("type") != "text" for b in blocks
             ):
-                return None
+                before_work = False
+                refused, reset = False, None
+                continue
             words = " ".join(str(b.get("text", "")) for b in blocks)
             refused = True
             reset = reset or _named_reset(event, words, now)
@@ -148,21 +149,24 @@ def _claude_events(events, now):
                 refused and event.get("terminal_reason") in (None, "api_error")
                 and event.get("api_error_type") is None
             ):
-                return None
-            if event.get("num_turns", 0) not in (0, 1):
-                return None
+                before_work = False
+                refused, reset = False, None
+                continue
             usage = event.get("usage", {})
-            if not isinstance(usage, dict) or usage.get("output_tokens", 0) != 0:
-                return None
+            if (event.get("num_turns", 0) not in (0, 1)
+                    or not isinstance(usage, dict) or usage.get("output_tokens", 0) != 0):
+                before_work = False
             refused = True
             reset = reset or _named_reset(event, str(event.get("result", "")), now)
             continue
         # A regular assistant message, tool result or unknown event may represent work.
-        return None
-    return (reset or now + UNKNOWN_RESET_SECONDS) if refused else None
+        before_work = False
+        refused, reset = False, None
+    return (reset or now + UNKNOWN_RESET_SECONDS, before_work) if refused else None
 
 
 def _codex_events(events, now):
+    before_work = True
     refused = None
     for event in events:
         tag = event.get("type")
@@ -174,12 +178,13 @@ def _codex_events(events, now):
             refused = _codex_error(event.get("error"), now)
         else:
             # In particular, every item.started / completed can carry work or a tool call.
-            return None
-    return refused
+            before_work = False
+            refused = None
+    return (refused, before_work) if refused is not None else None
 
 
-def start_limit_reset(kind, log_path, now):
-    """Return a retry time for a failed CLI's startup usage refusal, or None."""
+def usage_refusal(kind, log_path, now):
+    """For a failed CLI, return (reset epoch seconds, before work) or None."""
     if kind not in ("claude", "codex"):
         return None
     now = float(now)
@@ -191,7 +196,9 @@ def start_limit_reset(kind, log_path, now):
             if not first.startswith("{"):
                 diagnostic = re.fullmatch(r"(?:ERROR|Error):\s*(.+)", first)
                 if diagnostic and next(lines, None) is None:
-                    return _codex_error(diagnostic[1], now)
+                    reset = _codex_error(diagnostic[1], now)
+                    if reset is not None:
+                        return (reset, True)
                 return None
 
             def objects():
