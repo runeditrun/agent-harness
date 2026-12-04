@@ -32,15 +32,14 @@ Role: manager (`roles/manager.md`). The [scheduled authority](acting-policy.md) 
 
 ## Schedule it
 
-Set up a daily pass at a quiet hour in the company's time zone, converted to the scheduler's time zone.
-
-**On the company's own computer.** As the current OS user, with its agent's own sign-in and any paired Business connection, run from the company's folder `/bin/bash .rer/agent-harness/skills/manage-on-schedule/install.sh claude` (or `codex`; the pack's path if it is elsewhere; `--at HH:MM` in this computer's local time, default 06:15). No sudo. It links `pack/` to the pack, installs `run-pass.sh` for this company (macOS: `launchd.plist` filled into `~/Library/LaunchAgents/<label>.plist` and bootstrapped in `gui/$(id -u)`; Linux: a line in the user's crontab), replaces its own earlier job, reads it back and ends with one line: `daily pass: installed …` or `daily pass: refused: <the system's words>`. Report that line; a refusal is the unproved check 'daily pass', never an owner step. It never starts a pass: `launchctl kickstart gui/$(id -u)/<label>` runs one now; `launchctl bootout gui/$(id -u)/<label>` and deleting the plist (or the crontab line) stops it. A macOS job runs during that user's login, with a missed run made up on wake; a Linux host must be running at the set hour.
-**Wake on releases.** Add `--watch-releases` when installing and supply `release-watch.json` in the company
-folder. It lists the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename, verification
-`event` and current stable tag as `after` (for example `v1.2.3`). The watcher checks every ten minutes, with no
-credentials, using public tags and the exact commit's publisher workflow. A green release wakes the same locked
-manager. A running pass defers the wake. Record any roll hold for later passes. On macOS stop the watcher as well
-using the daily label with `.release-watch` appended, or on Linux remove that label's crontab line.
+**On the company's computer.** The owner's `rer join` installs the harness starter (`starter/`) as a user service. It is the
+one scheduler: it wakes this pass for new Business work, access or tool-choice changes, a changed catalogue release, a tool
+health change and once a day, and every ten minutes runs `release-watch.py` when the company folder holds
+`release-watch.json`. Each wake runs `run-pass.sh` under its lock (`passes/.lock`), so a running pass defers the next.
+`release-watch.json` lists each tool id, its public GitHub `repository` as `owner/name`, the publisher `workflow` filename,
+the verification `event` and the current stable tag as `after` (for example `v1.2.3`). The watcher uses public tags and the
+exact commit's publisher workflow, with no credentials and no model; only a green release wakes the pass. Record any roll
+hold for later passes. Stop on the Business interrupts the running pass; Disconnect removes the service.
 
 On a shared operator host, use its dedicated user's [sealed launcher](../../operating/sealed-sessions.md) without `--user`, or the hosted workflow below. Report the exact error if the schedule cannot be installed or run.
 

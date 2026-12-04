@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { nextWork } from './wakes.mjs';
+import { publicAddress, watchTools } from './health.mjs';
+
+test('due owner work, one health transition and a changed release each wake a pass once across restarts', () => {
+ const now = Date.parse('2026-12-04T01:00:00Z');
+ const at = new Date(now + 30_000).toISOString();
+ const tool = 'https://status.example/';
+ const handover = { wake: [{ reason: 'Owner decided', at }], hand_off: [],
+  wanted: [{ listing: 'status', version: '1.0.0', source_revision: 'one' }] };
+ const start = nextWork(handover, { [tool]: true }, null, now);
+ assert.deepEqual(start.reasons, ['First connection']);
+ assert.deepEqual(nextWork(handover, { [tool]: true }, start.next, now + 29_000).reasons, []);
+ const changed = { ...handover, wanted: [{ listing: 'status', version: '1.1.0', source_revision: 'two' }] };
+ const woke = nextWork(changed, { [tool]: false }, start.next, now + 30_000);
+ assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed', 'Tool health changed at status.example']);
+ const stored = JSON.parse(JSON.stringify(woke.next));
+ assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 60_000).reasons, []);
+ assert.deepEqual(nextWork(changed, { [tool]: true }, stored, now + 60_000).reasons, ['Tool health changed at status.example']);
+ assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
+ assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 86_400_000).reasons, ['Daily management pass']);
+});
+
+test('the unattended health check only reads public HTTPS without credentials or query values', async () => {
+ for (const address of ['127.0.0.1', '169.254.169.254', '100.100.100.200', '192.168.10.2', '::1', '::ffff:127.0.0.1', 'fc00::1']) {
+  assert.equal(publicAddress(address), false, address);
+ }
+ for (const address of ['1.1.1.1', '2606:4700::1111']) assert.equal(publicAddress(address), true, address);
+ const seen = [];
+ const result = await watchTools([
+  { address: 'https://127.0.0.1/' }, { address: 'https://[::ffff:127.0.0.1]/' },
+  { address: 'http://status.example/' }, { address: 'https://status.example:1234/' },
+  { address: 'https://user:pass@status.example/' }, { reported: { address: 'https://status.example/check?ignored=1#anchor' } },
+ ], async url => { seen.push(url.href); return true; });
+ assert.deepEqual(seen, ['https://status.example/check']);
+ assert.deepEqual(result, { 'https://status.example/check': true });
+});
+
+test('a woken manager pass runs the locked, guarded runner, reports nothing final, and service stop ends it', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-'));
+ t.after(() => rm(root, { recursive: true, force: true }));
+ // Fakes only at the edges: the Business (rer) and the model CLI.
+ await writeFile(join(root, 'rer.mjs'), `import { appendFileSync } from 'node:fs';
+const [, , , , tool, ...args] = process.argv;
+appendFileSync(${JSON.stringify(join(root, 'calls.jsonl'))}, JSON.stringify([tool, ...args]) + '\\n');
+const answers = { read_handover: { stopped: false, sessions: [{ session: 'setup-one', state: 'finished' }], wake: [], hand_off: [], wanted: [] },
+ 'installations.list': { apps: [] } };
+process.stdout.write(JSON.stringify(answers[tool] ?? { ok: true }));
+`);
+ const agent = join(root, 'bin', 'claude');
+ await mkdir(join(root, 'bin'));
+ await writeFile(agent, `#!/bin/bash\nprintf '%s\\n' "$@" > ${JSON.stringify(join(root, 'agent-args'))}\necho $$ > ${JSON.stringify(join(root, 'agent-pid'))}\nexec sleep 60\n`);
+ await chmod(agent, 0o755);
+ const folder = join(root, 'company');
+ await mkdir(folder, { mode: 0o700 });
+ const settings = join(root, 'starter.json');
+ await writeFile(settings, JSON.stringify({ folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer: join(root, 'rer.mjs'), origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH } }), { mode: 0o600 });
+ const starter = spawn(process.execPath, [fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+ const exited = new Promise(resolve => starter.once('close', resolve));
+ t.after(() => starter.kill('SIGKILL'));
+ const until = async check => { for (let i = 0; i < 200; i++) { if (await check().catch(() => false)) return; await new Promise(r => setTimeout(r, 50)); } throw Error('timed out'); };
+ await until(() => readFile(join(root, 'agent-pid'), 'utf8').then(Boolean));
+ const args = await readFile(join(root, 'agent-args'), 'utf8');
+ assert.match(args, /The Business starter woke this pass: First connection/);
+ assert.match(args, /pass-guard\.py/);
+ assert.ok((await stat(join(folder, 'passes', '.lock'))).isDirectory());
+ const pid = Number(await readFile(join(root, 'agent-pid'), 'utf8'));
+ starter.kill('SIGTERM');
+ await exited;
+ assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+ await assert.rejects(stat(join(folder, 'passes', '.lock')), { code: 'ENOENT' });
+ const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+ assert.ok(calls.every(([tool, ...rest]) => tool !== 'session.report' || !/finished|stopped/.test(rest.join(' '))));
+});

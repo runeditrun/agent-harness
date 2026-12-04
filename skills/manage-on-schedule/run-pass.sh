@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url>]
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake <reasons>]
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
 not_ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -O "$1" ] && [ ! -w "$1" ]; }
@@ -8,7 +8,7 @@ agent=${2:-claude}
 user_mode=${3:-}
 trigger=${4:-}
 [ "$(id -u)" -ne 0 ] || refuse "run the pass as an unprivileged OS user"
-[ -z "$trigger" ] || { [ "$trigger" = --release ] && [ "$#" -eq 9 ]; } || refuse "give the full release wake"
+[ -z "$trigger" ] || { [ "$trigger" = --release ] && [ "$#" -eq 9 ]; } || { [ "$trigger" = --wake ] && [ "$#" -eq 5 ]; } || refuse "give the full release or starter wake"
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [ "$user_mode" != --user ]; then
   d=$company; while :; do { [ ! -O "$d" ] && [ ! -w "$d" ]; } || refuse "$d can be changed by $(id -un)"; [ "$d" = / ] && break; d=$(dirname "$d"); done
@@ -17,11 +17,12 @@ fi
 cd "$company"
 umask 077
 mkdir -p passes work
-# Both the daily scheduler and the release watcher reach this lock before starting a model.
+# The starter's wakes, its release watcher and a pass started by hand reach this lock before starting a model; a woken pass
+# exits 75 when busy so the starter tries again.
 if ! mkdir passes/.lock 2>/dev/null; then
   [ -d passes/.lock ] || refuse "cannot acquire the pass lock"
   echo "$(date -u +%FT%TZ) a pass is already running" >> passes/skipped.log
-  [ "$trigger" != --release ] || exit 75
+  [ -z "$trigger" ] || exit 75
   exit 0
 fi
 trap 'rmdir "$company/passes/.lock"' EXIT
@@ -45,6 +46,8 @@ Follow the scheduled authority, do due work and record the result."
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
 Check whether it can roll under the company record and report any durable hold there."
+elif [ "$trigger" = --wake ]; then
+  prompt+=$'\n'"The Business starter woke this pass: $5."
 fi
 mode=$agent
 case $mode in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac

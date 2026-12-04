@@ -12,5 +12,5 @@ jobs:
           node-version: 22
       - run: |
           for script in skills/manage-on-schedule/*.sh; do bash -n "$script"; done
-          node --test skills/manage-on-schedule/fixtures/*.mjs
+          node --test skills/manage-on-schedule/fixtures/*.mjs starter/*.test.mjs
           python3 -m unittest discover -s skills/manage-on-schedule/fixtures -p 'test_*.py'

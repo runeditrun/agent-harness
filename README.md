@@ -23,10 +23,10 @@ Find your case. Each path ends with the tool running. Open the one skill it name
 
 Open next: [`skills/bring-it-up`](skills/bring-it-up/SKILL.md). Then [`make-it-fit`](skills/make-it-fit/SKILL.md) for the change and [`put-it-live`](skills/put-it-live/SKILL.md) for the deploy.
 
-**B. You have a seed and a Business** (the owner pasted the connect prompt from their Business's Setup page).
+**B. You have a seed and a Business**.
 
 You are the company's manager: [`roles/company-manager.md`](roles/company-manager.md). You own the outcome, every tool the owner
-chose set up, working and kept working; the prompt's commands are your tools. Connect as the prompt says, read
+chose set up, working and kept working; the prompt's commands are your tools. The owner's Connect command starts the company's local agent. Read
 `rer business call read_handover --json`, and start a helper per tool with the prompt's rer version written into its brief. Deploy only through `rer business run --grant <id> -- <command>`,
 and report to the Business as each step ends (`session.report`). On a block, find the cause and fix it or go round it.
 
@@ -34,7 +34,7 @@ Open next: [`roles/company-manager.md`](roles/company-manager.md), then the Busi
 
 **C. You are asked to manage tools that already run.**
 
-Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. Install the daily pass with its `install.sh`. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
+Run one pass over the tools in the company's hand-over. Use each runbook's health check and update commands, and report what you found to the Business or in the company's local record. [Manage on schedule](skills/manage-on-schedule/SKILL.md).
 
 ## The rest
 
