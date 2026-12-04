@@ -67,6 +67,11 @@ test('the starter routes paired outages and alerts to specialists once across a 
  start();
  await until(() => stat(join(root, 'passes', 'skipped.log')));
  assert.equal((await events()).pending.length, 2);
+ const receipt = JSON.parse(await readFile(join(root, 'starter-watch.json'), 'utf8'));
+ assert.equal(receipt.pid, starter.pid);
+ for (const seed of ['uptime', 'oncall']) {
+  assert.ok(receipt.watches[seed].fulfilled >= 1 && Date.parse(receipt.watches[seed].fulfilled_at) >= Date.parse(receipt.started_at));
+ }
  await assert.rejects(stat(prompts), { code: 'ENOENT' });
  starter.kill('SIGTERM');
  assert.equal(await exited, 0);
@@ -78,4 +83,44 @@ test('the starter routes paired outages and alerts to specialists once across a 
  assert.match(prompt, /"seat":"on-call responder","kind":"alert_raised","id":"alert-1"/);
  assert.doesNotMatch(prompt, /private payload|edge-token|historical/);
  assert.equal(prompt.split('Run one scheduled specialist pass').length, 2);
+});
+
+test('the watch receipt says why a watch waits, without the refusal text', { timeout: 30_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-watch-'));
+ const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
+ let starter, exited;
+ t.after(async () => {
+  starter?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(join(root, 'passes', '.lock'), { recursive: true });
+ await json('starter-wakes.json', nextWork(baseline, {}, null).next);
+ await json('tool-watch.json', Object.fromEntries(['uptime', 'oncall'].map(seed => [seed, {
+  installation_id: `${seed}-id`, origin: `https://${seed}.example`, after: new Date().toISOString(),
+ }])));
+ await json('starter.json', {
+  folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
+  rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') }, env: { HOME: root, PATH: process.env.PATH },
+ });
+ // Uptime's access is refused by the Business; Oncall's door refuses the bearer.
+ await writeFile(join(root, 'rer.mjs'), `
+ const [, , , , tool, , args] = process.argv;
+ if (tool === 'app.access') {
+  const { seed, installation_id } = JSON.parse(args);
+  if (seed === 'uptime') { console.error(JSON.stringify({ code: 'seed_token_unavailable', message: 'private words' })); process.exit(1); }
+  console.log(JSON.stringify({ seed, installation_id, resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token' }));
+ } else console.log(JSON.stringify(tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [] }));
+ `);
+ await writeFile(join(root, 'paired-doors.mjs'), 'globalThis.fetch = async () => new Response("private words", { status: 403 });\n');
+ starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), fileURLToPath(new URL('main.mjs', import.meta.url)), join(root, 'starter.json')], { stdio: 'ignore' });
+ exited = new Promise(resolve => starter.once('close', resolve));
+ const file = join(root, 'starter-watch.json');
+ while (!await stat(file).catch(() => null)) await delay(50, undefined, { signal: t.signal });
+ const receipt = await readFile(file, 'utf8'), { pid, watches } = JSON.parse(receipt);
+ assert.equal(pid, starter.pid);
+ assert.deepEqual([watches.uptime.fulfilled, watches.uptime.reason], [0, 'access:seed_token_unavailable']);
+ assert.deepEqual([watches.oncall.fulfilled, watches.oncall.reason], [0, 'oncall.alerts.list:http-403']);
+ assert.doesNotMatch(receipt, /private words|edge-token/);
 });
