@@ -76,12 +76,17 @@ its policy, and the host owner's jobs outside the pass.
 - Take a newer release only when its publisher's checks passed (a seed's catalogue row: `releasePin.tag`,
   `releaseProvenance.revision`, `releaseProvenance.gates.verify.conclusion`); a security fix on the pass that finds it,
   the rest one tool at a time, held while health fails, an incident is open, or usage is past half a daily limit.
+- Revisit deferred releases from the runbook on the daily pass. The watcher records delivery even when the manager
+  holds the roll. Check the currently qualified tag and served version again. Keep the watcher's delivery state.
 - Check the exact tag, signature and publisher checks. For a roll, wait for active moves to finish, then write
   `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
   signed-out customer page. On a standalone tool, record how to restore both release and state.
-- Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
+- Where normal deploy reconciles live triggers, use the [existing Worker procedure](existing-worker.md) for both
+  the update and its put-back. Hold if the released tool cannot perform them under the company's standing authority.
+- For a deployment whose ordinary deploy is authorised, roll back by deploying the recorded commit from the checkout
+  holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
 

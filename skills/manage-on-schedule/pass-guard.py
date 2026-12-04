@@ -20,6 +20,7 @@ OWNER_ACTION = re.compile(
     r"(?i)\b(?:cloudflare_dns_create|mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
     r"|\b(?:wrangler\s+)?(?:secret\s+(?:put|bulk|delete)|(?:api-)?token\s+create)\b"
     r"|/zones/[^\s'\"/]+/(?:dns_records|workers/routes)|/workers/domains\b"
+    r"|/workers/(?:scripts/[^\s'\"/]+/)?subdomain\b"
     r"|/user/tokens\b|/accounts/[^\s'\"/]+/tokens\b"
 )
 DEPLOY = re.compile(

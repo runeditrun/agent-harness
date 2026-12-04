@@ -49,6 +49,13 @@ class ScheduledAuthority(unittest.TestCase):
             with (company / "move.meta").open("a") as marker:
                 print("end fixture", file=marker)
             self.assertEqual(self.check(company, deploy), 0)
+            for flag in ("--version-only", "--put-back"):
+                self.assertEqual(self.check(company, f"{deploy} {flag}"), 0)
+            for path in ("workers/scripts/tool-a/subdomain", "workers/subdomain",
+                         "workers/domains", "zones/example/workers/routes"):
+                url = "https://api.cloudflare.com/client/v4/" + path
+                self.assertEqual(self.check(company, f"curl {url}"), 0)
+                self.assertEqual(self.check(company, f"MANAGER_ROLL=tool-a curl -X PUT {url}"), 2)
             env = company / "deploy.env"
             env.write_text("SENDGRID_API_KEY=not-a-real-key\n")
             self.assertEqual(self.check(company, f"{deploy} --env-file {env}"), 2)
