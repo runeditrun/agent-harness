@@ -16,9 +16,9 @@ that is up but whose queue nobody works is not running the business.
 - **With a Business**, call `rer business call app.access` for the seed and use `installation_id` to select the
   intended installation if needed. Request only the documented `scopes` for the calls this job needs. For
   `seed_token_unavailable`, follow the returned reason below. The answer takes one of two shapes:
-  - **A bearer** (Platform Train 43): the resource and a five-minute bearer. Keep it in memory only, out of files,
+  - **A bearer** (Platform Train 43 and brokerless Train 44): the resource and a five-minute bearer. Keep it in memory only, out of files,
     logs and messages, and renew it only if the job still needs access.
-  - **`broker_required`** (Train 44 onward): no bearer, only the owner's consent metadata. Read and act through the
+  - **`broker_required`** (coordinated Train 45, when enabled): no bearer, only the owner's consent metadata. Read and act through the
     computer's app broker:
     `rer business app mcp --app SEED --installation-id ID --scope SCOPE`, with one `--scope` per documented scope.
     It is stdio MCP serving the door's own `tools/list` and `tools/call`; the specialist never holds the app bearer or
