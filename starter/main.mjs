@@ -40,7 +40,6 @@ async function run(file) {
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
- let stoppedByBusiness = false;
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
@@ -48,10 +47,22 @@ async function run(file) {
  const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
- const finishPass = async ({ next, event, toolEvents }) => {
-  if (next) await saveProgress(stoppedByBusiness ? { ...next, paused: true } : next);
+ const finishPass = async ({ next, event, toolEvents }, paused = false) => {
+  if (next) await saveProgress(paused ? { ...next, paused: true } : next);
   const handled = new Set(toolEvents ?? (event ? [event] : []));
   if (handled.size) await saveEvents({ ...events, pending: events.pending.filter(row => !handled.has(row)) });
+ };
+ const stopWorker = async (paused = false) => {
+  if (!worker) return;
+  // Only acknowledge a wake that succeeded before cancellation, even if a worker handles TERM and exits zero.
+  const finishedEvent = worker.done && worker.code === 0 && (worker.event || worker.toolEvents);
+  worker.stop();
+  await worker.completed;
+  if (finishedEvent) {
+   try { await finishPass(worker, paused); }
+   catch { console.error('The Business starter could not save its completed wake.'); return; }
+  }
+  worker = undefined;
  };
  const begin = (kind, work, fields = {}) => {
   worker = { ...work, ...fields, kind, done: false, code: -1 };
@@ -59,7 +70,9 @@ async function run(file) {
   work.completed.then(code => { active.code = code; active.done = true; });
  };
  try {
-  while (!stop.signal.aborted) {
+  for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
+   await delay(wait, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
+   if (stop.signal.aborted) break;
    let readHandover = false;
    try {
     const handover = await business('read_handover');
@@ -67,19 +80,18 @@ async function run(file) {
     if (stop.signal.aborted) break;
     readHandover = true;
     pollDelay = pollMs;
-    const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     if (handover.stopped) {
-     stoppedByBusiness = true;
-     worker?.stop();
+     await stopWorker(true);
      if (previous && !previous.paused) {
       await saveProgress({ ...previous, paused: true }).catch(() => {
        console.error('The Business starter could not save its pause state.');
       });
      }
-     return;
+     continue;
     }
     const queued = queueWakes(handover, events);
     if (queued !== events) await saveEvents(queued);
+    const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
     if (!setup && sources.length && Date.now() >= nextToolPoll) {
      nextToolPoll = Date.now() + toolPollMs;
@@ -154,15 +166,9 @@ async function run(file) {
     if (!readHandover) pollDelay = Math.min(retryMs, pollDelay * 2);
     console.error('The Business starter could not complete a check. It will retry.');
    }
-   await delay(pollDelay, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
   }
  } finally {
-  const finishedEvent = worker?.done && worker.code === 0 && (worker.event || worker.toolEvents);
-  worker?.stop();
-  await worker?.completed;
-  if (finishedEvent) await finishPass(worker).catch(() => {
-   console.error('The Business starter could not save its completed wake.');
-  });
+  await stopWorker();
   process.off('SIGINT', finish);
   process.off('SIGTERM', finish);
  }

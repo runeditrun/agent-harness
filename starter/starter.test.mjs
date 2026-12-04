@@ -74,7 +74,7 @@ process.stdout.write(JSON.stringify(answers[tool] ?? { ok: true }));
  assert.ok((await stat(join(folder, 'passes', '.lock'))).isDirectory());
  const pid = Number(await readFile(join(root, 'agent-pid'), 'utf8'));
  starter.kill('SIGTERM');
- await exited;
+ assert.equal(await exited, 0);
  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
  await assert.rejects(stat(join(folder, 'passes', '.lock')), { code: 'ENOENT' });
  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));

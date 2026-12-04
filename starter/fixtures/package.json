@@ -1,0 +1,7 @@
+{
+  "name": "starter-test-fixtures",
+  "private": true,
+  "devDependencies": {
+    "@runeditrun/rer": "0.2.190"
+  }
+}

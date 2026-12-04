@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { lstat, mkdir, rmdir, symlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -41,21 +42,33 @@ export async function takeLock(config) {
 function startGroup(config, bin, args, stdio = 'ignore') {
  const env = { ...config.env, PATH: `${dirname(config.agent.bin)}:${config.env.PATH}` };
  const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
- let timer, exited = false;
+ let stopping, exited = false;
  const completed = new Promise(resolve => {
   child.once('error', () => resolve(-1));
   child.once('close', code => resolve(code ?? -1));
- }).finally(() => { exited = true; clearTimeout(timer); });
+ }).then(async code => {
+  exited = true;
+  await stopping;
+  return code;
+ });
  const kill = signal => {
-  if (!child.pid) return;
-  try { process.kill(-child.pid, signal); } catch (error) { if (error.code !== 'ESRCH') throw error; }
+  try { return process.kill(-child.pid, signal); }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+ };
+ // The runner can exit on TERM before a managed child does. Give the entire group the grace period.
+ const stopGroup = async () => {
+  if (!kill('SIGTERM')) return;
+  const deadline = performance.now() + graceMs;
+  while (performance.now() < deadline) {
+   await delay(100);
+   if (!kill(0)) return;
+  }
+  kill('SIGKILL');
  };
  return {
   completed,
   stop() {
-   if (timer || exited) return;
-   kill('SIGTERM');
-   timer = setTimeout(() => kill('SIGKILL'), graceMs);
+   if (!exited && child.pid) stopping ??= stopGroup();
   },
  };
 }

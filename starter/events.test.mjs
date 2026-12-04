@@ -67,6 +67,8 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  // The same retained wake is still present after the service restarts and sees Stop.
  await writeFile(handoverPath, JSON.stringify({ ...baseline, stopped: true, wake: [event] }));
  start();
+ await until(async () => JSON.parse(await readFile(join(root, 'starter-wakes.json'), 'utf8')).paused, t.signal);
+ service.kill('SIGTERM');
  assert.equal(await exited, 0);
  assert.equal(await readFile(prompts, 'utf8'), input);
  assert.deepEqual(new Set((await readFile(calls, 'utf8')).trim().split('\n')), new Set(['read_handover', 'installations.list']));
