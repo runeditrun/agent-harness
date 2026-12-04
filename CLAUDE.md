@@ -1,5 +1,5 @@
 # Claude Code
 
-This pack's instructions are in `AGENTS.md`, which Codex and other agents read directly. It is one page; start there.
+This pack's instructions are in `AGENTS.md`, which every agent reads.
 
 @AGENTS.md

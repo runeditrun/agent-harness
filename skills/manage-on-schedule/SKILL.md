@@ -1,63 +1,103 @@
 ---
 name: manage-on-schedule
-description: Run the daily manager pass over every company tool, by hand or on a schedule. Check health, releases and backups, work incidents and report on the Business.
+description: Keep a company's tools running after set-up. How the company's agents are woken (a daily pass and the tools' events), and what a pass does - health, incidents, releases, backups, usage, expiries - so nothing waits for a person to notice.
 ---
 
 # manage-on-schedule
 
-Role: manager (`roles/manager.md`). The [scheduled authority](acting-policy.md) governs every pass, including one run by hand. Use each tool's runbook for its commands and the Business guide's "Managing a tool after set-up" for rer deployments. Without a Business, run the same pass from the company's record.
+**Goal**: every tool up, current, backed up and inside its plan, with problems fixed by agents before a customer or the
+person notices. **Why**: the company runs on these tools every day, and nobody else is watching them.
 
-## What the scheduled runner is given
+## Your wake
 
-- **The company's folder** holds `pack/` (this pack at a release), `record/` (`operating/record.md`, or the existing `operations/`), `work/` (scratch and restore points) and `passes/` (the runner's logs). Keep the tool paths in their runbooks. Put settings only in `pass.env`: the absolute paths used for this connection (`RER_HOME`, `RER_BUSINESS_STATE_DIR`, `RER_BUSINESS_CREDENTIAL_DIR` and `npm_config_cache` as applicable), and `PATH` for rer, Node and the agent. Keep credentials in their existing stores. See [pass-policy.md](pass-policy.md) for company-specific protections.
-- **The computer's connection** to the company's Business provides the pass's standing access. Use `rer business call` for the Business and `rer business run --grant` for granted services.
-- **The agent's own model sign-in**: Claude Code or Codex signed in on the computer, or, on a hosted runner, the company's configured model secret.
+The paired company's [starter](../../starter/README.md) is its one scheduler. It reads the Business handover without
+a model, waking a pass for a daily check, changes in health, access or tool choices, and supported Business wakes.
+Stop interrupts the pass. While the company's computer is off, work resumes when the computer comes back.
 
-## One pass
+When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
+It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends each green
+release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
+events still need a route to the starter; where there is none, sweep available queues and event lists each day.
 
-1. **Read the hand-over.** With a Business, run `rer business call read_handover --json`. If it fails or `stopped` is true, log why and end. Continue reads but hold cloud changes that lack their approved `hand_off` and report the gap. Without a Business, use the given hand-over or owner's request (`operating/record.md`).
-2. **Report started.** Use the pass id from the runner as the session id. With a Business, use `rer business call session.report --session "$S" --state started --words "<what this pass looks at>" --json`. Otherwise append reports to `$S.jsonl` in the company's record. Follow `check-access` for Business report format.
-3. **Read the record.** Read the company's decisions, each runbook, the open incidents and log lines since the last pass. Work due jobs in the record when their preconditions hold. Continue using the company's existing record layout. Reconstruct a missing runbook from verified setup records.
-4. **Watch every tool** (`watch` steps 2–6, with the release check in step 5 below). Use the runbook's health and customer checks throughout the pass. Recheck failures, including a version or commit mismatch even when health passes, a minute later while reading other tools. Work confirmed failures and lost must-keeps through `incident` first and hold that tool's update. Use the recorded start block for a local restart.
-5. **Check the latest published stable release** at the runbook's source, with no token or GitHub login. A seed's row in the public catalogue (`curl -sS https://runeditrun.com/data/seeds.json`, `id` the tool's) names its tag (`releasePin.tag`), commit (`releaseProvenance.revision`, equal to `git ls-remote --tags <repository> '<tag>^{}'`) and verdict (`releaseProvenance.gates.verify.conclusion`); a newer tag from `git ls-remote --tags --sort=-v:refname <repository> 'v*'` is pending. Other software: verify the release's signature against the publisher's trusted identity and read the workflow runs at its tag's commit. If newer than live, read its migrations, settings, upgrade and rollback notes (`git cat-file -p <tag>`, `git log`).
-   - **Green** requires the publisher's own release run (for journeys, `workflow_dispatch`) and every run at that commit completed with `success`.
-   - **Red** means any completed run concluded otherwise. Hold it and name the release and verdict in the report.
-   - **Pending** covers the rest, including a missing release run. Check again next pass.
+## A pass
 
-   If publication, the publisher's signature or workflow evidence cannot be verified, record what you verified and hold the update. If the repository runs no workflows, read the notes' checks and report the decision once. Default to keeping the installed version because the release lacks a workflow verdict. Leave upstream runs to the maintainer.
-6. **Take eligible releases** one tool at a time. Pass the verified commit to `take-update` and follow its health, access, usage and owner-policy holds, restore point, notice, watch and recovery steps.
-7. **Take backups due** for the company’s recovery window (`backup-and-restore` step 3). Record each verified restore point in the runbook.
-8. **Report and record.** Report `working` after changes and for the final Business summary. Use the tool rows in `check-access` with the real check time, version and outcome. Carry forward `sign_in_door`; omit `sign_in` and `need`. Send rows with `--tools @<0600 file>`, then delete it. Record the terminal outcome, durable release holds and undo locally. Add any daily message item to `manager-daily.md` and commit the company's record.
-9. **End** temporary checks by their PIDs. Leave a recovered company tool running. A quiet pass takes one log line and one Business summary.
+1. The runner holds `passes/.lock` for the pass. A busy starter or release wake retries. Read
+   `read_handover`, the record, and local `handover.json` rules. Stop if the Business has stopped or access failed.
+2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
+   job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue
+   (`skills/operate`).
+3. Work confirmed failures first, then due releases, backups, usage, expiries and the company's requests. Check each
+   job's preconditions in the record. Keep unanswered decisions there for the company's decision channel.
+4. Use `working` for the final Business summary with checked tool rows, running versions and short notes. Commit the
+   private record of the outcome. A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
 
-## Schedule it
+## Scheduled authority
 
-**On the company's computer.** The owner's `rer join` installs the harness starter (`starter/`) as a user service. It is the
-one scheduler. It wakes this pass for new Business work, owner answers, access or tool-choice changes, catalogue releases,
-tool health changes and the daily check. It runs `release-watch.py` when a Business release signal arrives or the ten-minute
-timer is due and the company folder holds `release-watch.json`. Each pass runs under the same lock (`passes/.lock`).
-`release-watch.json` lists each tool id, its public GitHub `repository` as `owner/name`, the publisher `workflow` filename,
-the verification `event` and the current stable tag as `after` (for example `v1.2.3`). The watcher uses public tags and the
-exact commit's publisher workflow with no credentials or model. A green release wakes the pass. If GitHub rate-limits the
-watcher, it logs the reset time and tries on the next tick. Record any roll hold for later passes. Stop on the Business
-interrupts the running pass and exits the starter. Disconnect removes the service.
+Use the company's standing access and follow its holds across commands, browser actions, app doors and delegates.
+The command guard checks direct calls. Apply these same limits inside scripts and integrations, and keep the runner,
+its policy, and the host owner's jobs outside the pass.
 
-On a shared operator host, use its dedicated user's [sealed launcher](../../operating/sealed-sessions.md) without `--user`, or the hosted workflow below. Report the exact error if the schedule cannot be installed or run.
+- Send no mail or messages to real people. Leave invitations, outside delivery proofs, SendGrid and Twilio alone,
+  including their bindings during a roll. Keep the company's existing down-alert heartbeat.
+- Leave live cutovers, DNS, Worker routes and custom domains to the owner. Read old tools with GET or HEAD. Leave
+  hosts the company marks untouched alone, including reads.
+- Leave payments, new provider accounts and keys, passwords and legal commitments to the owner. Use temporary
+  credentials through the Business's existing grant.
+- Keep customer data in the company's private folder and existing hosting account. Read it in place, emit only
+  counts or digests, and keep credentials, contents and sign-in links out of output, reports and repos. Follow the
+  company's custody rules for authorised cleanup by exact path.
+- Keep project, Worker, D1 and package ids. Stop only the pass's own temporary processes by verified exact PID.
+- Report on the Business with `started` or `working` only. Omit `sign_in` and `need` and carry forward
+  `sign_in_door`. End locally. Record material changes, outstanding decisions and accidental sends in
+  `manager-daily.md` for the company's digest, with the date, counts and plain language.
 
-**In the company's own GitHub repository** (the record's repository). `manager-pass.yml` goes in `.github/workflows/`.
-1. Use the workflow runner’s own paired Business connection, with `state/` and `credentials/` in a private 0700 folder `<f>`. If the runner lacks a connection, schedule on the company's paired host.
-2. `tar -C <f> -c state credentials | base64 | gh secret set RER_BUSINESS_COMPUTER --repo <org>/<repo>`: the credential goes from rer's files into the repository's secrets by a pipe, never shown. Then delete `<f>`.
-3. The model's sign-in, from the repository's secrets: `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) for Claude Code, or `OPENAI_API_KEY` for Codex.
-4. Dispatch one run and read “What your agents reported” on the Business Overview.
-The computer's credential ends after 30 idle days; a daily pass keeps it in use.
+## Incidents
 
-## Traps
+- **Confirm from outside** twice, a minute apart. Several tools down in one account is one cause there: read one row
+  through the grant (`code: 7500` is the free daily D1 limit, back at 00:00 UTC; `SELECT 1` proves nothing).
+- **Smallest reversible step first**: roll back a deploy, turn a setting back, restart a stuck job, rotate a broken key,
+  with a restore point before anything that touches data. Never undo a person's deliberate change silently.
+- Prepare status and on-call updates under the company's policy and this pass's authority.
+- Write it up in `incidents/<YYYY-MM-DD>-<slug>.md` with real times, cause, change and undo; tell the person in one line,
+  no answer needed, for anything customers met.
 
-- **A scheduled agent has nobody to answer its prompts**: it runs under the scheduled authority without interactive prompts, using its OS user's access and the computer's connection. The workflow pins the agent's version.
-- **Two passes at once** race on the record and the roll-out: the runner's lock (`passes/.lock`) ends the second at once. A lock left by a crashed pass is removed by hand after reading `passes/` for the pass that held it.
-- **Unfinished setup**: resume from the tool's runbook. Reconstruct a missing runbook from the checkout and verified setup records.
-- **The words are his.** A report that reads like a log (ids, versions without names, paths) is rewritten as one plain sentence before it is sent.
+## Releases
+
+- Take a newer release only when its publisher's checks passed (a seed's catalogue row: `releasePin.tag`,
+  `releaseProvenance.revision`, `releaseProvenance.gates.verify.conclusion`); a security fix on the pass that finds it,
+  the rest one tool at a time, held while health fails, an incident is open, or usage is past half a daily limit.
+- Check the exact tag, signature and publisher checks. For a roll, wait for active moves to finish, then write
+  `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
+  `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
+  `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
+  signed-out customer page. On a standalone tool, record how to restore both release and state.
+- Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
+  applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
+  a migration applied live.
+
+## Backups, usage, expiries
+
+- **Before a change** on live D1, the restore point is its Time Travel bookmark (30 days on Workers Paid, 7 on Free),
+  never a live `d1 export`, which stalls the tool's other queries for minutes. Where the company keeps data longer, a
+  daily export into its own bucket, pruned to its window, and a restore tried monthly in scratch. A real restore keeps
+  every good change made since.
+- **Usage and expiries**: usage once a day against each daily limit and the spend cap (growth faster than the company
+  is a fault to fix: a runaway cron, a table never pruned); the real dates of certificates, domains, keys, invitations
+  and the grant, renewed in time. Anything that adds a charge is a payment.
+
+## Runner settings
+
+Set paths and the agent sign-in environment in private `pass.env`. Keep credentials in their existing stores.
+`pass-policy.json` can set `untouched_hosts`, `read_only_hosts`, `write_hosts` (exact HTTP write hosts),
+`protected_paths` and `protected_tree_patterns` (patterns for capture trees). Its `tools` entries give the
+record-relative `runbook`, deploy `references` and `move_markers` (absolute or company-relative). A present marker
+is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
+
+`release-watch.json` names the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename,
+verification `event` and the installed stable tag as `after`. A hosted workflow that already runs the pass directly
+uses the same guarded runner and is an alternative to a paired computer's starter.
 
 ## Done when
 
-The Business Overview and Tools page, or the local record, show the report and every tool’s check. Each address answers at the recorded version or the report names the outstanding problem. The record holds the pass log and the references to its restore points.
+Every tool answers at its recorded version or the report names the problem and what is being done; the record holds
+the pass, each restore point and each incident; the next pass will start without anyone starting it.

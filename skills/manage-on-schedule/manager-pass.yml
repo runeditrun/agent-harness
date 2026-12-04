@@ -1,6 +1,6 @@
 # One manager pass a day (skills/manage-on-schedule), in the company's own record repository: .github/workflows/manager-pass.yml.
-# Repository secrets: RER_BUSINESS_COMPUTER (this runner's connection
-# to the Business, the skill's "In the company's own GitHub repository" steps 1 and 2) and CLAUDE_CODE_OAUTH_TOKEN.
+# Repository secrets: RER_BUSINESS_COMPUTER (this runner's paired Business state and credentials, archived and base64-encoded) and CLAUDE_CODE_OAUTH_TOKEN.
+# Keep both in repository secrets. Use one scheduler per company.
 # Fill PACK_REPOSITORY and PACK_REF (this pack's public repository and a release tag).
 # Codex instead of Claude Code: install @openai/codex (pinned) in place of @anthropic-ai/claude-code, set OPENAI_API_KEY in place of
 # CLAUDE_CODE_OAUTH_TOKEN, and end the pass's command with codex in place of claude.

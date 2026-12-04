@@ -40,9 +40,12 @@ if [ ! -d "$record" ] && [ -d "$company/operations" ]; then record="$company/ope
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 pass_id="manager-$stamp"
 log=passes/$stamp-$agent.log
-prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/manager.md and
+prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
-Follow the scheduled authority, do due work and record the result."
+Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result."
+if [ -f launch/launch-brief.md ]; then
+  prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
+fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
 Check whether it can roll under the company record and report any durable hold there."
@@ -66,10 +69,10 @@ case $mode in
   claude)
     claude -p "$prompt" --model opus --permission-mode bypassPermissions --output-format stream-json --verbose \
       --setting-sources "" --strict-mcp-config --no-session-persistence \
-      --append-system-prompt-file "$here/acting-policy.md" --settings "$settings" > "$log" 2>&1
+      --append-system-prompt-file "$here/SKILL.md" --settings "$settings" > "$log" 2>&1
     ;;
   codex)
-    policy=$(cat "$here/acting-policy.md")
+    policy=$(cat "$here/SKILL.md")
     codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never -C "$company" \
       --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings" "$policy"$'\n\n'"$prompt" > "$log" 2>&1
     ;;
