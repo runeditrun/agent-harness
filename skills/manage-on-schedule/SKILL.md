@@ -62,12 +62,15 @@ its policy, and the host owner's jobs outside the pass.
 - **Smallest reversible step first**: roll back a deploy, turn a setting back, restart a stuck job, rotate a broken key,
   with a restore point before anything that touches data. Never undo a person's deliberate change silently.
 - Prepare status and on-call updates under the company's policy and this pass's authority.
-- For an authorised notification drill, create a disabled check against a failure endpoint the team controls. Read
-  its effective routes, including team and fallback destinations, before enabling. Use an isolated Oncall source and
-  service with suppression and verify the effective paging and member rules. In Lamp check subscriber delivery and
-  private operator alerts. Use a private draft and keep automatic intake off unless its exact rules and destinations
-  can reach only the recorder. Note the source event, wake and both tool times. Remove the test check, close its alert
-  and discard its draft through the tools' own operations.
+- For an authorised notification drill, create a disabled check against a failure endpoint the team controls. Before
+  enabling, read both tools fresh: the check's effective routes, including team, fallback and expiry destinations,
+  and the on-call source or routing rule, service, suppression, paging and member rules. Enable only when no route,
+  fallback, reminder or recovery can reach a real person or a live destination. Isolate it in an on-call service with
+  suppression, through its own source or a rule on the existing intake for that exact event key. In Lamp check
+  subscriber delivery and private operator alerts. Use a private draft and keep automatic intake off unless its exact
+  rules and destinations can reach only the recorder. Note the source event, wake and both tool times. Then restore
+  the endpoint, verify the tool's ordinary recovery resolved the alert, and only then remove the exact check, retire
+  the temporary routing and discard the draft through the tools' own operations, reading back each result.
 - Write it up in `incidents/<YYYY-MM-DD>-<slug>.md` with real times, cause, change and undo; tell the person in one line,
   no answer needed, for anything customers met.
 
@@ -99,7 +102,8 @@ its policy, and the host owner's jobs outside the pass.
 
 Set paths and the agent sign-in environment in private `pass.env`. Keep credentials in their existing stores.
 `pass-policy.json` can set `untouched_hosts`, `read_only_hosts`, `write_hosts` (exact HTTP write hosts),
-`protected_paths` and `protected_tree_patterns` (patterns for capture trees). Its `tools` entries give the
+`protected_paths`, `protected_tree_patterns` (patterns for capture trees) and `held_calls` (Business tool names or
+request paths the company holds, refused wherever a command names them). Its `tools` entries give the
 record-relative `runbook`, deploy `references` and `move_markers` (absolute or company-relative). A present marker
 is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
 

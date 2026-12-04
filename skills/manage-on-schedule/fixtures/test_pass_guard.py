@@ -32,6 +32,25 @@ class ScheduledAuthority(unittest.TestCase):
                 self.assertEqual(self.check(company, command), 2, command)
             self.assertEqual(self.check(company, "curl -sS https://api.pingdom.com/checks"), 0)
 
+    def test_company_hold_refuses_named_business_request_and_keeps_reads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "pass-policy.json").write_text(json.dumps({
+                "held_calls": ["read_key_ask", "/api/business/executors/read-keys"]
+            }))
+            for command in (
+                "rer business call read_key_ask --args-file ask.json",
+                "curl -sS -X POST https://app.example.test/api/business/executors/read-keys --json @ask.json",
+            ):
+                self.assertEqual(self.check(company, command), 2, command)
+            for command in (
+                "rer business call read_relay --args-file read.json",
+                "rer business call app.access --args-file access.json",
+                "rer business call session.report --state working --words 'Checked both tools'",
+            ):
+                self.assertEqual(self.check(company, command), 0, command)
+
     def test_roll_requires_tool_restore_point_and_idle_move(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)

@@ -140,6 +140,9 @@ class Guard:
         compact = command.replace("\\\n", "")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
             return "scheduled passes do not send messages or mail"
+        for held in self.config.get("held_calls", []):
+            if re.search((r"(?<![\w.-])" if re.match(r"\w", held) else "") + re.escape(held) + r"(?![\w-])", compact):
+                return "the company holds this Business request; keep it for the daily message"
         if re.search(r"\brer\s+business\s+call\s+specialist\.events\.(?:pending|ack)\b", compact):
             return "the starter owns specialist leases and acknowledges handled events"
         reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
