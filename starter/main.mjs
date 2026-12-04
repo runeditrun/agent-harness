@@ -121,6 +121,8 @@ async function run(file) {
       retryAt = Date.now() + retryMs;
      }
      worker = undefined;
+     // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
+     if (kind === 'setup') continue;
     }
     if (!worker && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
