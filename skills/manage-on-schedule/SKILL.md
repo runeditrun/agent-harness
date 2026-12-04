@@ -59,7 +59,7 @@ its policy, and the host owner's jobs outside the pass.
 
 - **Confirm from outside** twice, a minute apart. Several tools down in one account is one cause there: read one row
   through the grant (`code: 7500` is the free daily D1 limit, back at 00:00 UTC; `SELECT 1` proves nothing).
-- **Smallest reversible step first**: roll back a deploy, turn a setting back, restart a stuck job, rotate a broken key,
+- **Smallest reversible step first**: choose a put-back target under Releases, turn a setting back, restart a stuck job, rotate a broken key,
   with a restore point before anything that touches data. Never undo a person's deliberate change silently.
 - Prepare status and on-call updates under the company's policy and this pass's authority.
 - For an authorised notification drill, create a disabled check against a failure endpoint the team controls. Read
@@ -81,9 +81,9 @@ its policy, and the host owner's jobs outside the pass.
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
   signed-out customer page. On a standalone tool, record how to restore both release and state.
-- Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
-  applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
-  a migration applied live.
+- Before **any D1 put-back**, including incident recovery or reactivation of a recorded Worker version, use the
+  [put-back migration check](put-back.md). Refuse the reverse deployment on different or unknown coverage.
+  Redeploy an eligible recorded commit from the checkout holding `.rer/deploy`; never use `wrangler rollback`.
 
 ## Backups, usage, expiries
 
