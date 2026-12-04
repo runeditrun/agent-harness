@@ -84,15 +84,16 @@
   (literal "/private/var/tmp")
   (regex #"^/private/var/folders/[^/]+/[^/]+/[C0]/?$"))
 
-; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below. Listening on
-; any network port is closed too, so nothing here takes a port another program on this computer or the network expects;
-; the company's own ports are re-opened below. Unix sockets in the company's folders stay open.
+; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below. Listening is
+; closed too (every port and socket), so nothing here takes a port another program on this computer or the network expects;
+; the company's own ports and its own folders' sockets are re-opened below. The deny names no filter: a filtered deny with
+; filtered allows for single ports let only some of those ports through (measured).
 (deny network-outbound
   (remote unix-socket (path-regex #"^/Users/"))
   (remote unix-socket (path-regex #"^@HOME_RE@/"))
   (remote unix-socket (path-regex #"^@ACCOUNT_RE@/"))
   (remote ip "localhost:*"))
-(deny network-bind (local ip "*:*"))
+(deny network-bind)
 
 ; Re-opened: the company folder and its short temp folder; the login keychain; the starter, Node and the agent's
 ; program (read only); the parents of these, stat only, so a path resolves step by step.
@@ -102,6 +103,10 @@
 (allow network-outbound
   (remote unix-socket (path-regex #"^@C_RE@/"))
   (remote unix-socket (path-regex #"^@TMP_RE@/")))
+(allow network-bind
+  (local unix-socket (subpath "@C@"))
+  (local unix-socket (subpath "@TMP@"))
+  (local unix-socket (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$")))
 @PORTS@
 (allow file-read*
   (subpath "@KEYCHAINS@")
