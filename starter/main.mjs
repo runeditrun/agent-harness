@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
+import { appMcp, call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { nextWork, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
@@ -98,7 +98,7 @@ async function run(file) {
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
     if (!setup && sources.length && Date.now() >= nextToolPoll) {
      nextToolPoll = Date.now() + toolPollMs;
-     const results = await pollToolEvents(sources, business, stop.signal);
+     const results = await pollToolEvents(sources, business, (argv, signal) => appMcp(config, argv, signal), stop.signal);
      if (stop.signal.aborted) break;
      const admitted = [], at = new Date().toISOString();
      for (const [index, result] of results.entries()) {

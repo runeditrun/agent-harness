@@ -36,7 +36,21 @@ test('the starter routes paired outages and alerts to specialists once across a 
  if (tool === 'app.access') {
   const { seed, installation_id, scopes } = JSON.parse(args);
   if (scopes.join() !== { uptime: 'uptime:read', oncall: 'incidents:read' }[seed] || installation_id !== seed + '-id') process.exit(1);
-  console.log(JSON.stringify({ seed, installation_id, resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token' }));
+  const resource = 'https://' + seed + '.example/mcp';
+  // Uptime answers as Train 43 (the bearer); Oncall as Train 44 (broker metadata only).
+  console.log(JSON.stringify(seed === 'uptime' ? { seed, installation_id, resource, access_token: 'edge-token' }
+   : { status: 'broker_required', seed, installation_id, resource, scopes, consent_id: 'consent-1' }));
+ } else if (process.argv.slice(3, 5).join() === 'app,mcp') {
+  // The broker side: it alone holds the bearer and presents it to the door.
+  if (process.argv.slice(5).join() !== '--app,oncall,--installation-id,oncall-id,--scope,incidents:read') process.exit(2);
+  await import('./paired-doors.mjs');
+  for await (const line of (await import('node:readline')).createInterface({ input: process.stdin })) {
+   const { id, method, params } = JSON.parse(line);
+   if (id === undefined) continue;
+   const result = method === 'tools/call' ? (await (await fetch('https://oncall.example/mcp', { method: 'POST', redirect: 'error',
+    headers: { Authorization: 'Bearer edge-token' }, body: JSON.stringify({ method, params }) })).json()).result : { protocolVersion: '2025-11-25' };
+   console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  }
  } else console.log(JSON.stringify(tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [] }));
  `);
  await writeFile(join(root, 'paired-doors.mjs'), `
@@ -104,16 +118,21 @@ test('the watch receipt says why a watch waits, without the refusal text', { tim
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
   rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') }, env: { HOME: root, PATH: process.env.PATH },
  });
- // Uptime's access is refused by the Business; Oncall's door refuses the bearer.
+ // Uptime's access is refused by the Business; Oncall's broker is refused its private exchange.
  await writeFile(join(root, 'rer.mjs'), `
  const [, , , , tool, , args] = process.argv;
  if (tool === 'app.access') {
   const { seed, installation_id } = JSON.parse(args);
   if (seed === 'uptime') { console.error(JSON.stringify({ code: 'seed_token_unavailable', message: 'private words' })); process.exit(1); }
-  console.log(JSON.stringify({ seed, installation_id, resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token' }));
+  console.log(JSON.stringify({ status: 'broker_required', seed, installation_id, resource: 'https://' + seed + '.example/mcp', consent_id: 'consent-1' }));
+ } else if (process.argv[3] === 'app') {
+  for await (const line of (await import('node:readline')).createInterface({ input: process.stdin })) {
+   const { id } = JSON.parse(line);
+   console.log(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32000, message: 'Business refused the private app exchange (HTTP 403). private words' } }));
+  }
  } else console.log(JSON.stringify(tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [] }));
  `);
- await writeFile(join(root, 'paired-doors.mjs'), 'globalThis.fetch = async () => new Response("private words", { status: 403 });\n');
+ await writeFile(join(root, 'paired-doors.mjs'), 'globalThis.fetch = async () => { throw Error("no door read without access"); };\n');
  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), fileURLToPath(new URL('main.mjs', import.meta.url)), join(root, 'starter.json')], { stdio: 'ignore' });
  exited = new Promise(resolve => starter.once('close', resolve));
  const file = join(root, 'starter-watch.json');
@@ -121,6 +140,6 @@ test('the watch receipt says why a watch waits, without the refusal text', { tim
  const receipt = await readFile(file, 'utf8'), { pid, watches } = JSON.parse(receipt);
  assert.equal(pid, starter.pid);
  assert.deepEqual([watches.uptime.fulfilled, watches.uptime.reason], [0, 'access:seed_token_unavailable']);
- assert.deepEqual([watches.oncall.fulfilled, watches.oncall.reason], [0, 'oncall.alerts.list:http-403']);
+ assert.deepEqual([watches.oncall.fulfilled, watches.oncall.reason], [0, 'broker:http-403']);
  assert.doesNotMatch(receipt, /private words|edge-token/);
 });
