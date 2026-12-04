@@ -7,7 +7,7 @@ The company's user service runs this in place of `node <harness>/starter/main.mj
 checks the settings and every path they name, fills seal.sb for this company and replaces itself with sandbox-exec running
 main.mjs under that profile, with a fixed environment. The starter, each setup session, pass and specialist, and everything
 they start inherit the seal. The settings are the starter's own (README.md), plus an optional "seal": {"ports": "<low>-<high>"}:
-the company's loopback ports, the only ones its processes may connect to on this computer.
+the company's loopback ports, the only ones its processes may connect to on this computer, and the only ports they may listen on.
 """
 import fcntl, hashlib, json, os, pwd, re, stat, sys
 
@@ -32,10 +32,57 @@ def safe(path, what):
     return path
 
 
-def private(path, what, kind=stat.S_ISDIR):
-    info = os.lstat(path)
+def private(path, what, kind=stat.S_ISDIR, info=None):
+    info = info or os.lstat(path)
     if not kind(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         refuse(f'{what} must be a private {"folder" if kind is stat.S_ISDIR else "file"} owned by this user')
+
+
+# The scaffold is made outside the seal in folders a sealed process can change, and a process of the previous seal may still
+# run (children are detached): every step goes through a folder descriptor opened without following a symlink, so a folder
+# swapped for a link makes the start refuse instead of creating anything outside the company.
+def private_dir(name, parent):
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent)
+    except FileExistsError:
+        pass
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    private(name, name, info=os.fstat(fd))
+    return fd
+
+
+def private_file(name, parent):
+    fd = os.open(name, os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+    try:
+        private(name, name, stat.S_ISREG, os.fstat(fd))
+    finally:
+        os.close(fd)
+
+
+def link(target, name, parent):
+    """Points the link <name> in the folder <parent> at <target>, replacing whatever is there."""
+    try:
+        os.unlink(name + '.new', dir_fd=parent)
+    except FileNotFoundError:
+        pass
+    os.symlink(target, name + '.new', dir_fd=parent)
+    os.replace(name + '.new', name, src_dir_fd=parent, dst_dir_fd=parent)
+
+
+def one_name(top):
+    """A file the seal fixes must have no second name: a hard link made before the seal (in a folder the company could write,
+    such as a harness's staging folder) would stay writable from inside, since the seal's rules are by path."""
+    stack = [top]
+    while stack:
+        path = stack.pop()
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            stack += [os.path.join(path, name) for name in os.listdir(path)]
+        elif info.st_nlink != 1:
+            refuse(f'{path} has another name (a hard link), so the seal cannot fix it; reinstall it')
 
 
 def inside(path, folder):
@@ -96,6 +143,9 @@ def main(argv):
     folder = safe(config.get('folder'), 'folder')
     if os.path.realpath(folder) != folder:
         refuse('folder must not pass through a symlink')
+    # Claude names the conversation folder by the path with every other character as '-': a_b and a-b would share one.
+    if not re.fullmatch(r'[A-Za-z0-9-]+', os.path.basename(folder)):
+        refuse('the company folder\'s name must use only letters, digits and -')
     private(folder, 'the company folder')
     if not inside(settings, folder) or os.path.realpath(settings) != settings:
         refuse('the settings must be a file inside the company folder')
@@ -129,35 +179,34 @@ def main(argv):
         m = re.fullmatch(r'([0-9]{4,5})-([0-9]{4,5})', str(ports))
         if not m or not 1024 <= int(m[1]) <= int(m[2]) <= 65535 or int(m[2]) - int(m[1]) >= 1000:
             refuse('seal.ports is <low>-<high>, at most 1000 ports above 1023')
-        port_rules = [f'(allow network-outbound (remote ip "localhost:{p}"))' for p in range(int(m[1]), int(m[2]) + 1)]
+        own = range(int(m[1]), int(m[2]) + 1)
+        port_rules = [f'(allow network-outbound (remote ip "localhost:{p}"))' for p in own]
+        # A bind rule names a port only, never an address: listening on the own ports is allowed on every interface.
+        port_rules.append('(allow network-bind\n  ' + '\n  '.join(f'(local ip "*:{p}")' for p in own) + ')')
 
     # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach,
     # a temp folder, and a short temp folder for sockets (Chromium's need a short path) and Claude's task files.
-    scaffold = os.path.join(folder, '.seal')
-    for d in (scaffold, *(os.path.join(scaffold, n) for n in ('tmp', 'xdg', 'azure'))):
-        os.makedirs(d, mode=0o700, exist_ok=True)
-        private(d, d)
+    scaffold, sealed_bin = os.path.join(folder, '.seal'), os.path.join(folder, '.seal', 'bin')
+    company = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    private(folder, 'the company folder', info=os.fstat(company))
+    seal_fd = private_dir('.seal', company)
+    for name in ('tmp', 'xdg', 'azure'):
+        os.close(private_dir(name, seal_fd))
     for name in ('gitconfig', 'npmrc'):
-        path = os.path.join(scaffold, name)
-        if not os.path.lexists(path):
-            os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        private(path, path, stat.S_ISREG)
+        private_file(name, seal_fd)
     tmp = f'/private/tmp/rer-seal-{os.getuid()}-{hashlib.sha256(folder.encode()).hexdigest()[:12]}'
     os.makedirs(tmp, mode=0o700, exist_ok=True)
     private(tmp, tmp)
-    pack = os.path.join(folder, 'pack')  # main.mjs links it at its first start; inside the seal the link is fixed
-    if not os.path.lexists(pack):
-        os.symlink(os.path.relpath(HARNESS, folder), pack)
+    try:  # main.mjs links it at its first start; inside the seal the link is fixed
+        os.stat('pack', dir_fd=company, follow_symlinks=False)
+    except FileNotFoundError:
+        os.symlink(os.path.relpath(HARNESS, folder), 'pack', dir_fd=company)
     # The agent's program reaches PATH through a link in the company, not through its own folder: that folder (such as
     # ~/.local/bin) often holds other programs the seal closes, and a program found by name there (execvp) stops at it.
-    sealed_bin = os.path.join(scaffold, 'bin')
-    os.makedirs(sealed_bin, mode=0o700, exist_ok=True)
-    private(sealed_bin, sealed_bin)
-    agent_link = os.path.join(sealed_bin, os.path.basename(agent_bin))
-    if os.path.lexists(agent_link + '.new'):
-        os.unlink(agent_link + '.new')
-    os.symlink(agent_bin, agent_link + '.new')
-    os.replace(agent_link + '.new', agent_link)
+    bin_fd = private_dir('bin', seal_fd)
+    link(agent_bin, os.path.basename(agent_bin), bin_fd)
+    for fd in (bin_fd, seal_fd, company):
+        os.close(fd)
 
     reads, opened = [], [folder, tmp, keychains]
     for link in {os.path.join(home, 'Library', 'Keychains'), os.path.join(account, 'Library', 'Keychains')} - {keychains}:
@@ -191,6 +240,10 @@ def main(argv):
     settings_dir = os.path.dirname(settings)
     fixed = sorted({p for target in (settings_dir, HARNESS, os.path.join(folder, 'sandbox', 'rer'), os.path.join(folder, 'launch'))
                     if inside(target, folder) for p in [target, *parents(target)] if inside(p, folder)})
+    for target in (settings, os.path.join(settings_dir, 'starter-service.json'), HARNESS, os.path.join(folder, 'sandbox', 'rer'),
+                   os.path.join(folder, 'launch'), os.path.join(folder, 'ENV.sh'), os.path.join(folder, 'handover.json')):
+        if inside(target, folder):
+            one_name(target)
     values = {
         '@HOME@': home, '@HOME_RE@': esc(home), '@ACCOUNT@': safe(account, 'the account home'), '@ACCOUNT_RE@': esc(account),
         '@KEYCHAINS@': safe(keychains, keychains), '@C@': folder, '@C_RE@': esc(folder), '@TMP@': tmp, '@TMP_RE@': esc(tmp),

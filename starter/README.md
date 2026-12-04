@@ -33,25 +33,29 @@ On macOS a company whose agent must not see the rest of its computer runs the st
 running `main.mjs`. The starter, each setup session, pass and specialist, and everything they run inherit the seal:
 
 - They read and write the company folder, and connect to the network and to the company's own loopback ports
-  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent).
+  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent). They listen only on those ports (a bind rule
+  names a port, not an address, so on any interface): a server takes a port from that range, never port 0.
 - They read the agent's program, Node, the login keychain (Claude's sign-in) and the managed policy files of the Claude
   home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That home's
   account file, settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
   Claude's defaults but for the model: `seal.py` reads only the `model` those settings name and passes it on as
   `ANTHROPIC_MODEL` (a pass's own `--model` still wins).
-- Every home folder, every other company, other Claude and Codex homes, other programs' temp folders, other processes,
-  other loopback ports and launchd stay closed.
+- Every home folder, every other company, other Claude and Codex homes, other programs' temp folders (`/private/tmp`,
+  `/private/var/tmp` and this user's `T`, `C` and `0` folders), the user's preferences (cfprefsd's per-user agent), other
+  processes, other loopback ports and launchd stay closed.
 - The settings, the `starter-service.json` beside them, the harness, `launch/`, `ENV.sh`, `handover.json`, the
   company's rer in `sandbox/rer` and the `pack` link cannot be changed or moved from inside, because programs outside
-  the seal run or trust them.
+  the seal run or trust them. A file among them with a second name (a hard link made before the seal) makes the start
+  refuse, and `seal.py` builds the company's `.seal/` scaffold without following a link a sealed process put there.
 - The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
   `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets, git, npm, AWS and Azure
   configuration that holds no login, and a PATH of the settings' folders the seal keeps open, with the agent's program
   through `.seal/bin`, so a program run by name never stops at a closed folder.
 
-Requirements: the settings and the company folder are private (0600 and 0700), the settings are inside the company
-folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`, and `env.HOME` is the home Claude
-signs in under. A refused start exits 2 and names the cause on stderr.
+Requirements: the settings and the company folder are private (0600 and 0700), the company folder's name uses only
+letters, digits and `-` (Claude names its conversation folder by the path with every other character as `-`), the
+settings are inside the company folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`,
+and `env.HOME` is the home Claude signs in under. A refused start exits 2 and names the cause on stderr.
 
 ## Testing the starter
 

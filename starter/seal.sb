@@ -19,6 +19,10 @@
 (deny lsopen)
 (deny appleevent-send)
 (deny user-preference-write)
+; Preferences: the user's own domains (every app's settings in ~/Library/Preferences) are served by cfprefsd's per-user agent,
+; which does not apply user-preference-read to these processes, so the agent is closed: they read the system's and the
+; global defaults only, which is all Node, git and Claude use.
+(deny mach-lookup (global-name "com.apple.cfprefsd.agent"))
 (deny process-exec
   (literal "/bin/launchctl")
   (literal "/usr/bin/crontab")
@@ -71,13 +75,24 @@
   (regex #"^/private/var/folders/[^/]+/[^/]+/T/?$"))
 (allow file-read*
   (regex #"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db$"))
+; The other shared or per-user places outside /Users that programs keep files in: /private/var/tmp, and this user's cache
+; (C) and user (0) folders.
+(deny file-read*
+  (regex #"^/private/var/tmp/")
+  (regex #"^/private/var/folders/[^/]+/[^/]+/[C0]/"))
+(deny file-read-data
+  (literal "/private/var/tmp")
+  (regex #"^/private/var/folders/[^/]+/[^/]+/[C0]/?$"))
 
-; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below.
+; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below. Listening on
+; any network port is closed too, so nothing here takes a port another program on this computer or the network expects;
+; the company's own ports are re-opened below. Unix sockets in the company's folders stay open.
 (deny network-outbound
   (remote unix-socket (path-regex #"^/Users/"))
   (remote unix-socket (path-regex #"^@HOME_RE@/"))
   (remote unix-socket (path-regex #"^@ACCOUNT_RE@/"))
   (remote ip "localhost:*"))
+(deny network-bind (local ip "*:*"))
 
 ; Re-opened: the company folder and its short temp folder; the login keychain; the starter, Node and the agent's
 ; program (read only); the parents of these, stat only, so a path resolves step by step.
