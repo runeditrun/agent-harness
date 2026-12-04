@@ -38,9 +38,14 @@ that is up but whose queue nobody works is not running the business.
 
 - **Support**: answer from the help articles, the customer's history and the saved replies; never promise a refund, a
   date or a change the company has no rule for; tag and assign so its reports stay true.
-- **Status**: name what customers notice, in their words, never internal names or blame; update as often as the
-  company's rule says (none: hourly while open); resolve only once the checks are green again.
-- **On-call**: acknowledge within the rota's target; reach the person on the rota for what only a human can do.
+- **Status**: use the failed check or declared incident to find the affected page and components. Check the source
+  identifier against existing drafts, then save a private draft with the observed impact and time. Keep components,
+  public history and delivery unchanged until publication is authorised. Read back the draft before reporting a save.
+  In a published incident, describe the impact customers notice and resolve once checks are green again.
+- **On-call**: read the specific alert, its trigger and any linked incident. Acknowledge the incident within the rota's
+  target where policy allows. Keep an intentionally suppressed alert internal. If an alert is already present, work
+  it under its existing source and key. An alert without a linked incident is acknowledged only if the tool supports it.
+  Escalate what needs a human through the company manager when the pass has no authority to deliver a page.
 - **Errors**: one issue per cause, a regression tied to its release; a code fix goes through `skills/set-up`.
 - **Uptime**: every address customers use is checked; a flapping check is tuned, never silenced without a note.
 

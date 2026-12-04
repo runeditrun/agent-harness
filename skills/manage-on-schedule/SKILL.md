@@ -17,7 +17,11 @@ Stop interrupts the pass. While the company's computer is off, work resumes when
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
 It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends each green
 release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
-events still need a route to the starter; where there is none, sweep available queues and event lists each day.
+events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
+Any source without an event wake stays on the daily sweep.
+
+For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
+current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
 
 ## A pass
 
@@ -58,6 +62,12 @@ its policy, and the host owner's jobs outside the pass.
 - **Smallest reversible step first**: roll back a deploy, turn a setting back, restart a stuck job, rotate a broken key,
   with a restore point before anything that touches data. Never undo a person's deliberate change silently.
 - Prepare status and on-call updates under the company's policy and this pass's authority.
+- For an authorised notification drill, create a disabled check against a failure endpoint the team controls. Read
+  its effective routes, including team and fallback destinations, before enabling. Use an isolated Oncall source and
+  service with suppression and verify the effective paging and member rules. In Lamp check subscriber delivery and
+  private operator alerts. Use a private draft and keep automatic intake off unless its exact rules and destinations
+  can reach only the recorder. Note the source event, wake and both tool times. Remove the test check, close its alert
+  and discard its draft through the tools' own operations.
 - Write it up in `incidents/<YYYY-MM-DD>-<slug>.md` with real times, cause, change and undo; tell the person in one line,
   no answer needed, for anything customers met.
 

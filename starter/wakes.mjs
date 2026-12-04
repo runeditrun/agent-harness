@@ -15,6 +15,7 @@ export function queueWakes(handover, events) {
   // The Business retains the latest timestamp for each reason. A read never acknowledges it.
   if (time <= (updated.seen[reason] ?? -Infinity)) continue;
   updated = {
+   ...updated,
    seen: { ...updated.seen, [reason]: time },
    pending: [...updated.pending, { reason, at }],
   };

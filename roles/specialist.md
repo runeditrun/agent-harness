@@ -20,6 +20,14 @@ Any other tool: its `agent-surface.json` names its seat (`specialist`) and its t
   signed-in pages only for an act the door does not have yet. An act held for approval goes to the company manager.
 - **Finish what woke you**: the conversation answered, the incident posted, the page acknowledged, the issue triaged; or
   hand it to the company manager with what you found and your default.
+- **On a tool wake**, work the named event and seat first. Read the source again by its identifier and corroborate its
+  impact before acting. Use the event identifier to look for an existing draft, alert or acknowledgement before a
+  mutation. An alert that the checks already raised is the one to work. Respect deliberate suppression and honor
+  the scheduled ban on external messages. For a status event, prepare a private draft unless company policy and the
+  pass's authority expressly permit publishing. Keep internal drills private and record them as drills.
+- **Show each outcome on the Business** in the supplied session. Report `started`, then `working` for each verified
+  act or hold. Use short words the owner can read, including which tool and what changed. If updating a tool row,
+  carry forward its verified fields from `installations.list`. Omit `need` and `sign_in` and finish locally.
 - **Leave the next shift what it needs**: one log line per act in the record, and a line in the tool's runbook when you
   learn something about the company (a customer who must always be escalated, a check that flaps at night).
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake <reasons>]
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake <reasons> | --specialist <events>]
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
 not_ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -O "$1" ] && [ ! -w "$1" ]; }
@@ -8,7 +8,12 @@ agent=${2:-claude}
 user_mode=${3:-}
 trigger=${4:-}
 [ "$(id -u)" -ne 0 ] || refuse "run the pass as an unprivileged OS user"
-[ -z "$trigger" ] || { [ "$trigger" = --release ] && [ "$#" -eq 9 ]; } || { [ "$trigger" = --wake ] && [ "$#" -eq 5 ]; } || refuse "give the full release or starter wake"
+case "$trigger" in
+  '') ;;
+  --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
+  --wake|--specialist) [ "$#" -eq 5 ] || refuse "give the starter wake" ;;
+  *) refuse "unknown starter wake" ;;
+esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [ "$user_mode" != --user ]; then
   d=$company; while :; do { [ ! -O "$d" ] && [ ! -w "$d" ]; } || refuse "$d can be changed by $(id -un)"; [ "$d" = / ] && break; d=$(dirname "$d"); done
@@ -38,13 +43,23 @@ export MANAGER_RUNNER_PID=$$
 record="$company/record"
 if [ ! -d "$record" ] && [ -d "$company/operations" ]; then record="$company/operations"; fi
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-pass_id="manager-$stamp"
+seat=manager
+[ "$trigger" != --specialist ] || seat=specialist
+pass_id="$seat-$stamp"
 log=passes/$stamp-$agent.log
-prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
+if [ "$trigger" = --specialist ]; then
+  prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md, pack/roles/specialist.md,
+pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
+The company record is $record. Read the Business handover and local handover.json rules first. Use Business session $pass_id.
+Treat these starter events as identifiers and times. Use the tool's current records to work each event and report each outcome.
+$5"
+else
+  prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
 Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result."
-if [ -f launch/launch-brief.md ]; then
-  prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
+  if [ -f launch/launch-brief.md ]; then
+    prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
+  fi
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.

@@ -81,6 +81,11 @@ export function runPass(config, reasons, event) {
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--wake', input.join('; ')]);
 }
 
+export function runSpecialists(config, events) {
+ const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist', JSON.stringify(payload)]);
+}
+
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
 export function watchReleases(config) {
  return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], ['ignore', 'inherit', 'ignore']);

@@ -67,6 +67,13 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   signs for it in the same step, or every signed door refuses (`invalid_grant`).
 - **Pair** each supported seed with the Business (`app.pair`, then `app.verify_owner`). If the installed version
   lacks the door, keep setup moving and record what the specialist can use today.
+- **Connect uptime to status and on-call** with the tools' supported deliveries. For Uptime and Lamp, set Uptime's
+  `LAMP_INTAKE_ORIGIN` to the Lamp public page's HTTPS origin in the existing private deploy settings. Take a restore
+  point and use the normal deploy command. The setting authorises the Lamp webhook destination. Create the source in
+  Lamp's Connected tools and keep the full delivery URL private. Read Uptime's effective routes and Lamp's source
+  rules before enabling the destination. An all-destinations route also selects a newly enabled webhook. A mapped
+  Lamp intake can notify operators, and a publish rule can notify subscribers. Use draft-only rules and verify the
+  delivery recipients for the exact route before connecting it. Enable the starter's paired tool watch separately.
 - **The company's own copy of the code**: `github.access.ask`; installing the GitHub App is the person's click.
 
 ## Done when

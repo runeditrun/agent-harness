@@ -3,9 +3,10 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, linkPack, runPass, startSetup, takeLock, watchReleases } from './processes.mjs';
+import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { nextWork, queueWakes } from './wakes.mjs';
+import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
@@ -29,6 +30,12 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  const eventFile = join(dirname(file), 'starter-events.json');
+ const sources = await toolSources(config.folder).catch(() => {
+  console.error('The Business starter could not load its tool watch settings.');
+  return [];
+ });
+ const available = new Map();
+ let nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
@@ -37,13 +44,14 @@ async function run(file) {
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
- const business = (tool, args) => call(config, tool, args, stop.signal);
+ const business = (tool, args, signal = stop.signal) => call(config, tool, args, signal);
  const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
- const finishPass = async ({ next, event }) => {
+ const finishPass = async ({ next, event, toolEvents }) => {
   if (next) await saveProgress(stoppedByBusiness ? { ...next, paused: true } : next);
-  if (event) await saveEvents({ ...events, pending: events.pending.filter(row => row !== event) });
+  const handled = new Set(toolEvents ?? (event ? [event] : []));
+  if (handled.size) await saveEvents({ ...events, pending: events.pending.filter(row => !handled.has(row)) });
  };
  const begin = (kind, work, fields = {}) => {
   worker = { ...work, ...fields, kind, done: false, code: -1 };
@@ -72,6 +80,22 @@ async function run(file) {
     }
     const queued = queueWakes(handover, events);
     if (queued !== events) await saveEvents(queued);
+    const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+    if (!setup && sources.length && Date.now() >= nextToolPoll) {
+     nextToolPoll = Date.now() + toolPollMs;
+     const results = await pollToolEvents(sources, business, stop.signal);
+     if (stop.signal.aborted) break;
+     const admitted = [];
+     for (const [index, result] of results.entries()) {
+      if (result.reason?.ended) throw result.reason;
+      const seed = sources[index].seed, ok = result.status === 'fulfilled';
+      if (available.get(seed) !== ok) console.log(`The ${seed} tool watch is ${ok ? 'reading the paired door' : 'waiting for a readable paired door'}.`);
+      available.set(seed, ok);
+      if (ok) admitted.push(result.value);
+     }
+     const detected = queueToolEvents(events, admitted);
+     if (detected !== events) await saveEvents(detected);
+    }
     if (worker?.done) {
      const { kind, session, code, next, event } = worker;
      if (kind === 'setup') {
@@ -81,7 +105,7 @@ async function run(file) {
       else retryAt = Date.now() + retryMs;
      } else if (code === 0) {
       await finishPass(worker);
-     } else if (code !== busy && (kind === 'pass' || event)) {
+     } else if (code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
       retryAt = Date.now() + retryMs;
      }
      worker = undefined;
@@ -96,11 +120,11 @@ async function run(file) {
      }
      if (stop.signal.aborted) break;
      const watchConfigured = existsSync(join(config.folder, 'release-watch.json'));
-     const event = events.pending.find(row => row.reason !== 'release' || watchConfigured);
+     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
+     const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
-     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
      if (setup) {
       const unlock = await takeLock(config);
       if (unlock) {
@@ -109,6 +133,8 @@ async function run(file) {
        if (stop.signal.aborted) { await unlock(); break; }
        begin('setup', startSetup(config, session, reasons, unlock), { session, next });
       }
+     } else if (toolEvents.length) {
+      begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
       begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
@@ -131,7 +157,7 @@ async function run(file) {
    await delay(pollDelay, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
   }
  } finally {
-  const finishedEvent = worker?.done && worker.code === 0 && worker.event;
+  const finishedEvent = worker?.done && worker.code === 0 && (worker.event || worker.toolEvents);
   worker?.stop();
   await worker?.completed;
   if (finishedEvent) await finishPass(worker).catch(() => {
