@@ -32,32 +32,50 @@ On macOS a company whose agent must not see the rest of its computer runs the st
 `seal.py` checks the settings outside the seal, fills `seal.sb` for the company and replaces itself with `sandbox-exec`
 running `main.mjs`. The starter, each setup session, pass and specialist, and everything they run inherit the seal:
 
-- They read and write the company folder, and connect to the network and to the company's own loopback ports
-  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent). They listen only on those ports (a bind rule
-  names a port, not an address, so on any interface): a server takes a port from that range, never port 0.
+- They read and write the company folder, and connect to the network on HTTPS (443), HTTP (80) and DNS (53) and to the
+  company's own loopback ports (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent). Every other port,
+  and this computer's own services by any of its addresses (an IPv4-mapped IPv6 address too), are closed. They listen only
+  on those ports (a bind rule names a port, not an address, so on any interface): a server takes a port from that range,
+  never port 0.
 - They read the agent's program, Node, the login keychain (Claude's sign-in) and the managed policy files of the Claude
   home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That home's
   account file, settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
   Claude's defaults but for the model: `seal.py` reads only the `model` those settings name and passes it on as
   `ANTHROPIC_MODEL` (a pass's own `--model` still wins).
 - Every home folder, every other company, other Claude and Codex homes, other programs' temp folders (`/private/tmp`,
-  `/private/var/tmp` and this user's `T`, `C` and `0` folders), the user's preferences (cfprefsd's per-user agent), other
-  processes, other loopback ports and launchd stay closed.
+  `/private/var/tmp` and this user's `T`, `C` and `0` folders) and the sockets there (other companies' and the fleet's rer
+  sockets among them), the user's preferences (cfprefsd's per-user agent), other processes and their arguments, other
+  loopback ports and launchd stay closed. `pgrep` and `pkill` do not work inside (sysmond, which they ask, answers every
+  process's arguments); a process is stopped by its PID. launchd refuses a sealed process every job request but one: it
+  still lists this user's jobs with their program arguments and PIDs, which only a separate macOS user closes.
 - The settings, the `starter-service.json` beside them, the harness, `launch/`, `ENV.sh`, `handover.json`, the
   company's rer in `sandbox/rer` and the `pack` link cannot be changed or moved from inside, because programs outside
   the seal run or trust them. A file among them with a second name (a hard link made before the seal) makes the start
   refuse, and `seal.py` builds the company's `.seal/` scaffold without following a link a sealed process put there.
 - The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
-  `env` plus the seal's own: a temp folder in the company (`.seal/`), a short one for sockets and zsh's here-documents
-  (`TMPPREFIX`), git, npm, AWS and Azure
-  configuration that holds no login, and a PATH of the settings' folders the seal keeps open, with the agent's program
-  through `.seal/bin`, so a program run by name never stops at a closed folder. The `mktemp` command there defaults
-  generated names to the company temp folder. macOS `mktemp` handles explicit templates and `-p` as usual.
+  `env` plus the seal's own: `HOME` is the company's `.seal/home` (tools that keep files in `~` work and keep them in the
+  company; its `Library/Keychains` links to this user's keychain folder, where Claude's sign-in is found), `TMPDIR` is a
+  short temp folder (`/private/tmp/rer-seal-<uid>-<hash>`) that also holds rer's job, server and policy sockets and zsh's
+  here-documents (`TMPPREFIX`), git, npm, AWS and Azure configuration that holds no login, and a PATH of the settings'
+  folders the seal keeps open, with the agent's program through `.seal/bin`, so a program run by name never stops at a
+  closed folder. The `mktemp` command there defaults generated names to the company temp folder. macOS `mktemp` handles
+  explicit templates and `-p` as usual. rer 0.2.156 or newer makes its sockets there; older rer puts its policy socket
+  in `/tmp`, which is closed.
+- A setup session's brief, a pass's prompt and the starter's wake reasons go in on stdin, never in argv, which every
+  process of this user outside a seal can read.
 
 Requirements: the settings and the company folder are private (0600 and 0700), the company folder's name uses only
 letters, digits and `-` (Claude names its conversation folder by the path with every other character as `-`), the
 settings are inside the company folder, `harness` is the harness that holds this `seal.py`, `agent.kind` is `claude`,
 and `env.HOME` is the home Claude signs in under. A refused start exits 2 and names the cause on stderr.
+
+Working on a sealed company from outside its seal: the agent can write the company's `CLAUDE.md`, `.claude/`
+(settings and hooks), `.mcp.json`, `.git/` (hooks and config) and its conversation folder's memory, and an unsealed
+`claude` or `git` started in that folder runs what they say, outside the seal. Work on a sealed company only through its
+seal. Outside it, start `claude` there only with `--safe-mode`, and read its files as data. Run no `git` in its folder:
+`.git/config` can name programs git runs (`core.fsmonitor`, a pager, diff and filter drivers), which
+`-c core.hooksPath=/dev/null` does not stop (measured: `core.fsmonitor` still ran). To read its history,
+`git clone --no-local <company> <scratch folder>` and work in the clone, which copies no config or hooks.
 
 ## Testing the starter
 

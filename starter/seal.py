@@ -184,13 +184,13 @@ def main(argv):
         # A bind rule names a port only, never an address: listening on the own ports is allowed on every interface.
         port_rules.append('(allow network-bind\n  ' + '\n  '.join(f'(local ip "*:{p}")' for p in own) + ')')
 
-    # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach,
-    # a temp folder, and a short temp folder for sockets (Chromium's need a short path) and Claude's task files.
+    # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach, and
+    # a short temp folder, the company's TMPDIR: sockets need a short path (Chromium's, rer's job, server and policy sockets).
     scaffold, sealed_bin = os.path.join(folder, '.seal'), os.path.join(folder, '.seal', 'bin')
     company = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     private(folder, 'the company folder', info=os.fstat(company))
     seal_fd = private_dir('.seal', company)
-    for name in ('tmp', 'xdg', 'azure'):
+    for name in ('xdg', 'azure'):
         os.close(private_dir(name, seal_fd))
     for name in ('gitconfig', 'npmrc'):
         private_file(name, seal_fd)
@@ -206,7 +206,13 @@ def main(argv):
     bin_fd = private_dir('bin', seal_fd)
     point_link(agent_bin, os.path.basename(agent_bin), bin_fd)
     point_link(os.path.join(HERE, 'bin', 'mktemp'), 'mktemp', bin_fd)
-    for fd in (bin_fd, seal_fd, company):
+    # The children's HOME: the company's own, so the tools that keep files in ~ (npm's cache, wrangler, gh and the rest)
+    # work and keep them in the company. Its Library/Keychains is a link to this user's keychain folder, the one place the
+    # agent's sign-in is found by (the Security framework looks in $HOME/Library/Keychains).
+    home_fd = private_dir('home', seal_fd)
+    library_fd = private_dir('Library', home_fd)
+    point_link(keychains, 'Keychains', library_fd)
+    for fd in (library_fd, home_fd, bin_fd, seal_fd, company):
         os.close(fd)
 
     reads, opened = [], [folder, tmp, keychains]
@@ -270,9 +276,9 @@ def main(argv):
         pass
     # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.
     sealed_env = {
-        'HOME': home, 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
+        'HOME': os.path.join(scaffold, 'home'), 'USER': user, 'LOGNAME': user, 'SHELL': '/bin/bash', 'LANG': 'en_US.UTF-8',
         'PATH': child_path, 'STARTER_SEALED': '1',
-        'TMPDIR': os.path.join(scaffold, 'tmp') + '/', 'CLAUDE_CODE_TMPDIR': tmp, 'MAC_CHROMIUM_TMPDIR': tmp,
+        'TMPDIR': tmp + '/', 'CLAUDE_CODE_TMPDIR': tmp, 'MAC_CHROMIUM_TMPDIR': tmp,
         'TMPPREFIX': os.path.join(tmp, 'zsh'),  # zsh's here-document files, /tmp/zsh by default (shared /tmp is closed)
         'XDG_CONFIG_HOME': os.path.join(scaffold, 'xdg'), 'NPM_CONFIG_USERCONFIG': os.path.join(scaffold, 'npmrc'),
         'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.path.join(scaffold, 'gitconfig'), 'GIT_TERMINAL_PROMPT': '0',

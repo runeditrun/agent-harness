@@ -7,12 +7,11 @@
 (allow default)
 
 ; Writes: refused everywhere, then re-opened below for the company folder, its short temp folder, the session's own
-; conversation folder, the login keychain (the agent's sign-in refresh), devices and rer's sockets.
+; conversation folder, the login keychain (the agent's sign-in refresh) and devices.
 (deny file-write*)
 (allow file-write*
   (subpath "/dev")
-  (subpath "@KEYCHAINS@")
-  (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$"))
+  (subpath "@KEYCHAINS@"))
 
 ; No way out: nothing handed to launchd, cron, at, LaunchServices, Apple Events, Shortcuts, login items or preferences.
 (deny job-creation)
@@ -47,11 +46,16 @@
   (global-name-regex #"^com\.apple\.pasteboard\.")
   (global-name-regex #"^com\.apple\.metadata\.mds"))
 
-; Other processes of this user: no signals and no process details. The starter's own process groups stay in reach.
+; Other processes of this user: no signals, no process details and no arguments (other sessions' commands and prompts).
+; The starter's own process groups stay in reach, and the kernel still answers the seal's own processes' arguments
+; (kern.procargs2, measured). sysmond is closed too: it hands every process's arguments to pgrep and pkill, so those two do
+; not work inside (a process is stopped by its PID, never by a pattern).
 (deny signal)
 (allow signal (target same-sandbox))
 (deny process-info* (target others))
 (allow process-info* (target same-sandbox))
+(deny sysctl-read (sysctl-name-prefix "kern.procargs"))
+(deny mach-lookup (global-name "com.apple.sysmond"))
 
 ; Reads: every user's home and every mounted volume are closed; the company's own paths are re-opened below.
 (deny file-read*
@@ -60,15 +64,16 @@
   (subpath "@HOME@")
   (subpath "@ACCOUNT@"))
 
-; /private/tmp and this user's temp folder: closed but for rer's sockets, xcrun's cache and the company's short temp
-; folder (re-opened below).
+; /private/tmp and this user's temp folder: closed but for xcrun's cache and the company's short temp folder (re-opened
+; below), which is the company's TMPDIR, so rer's job, server and policy sockets are made there too. Sockets other programs
+; keep in these places (other companies' and the fleet's rer sockets among them) cannot be connected to.
 (deny file-read-data (literal "/private/tmp"))
 (deny file-read* file-write*
   (regex #"^/private/tmp/[^/]+/")
   (regex #"^/private/tmp/[^/]+$"))
-(deny network-outbound (remote unix-socket (path-regex #"^/private/tmp/[^/]+/")))
-(allow file-read* file-write*
-  (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$"))
+(deny network-outbound
+  (remote unix-socket (path-regex #"^/private/tmp/"))
+  (remote unix-socket (path-regex #"^/private/var/folders/[^/]+/[^/]+/[CT0]/")))
 (deny file-read*
   (regex #"^/private/var/folders/[^/]+/[^/]+/T/.+"))
 (deny file-read-data
@@ -84,15 +89,22 @@
   (literal "/private/var/tmp")
   (regex #"^/private/var/folders/[^/]+/[^/]+/[C0]/?$"))
 
-; Unix sockets anywhere in a home, and every loopback port, are closed; the company's own are re-opened below. Listening is
-; closed too (every port and socket), so nothing here takes a port another program on this computer or the network expects;
-; the company's own ports and its own folders' sockets are re-opened below. The deny names no filter: a filtered deny with
-; filtered allows for single ports let only some of those ports through (measured).
+; Unix sockets anywhere in a home, and every IP port, are closed; then HTTPS, HTTP and DNS (any address) and the company's
+; own loopback ports are re-opened. The deny names every address, not "localhost": that filter misses this computer's own
+; services when they are reached by an IPv4-mapped IPv6 address ([::ffff:0.0.0.0] reaches a 127.0.0.1-only service and
+; [::ffff:<its LAN address>] one on every interface; measured). Listening is closed too (every port and socket), so nothing
+; here takes a port another program on this computer or the network expects; the company's own ports and its own folders'
+; sockets are re-opened below. The bind deny names no filter: a filtered deny with filtered allows for single ports let only
+; some of those ports through (measured).
 (deny network-outbound
   (remote unix-socket (path-regex #"^/Users/"))
   (remote unix-socket (path-regex #"^@HOME_RE@/"))
   (remote unix-socket (path-regex #"^@ACCOUNT_RE@/"))
-  (remote ip "localhost:*"))
+  (remote ip "*:*"))
+(allow network-outbound
+  (remote ip "*:443")
+  (remote ip "*:80")
+  (remote ip "*:53"))
 (deny network-bind)
 
 ; Re-opened: the company folder and its short temp folder; the login keychain; the starter, Node and the agent's
@@ -105,8 +117,7 @@
   (remote unix-socket (path-regex #"^@TMP_RE@/")))
 (allow network-bind
   (local unix-socket (subpath "@C@"))
-  (local unix-socket (subpath "@TMP@"))
-  (local unix-socket (regex #"^/private/tmp/rer-(job|server|policy)-[0-9a-f-]+\.sock$")))
+  (local unix-socket (subpath "@TMP@")))
 @PORTS@
 (allow file-read*
   (subpath "@KEYCHAINS@")
