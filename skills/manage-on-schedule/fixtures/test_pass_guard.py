@@ -18,6 +18,8 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, "rer business call session.report --help 2>/dev/null"), 0)
             self.assertEqual(self.check(company, "rer business call session.report --state working --words 'Updated five rows'"), 0)
             for command in (
+                "rer business call specialist.events.pending",
+                "rer business call specialist.events.ack --args-file request.json",
                 "rer business call session.report --state finished",
                 "rer business call session.report --state working --state=stopped",
                 "rer business call session.report --state working --need @decision.json",
