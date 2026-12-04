@@ -207,7 +207,7 @@ class Guard:
         if old_service and http_write:
             return "old tools are GET or HEAD only"
         if OWNER_ACTION.search(compact) and (not urls or http_write):
-            return "leave cutovers, provider keys and payments to the owner"
+            return "move a live name only with skills/cut-over; leave provider keys and payments to the owner"
         if re.search(r"\b(?:git\s+(?:-C\s+\S+\s+)?push|gh\s+(?:repo\s+create|release\s+(?:create|upload))|scp|sftp)\b", compact):
             return "keep the company's material in its folder and its existing hosting account"
         if re.search(r"\b(?:rer\s+business\s+call|curl|wget)\b", compact) and re.search(
