@@ -55,7 +55,7 @@ test('the starter routes paired outages and alerts to specialists once across a 
   return Response.json({ result: { structuredContent: result } });
  };
  `);
- await writeFile(join(root, 'claude'), '#!/bin/bash\nprintf "%s\\n" "$2" >> prompts\n', { mode: 0o755 });
+ await writeFile(join(root, 'claude'), '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
  const until = async check => {
   while (!await check().catch(error => { if (error.code !== 'ENOENT') throw error; })) await delay(50, undefined, { signal: t.signal });
  };

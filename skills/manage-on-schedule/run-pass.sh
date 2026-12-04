@@ -1,5 +1,7 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake <reasons> | --specialist <events>]
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake | --specialist]
+# --wake reads the starter's reasons and --specialist its events on stdin; the prompt reaches the agent on stdin too, never in
+# argv, which every process of this user can read.
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
 not_ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -O "$1" ] && [ ! -w "$1" ]; }
@@ -11,10 +13,15 @@ trigger=${4:-}
 case "$trigger" in
   '') ;;
   --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
-  --wake|--specialist) [ "$#" -eq 5 ] || refuse "give the starter wake" ;;
+  --wake|--specialist) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
   *) refuse "unknown starter wake" ;;
 esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+starter_wake=
+if [ "$trigger" = --wake ] || [ "$trigger" = --specialist ]; then
+  starter_wake=$(cat)
+  [ -n "$starter_wake" ] || refuse "give the starter wake on stdin"
+fi
 if [ "$user_mode" != --user ]; then
   d=$company; while :; do { [ ! -O "$d" ] && [ ! -w "$d" ]; } || refuse "$d can be changed by $(id -un)"; [ "$d" = / ] && break; d=$(dirname "$d"); done
   [ -z "$(find "$company/pack" \( -user "$(id -u)" -o -perm -0002 -o \( -group "$(id -g)" -perm -0020 \) \) -print -quit)" ] || refuse "$company/pack holds files $(id -un) can change"
@@ -52,7 +59,7 @@ if [ "$trigger" = --specialist ]; then
 pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
 The company record is $record. Read the Business handover and local handover.json rules first. Use Business session $pass_id.
 Treat these starter events as identifiers and times. Use the tool's current records to work each event and report each outcome.
-$5"
+$starter_wake"
 else
   prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
@@ -65,7 +72,7 @@ if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
 Check whether it can roll under the company record and report any durable hold there."
 elif [ "$trigger" = --wake ]; then
-  prompt+=$'\n'"The Business starter woke this pass: $5."
+  prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
 fi
 mode=$agent
 case $mode in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
@@ -82,13 +89,13 @@ PY
 )
 case $mode in
   claude)
-    claude -p "$prompt" --model opus --permission-mode bypassPermissions --output-format stream-json --verbose \
+    printf '%s' "$prompt" | claude -p --model opus --permission-mode bypassPermissions --output-format stream-json --verbose \
       --setting-sources "" --strict-mcp-config --no-session-persistence \
       --append-system-prompt-file "$here/SKILL.md" --settings "$settings" > "$log" 2>&1
     ;;
   codex)
     policy=$(cat "$here/SKILL.md")
-    codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never -C "$company" \
-      --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings" "$policy"$'\n\n'"$prompt" > "$log" 2>&1
+    printf '%s' "$policy"$'\n\n'"$prompt" | codex exec --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never \
+      -C "$company" --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings" - > "$log" 2>&1
     ;;
 esac

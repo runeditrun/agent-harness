@@ -42,7 +42,7 @@ if (area !== 'business' || command !== 'call' || args.join() !== '--json') proce
 appendFileSync('calls', tool + '\\n');
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- await writeFile(agent, '#!/bin/bash\nprintf "%s\\n" "$2" >> prompts\n', { mode: 0o755 });
+ await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
