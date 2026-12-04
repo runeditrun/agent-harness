@@ -104,13 +104,13 @@ async function run(file) {
      const admitted = [], at = new Date().toISOString();
      for (const [index, result] of results.entries()) {
       if (result.reason?.ended) throw result.reason;
-      const seed = sources[index].seed, ok = result.status === 'fulfilled', reason = ok ? null : result.reason?.reason ?? 'unknown';
-      const watch = receipt.watches[seed] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
+      const name = sources[index].watch, ok = result.status === 'fulfilled', reason = ok ? null : result.reason?.reason ?? 'unknown';
+      const watch = receipt.watches[name] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
       Object.assign(watch, { polls: watch.polls + 1 }, ok ? { fulfilled: watch.fulfilled + 1, fulfilled_at: at } : { failed_at: at, reason });
-      if (available.get(seed) !== ok) {
-       console.log(`${at} The ${seed} tool watch (starter ${process.pid}) is ${ok ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
+      if (available.get(name) !== ok) {
+       console.log(`${at} The ${name} tool watch (starter ${process.pid}) is ${ok ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
       }
-      available.set(seed, ok);
+      available.set(name, ok);
       if (ok) admitted.push(result.value);
      }
      await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
