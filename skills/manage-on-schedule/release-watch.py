@@ -229,7 +229,7 @@ def release_target(targets, tool, tag, sha):
 
 def spool_watch(target):
     return (target["tool"] == "spool" and target["repository"] == "just-every/run-spool"
-            and target["workflow"] == "verify.yml" and target["event"] == "push")
+            and target.get("workflow", "verify.yml") == "verify.yml" and target.get("event", "push") == "push")
 
 
 def finish_spool(company, target, tag, sha, dispositions):
