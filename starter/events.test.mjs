@@ -73,3 +73,96 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.equal(await readFile(prompts, 'utf8'), input);
  assert.deepEqual(new Set((await readFile(calls, 'utf8')).trim().split('\n')), new Set(['read_handover', 'installations.list']));
 });
+
+test('the starter runs an owner request and nearby independent wakes once across polls and a restart', { timeout: 30_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-request-'));
+ const folder = join(root, 'company'), bin = join(root, 'bin');
+ const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ const prompts = join(folder, 'prompts'), handoverPath = join(folder, 'handover.json'), eventFile = join(root, 'starter-events.json');
+ const lock = join(folder, 'passes', '.lock');
+ let service, exited;
+ t.after(async () => {
+  service?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(bin, { recursive: true });
+ await mkdir(lock, { recursive: true });
+ const at = new Date(Date.now() - 4_000).toISOString();
+ const mine = { id: '0d8f6c1e-3a52-4c7e-9b1a-2f4e5d6c7b8a', words: 'Set our time zone.', asked_at: at, state: 'open', taken_by_this_computer: false };
+ const theirs = { id: '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', words: 'Theirs.', asked_at: at, state: 'working', taken_by_this_computer: false };
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
+ const later = ms => new Date(Date.parse(at) + ms).toISOString();
+ const work = at => ({ reason: 'new_work', at });
+ const request = ({ id, asked_at }) => ({ reason: 'owner_request', id, at: asked_at });
+ const first = work(later(2_000)), second = work(later(3_000));
+ const followUp = { ...mine, id: 'a8db0b1e-64de-47cd-ada1-f041df92b6cc', asked_at: later(3_001) };
+ const queuedLegacy = work(later(-1000)), bridge = work(later(-500));
+ const asked = {
+  ...baseline, wake: [work(at)], requests: [mine, theirs],
+  independent_new_work_at: null, legacy_new_work_at: bridge.at,
+ };
+ const handover = body => writeFile(handoverPath, JSON.stringify(body));
+ await handover(asked);
+ // A legacy event is already queued when the offline starter first sees the upgrade and its unread bridge.
+ await writeFile(eventFile, JSON.stringify({ seen: { new_work: Date.parse(queuedLegacy.at) }, pending: [queuedLegacy] }));
+ await writeFile(join(root, 'starter-wakes.json'), JSON.stringify(nextWork(baseline, {}, null).next));
+ await writeFile(rer, `import { readFileSync } from 'node:fs';
+const [, , area, command, tool, ...args] = process.argv;
+if (area !== 'business' || command !== 'call' || args.join() !== '--json') process.exit(1);
+process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
+`);
+ await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(settings, JSON.stringify({
+  folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
+ }), { mode: 0o600 });
+ const start = () => {
+  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  exited = new Promise(resolve => service.once('close', resolve));
+ };
+ const queue = async () => JSON.parse(await readFile(eventFile, 'utf8'));
+ const passInput = () => readFile(prompts, 'utf8');
+
+ start();
+ await until(async () => Object.hasOwn((await queue()).requests ?? {}, mine.id), t.signal);
+ assert.deepEqual((await queue()).pending, [queuedLegacy, bridge, request(mine)]);
+
+ // Ask then independent work, followed by the opposite order on a separate poll.
+ await handover({ ...asked, wake: [first], independent_new_work_at: first.at });
+ await until(async () => (await queue()).pending.some(row => row.at === first.at), t.signal);
+ assert.deepEqual((await queue()).pending, [queuedLegacy, bridge, request(mine), first]);
+ const both = { ...asked, wake: [work(followUp.asked_at)], requests: [mine, theirs, followUp], independent_new_work_at: second.at };
+ await handover(both);
+ await until(async () => Object.hasOwn((await queue()).requests, followUp.id), t.signal);
+ assert.deepEqual((await queue()).pending, [queuedLegacy, bridge, request(mine), first, second, request(followUp)]);
+
+ // Both signals and the request survive a restart before the pass lock becomes free.
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ await rmdir(lock);
+ start();
+ await until(async () => !(await queue()).pending.length, t.signal);
+ const input = await passInput();
+ assert.equal(input.split('Run one scheduled manager pass').length - 1, 6);
+ for (const { id } of [mine, followUp]) assert.equal(input.split(`request ${id}`).length - 1, 1);
+ for (const wake of [queuedLegacy, bridge, first, second]) assert.equal(input.split(`Business handover wake: ${JSON.stringify(wake)}`).length - 1, 1);
+ assert.ok(!input.includes(theirs.id) && !input.includes(mine.words) && !input.includes('New work in the Business handover'));
+ assert.deepEqual(Object.keys((await queue()).requests), [mine.id, followUp.id]);
+
+ // An older handover still schedules its ambiguous generic wake, even beside a nearby open request.
+ const oldWake = work(later(3_700));
+ await handover({ ...baseline, wake: [oldWake], requests: [mine, theirs, followUp] });
+ await until(async () => (await passInput()).includes(JSON.stringify(oldWake)) && !(await queue()).pending.length, t.signal);
+ const oldInput = await passInput();
+ assert.equal(oldInput.split('Run one scheduled manager pass').length - 1, 7);
+ assert.ok(oldInput.startsWith(input));
+
+ // Returning to the new producer keeps both checkpoints. Closed requests are forgotten.
+ await handover({ ...both, wake: [oldWake], requests: [theirs], legacy_new_work_at: oldWake.at });
+ await until(async () => !Object.keys((await queue()).requests).length, t.signal);
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ assert.equal(await passInput(), oldInput);
+});

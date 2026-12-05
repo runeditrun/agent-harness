@@ -1,6 +1,8 @@
 """A pass's daily account through run-pass.sh, with the model and the Business (rer) faked at their edges."""
 
+from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -16,10 +18,14 @@ pass_id=$(grep -o 'pass id [a-z]*-[0-9TZ]*' | head -1 | cut -d' ' -f3)
 [ -f "$PWD/lines.json" ] && cp "$PWD/lines.json" "passes/$pass_id.account.json"
 exit "$(cat "$PWD/agent-exit" 2>/dev/null || echo 0)"
 """
-# Record even a refused attempt to contact the Business.
+# The Business: records each account.post's arguments; refuses with a door code while door-closed exists.
 RER = """#!/bin/bash
-echo attempt >> "$PWD/business-calls"
-exit 9
+[ "$1 $2 $3" = "business call account.post" ] || exit 9
+[ "$4" = --args ] || exit 9
+printf '%s\\n' "$3" >> "$PWD/attempts"
+if [ -f "$PWD/door-closed" ]; then echo '{"code":"tool_unknown"}'; exit 1; fi
+tr -d '\n' < "${5#@}" >> "$PWD/posted.jsonl"; echo >> "$PWD/posted.jsonl"
+echo '{"added":1}'
 """
 
 
@@ -38,6 +44,9 @@ class DailyAccountTest(unittest.TestCase):
     def lines(self, items):
         (self.company / "lines.json").write_text(json.dumps({"items": items}))
 
+    def admit(self):
+        (self.company / "pass-policy.json").write_text('{"publish_daily_account":true}')
+
     def run_pass(self, status=0):
         time.sleep(1.1)  # A new pass id each pass, as the lock makes certain in use.
         (self.company / "agent-exit").write_text(str(status))
@@ -46,11 +55,16 @@ class DailyAccountTest(unittest.TestCase):
         self.assertFalse((self.company / "passes/.lock").exists())
         return done.returncode
 
+    def posted(self):
+        path = self.company / "posted.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+
     def ledger(self):
         days = sorted((self.company / "passes/account").glob("????-??-??.json"))
         return json.loads(days[-1].read_text())
 
     def test_pass_lines_reach_the_account_once_and_private_lines_stay_out(self):
+        self.admit()
         self.lines([
             {"kind": "did", "words": "Rolled Uptime to 0.5.58 after its checks passed.", "evidence": "tools/uptime.md"},
             {"kind": "decision", "words": "Pingdom's nine checks wait on your policy answer; default yes."},
@@ -58,42 +72,70 @@ class DailyAccountTest(unittest.TestCase):
             {"kind": "outcome", "words": "Read https://status.example.com and it answered."},
         ])
         self.assertEqual(self.run_pass(status=3), 3, "the pass's own exit reaches the starter unchanged")
-        first = self.ledger()
-        items = first["items"]
-        self.assertEqual([i["kind"] for i in items], ["evidence", "did", "decision"])
-        self.assertRegex(items[0]["words"], r"^Manager pass at \d\d:\d\d UTC, woken by its schedule, stopped early with exit 3")
-        self.assertEqual(items[1]["evidence"], "tools/uptime.md")
+        first = self.posted()
+        self.assertEqual(len(first), 1)
+        sent = first[0]["items"]
+        self.assertEqual([i["kind"] for i in sent], ["evidence", "did", "decision"])
+        self.assertRegex(sent[0]["words"], r"^Manager pass at \d\d:\d\d UTC, woken by its schedule, stopped early with exit 3")
+        self.assertEqual(sent[1]["evidence"], "tools/uptime.md")
         self.assertNotIn("example.com", json.dumps(first))
-        self.assertRegex(items[0]["pass"], r"^manager-\d{8}T\d{6}Z$")
-        self.assertTrue(all(i["published_at"] is None for i in items))
-        self.assertFalse((self.company / "business-calls").exists())
+        self.assertRegex(first[0]["pass"], r"^manager-\d{8}T\d{6}Z$")
+        self.assertEqual(first[0]["date"], self.ledger()["date"])
         refusals = (self.company / "passes/account/publish.log").read_text()
         self.assertIn('"refused": "words_contact"', refusals)
         self.assertIn('"refused": "words_link"', refusals)
         self.assertNotIn("example.com", refusals)
 
         # A later pass of the day writing the same lines adds only its own runner line.
-        self.assertEqual(self.run_pass(), 0)
-        again = self.ledger()["items"]
-        self.assertEqual(again[:-1], items)
-        self.assertEqual(again[-1]["kind"], "evidence")
-        self.assertIsNone(again[-1]["published_at"])
-        self.assertFalse((self.company / "business-calls").exists())
+        self.run_pass()
+        again = self.posted()[1:]
+        self.assertEqual(len(again), 1)
+        self.assertEqual([i["kind"] for i in again[0]["items"]], ["evidence"])
+        self.assertEqual(len(self.ledger()["items"]), 4)
 
-    def test_held_publisher_preserves_existing_acknowledgements_and_pending_lines(self):
-        self.lines([{"kind": "did", "words": "Checked all five tools from outside."}])
+    def test_a_closed_door_keeps_lines_pending_until_a_later_pass(self):
+        self.admit()
+        (self.company / "door-closed").write_text("")
+        self.lines([{"kind": "did", "words": "Checked all five tools from outside; each answered."}])
         self.assertEqual(self.run_pass(), 0)
-        folder = self.company / "passes/account"
+        self.assertEqual(self.posted(), [])
+        self.assertTrue(all(item["published_at"] is None for item in self.ledger()["items"]))
+        self.assertIn('"result": "tool_unknown"', (self.company / "passes/account/publish.log").read_text())
+
+        (self.company / "door-closed").unlink()
+        self.run_pass()
+        words = [item["words"] for call in self.posted() for item in call["items"]]
+        self.assertEqual(sum(w.startswith("Checked all five tools") for w in words), 1)
+        self.assertEqual(len(words), 3)
+        self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+
+    def test_held_passes_collect_without_attempting_and_admission_drains_eligible_days(self):
+        self.lines([{"kind": "did", "words": "Checked the recorder site."}])
+        policy = self.company / "pass-policy.json"
+        attempts = self.company / "attempts"
+        self.assertEqual(self.run_pass(status=3), 3)
+        policy.write_text('{"publish_daily_account":"true"}')
+        self.assertEqual(self.run_pass(), 0)
+        self.assertFalse(attempts.exists())
         ledger = self.ledger()
-        # Model an acknowledgement retained from the preceding caller.
-        ledger["items"][0]["published_at"] = ledger["items"][0]["at"]
-        (folder / (ledger["date"] + ".json")).write_text(json.dumps(ledger))
+        self.assertEqual(len(ledger["items"]), 3)
+        self.assertTrue(all(item["published_at"] is None for item in ledger["items"]))
 
+        old_day = (datetime.now(timezone.utc) - timedelta(days=6)).date().isoformat()
+        expired = self.company / "passes/account" / f"{old_day}.json"
+        expired.write_text(json.dumps({**ledger, "date": old_day}))
+        self.admit()
         self.assertEqual(self.run_pass(), 0)
-        items = self.ledger()["items"]
-        self.assertEqual(items[:-1], ledger["items"])
-        self.assertIsNone(items[-1]["published_at"])
-        self.assertFalse((self.company / "business-calls").exists())
+        self.assertEqual({call["date"] for call in self.posted()}, {ledger["date"]})
+        self.assertEqual(sum(len(call["items"]) for call in self.posted()), 4)
+        self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+        self.assertEqual(json.loads(expired.read_text())["items"], ledger["items"])
+
+        policy.unlink()
+        sent = attempts.read_bytes()
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual(attempts.read_bytes(), sent)
+        self.assertEqual(sum(item["published_at"] is None for item in self.ledger()["items"]), 1)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import { pollIncidentNotes } from './incident-note-work.mjs';
 import { collectDraftWork } from './draft-work-source.mjs';
 import { collectSpoolWork } from './spool-source.mjs';
 import { watchTools } from './health.mjs';
-import { nextWork, queueWakes } from './wakes.mjs';
+import { nextWork, queueRequests, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
@@ -133,10 +133,9 @@ async function run(file) {
      }
      continue;
     }
-    // Admission can change when an ordinary adoption or a sponsor grant finishes.
-    // Reload only this routing field. No availability change creates a work item.
-    const admissions = (await privateJson(file)).specialists;
-    const queued = queueWakes(handover, events);
+    const settings = await privateJson(file);
+    const admissions = settings.specialists;
+    const queued = queueRequests(handover, queueWakes(handover, events));
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');

@@ -8,8 +8,8 @@ run-pass.sh runs this after each pass's agent ends, still holding passes/.lock, 
 2. The agent's lines from passes/<PASS_ID>.account.json, {"items": [{"kind", "words", "evidence"?}]}, each checked here.
 3. Both merge into passes/account/<YYYY-MM-DD>.json (the pass's UTC day), keyed by kind and words: a repeated pass, a
    resumed pass or a restart that writes the same line adds nothing.
-4. Lines not yet on the Business go to its account door. The door upserts by key, so a resend after a crash is harmless.
-   A refusal leaves them pending for the next pass. No line is ever mailed.
+4. If company policy admits publication, eligible pending lines go to the Business's account door.
+   The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
 
 The log records counts and refusal codes, never the words.
 """
@@ -31,7 +31,9 @@ EVIDENCE_MAX = 120
 ITEMS_PER_PASS = 20
 ITEMS_PER_DAY = 60
 POST_BATCH = 40
-DAYS_KEPT = 7
+# The Business accepts writes for this inclusive window around the current UTC day.
+POST_DAYS_PAST = 2
+POST_DAYS_AHEAD = 1
 PASS_ID = re.compile(r"^(?:manager|specialist)-(\d{8})T(\d{6})Z$")
 # Owner-facing words carry no link, address, phone number or anything shaped like a key; the Business checks again.
 LINK = re.compile(r"(?i)\b(?:https?://|www\.)|\b[\w.-]+\.(?:com|net|org|io|dev|app)/\S")
@@ -147,6 +149,17 @@ def merge(ledger_path, day, lines, log):
     return added
 
 
+def publication_admitted(company):
+    policy = company / "pass-policy.json"
+    if policy.is_symlink() or not policy.is_file():
+        return False
+    try:
+        settings = json.loads(policy.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(settings, dict) and settings.get("publish_daily_account") is True
+
+
 def post(company, folder, day, pass_id, entries):
     """One account.post call through the company's paired rer; returns (ok, code, refused path)."""
     args = {"date": day, "pass": pass_id,
@@ -177,11 +190,12 @@ def post(company, folder, day, pass_id, entries):
 def publish(company, folder, now, log):
     """Post each day's pending lines, a pass at a time. A refused line is set aside by reason and the rest retried; a refused
     pass waits; any other refusal (the door, the computer, a pause) stops until the next pass."""
-    oldest = (now - timedelta(days=DAYS_KEPT)).strftime("%Y-%m-%d")
+    oldest = (now - timedelta(days=POST_DAYS_PAST)).strftime("%Y-%m-%d")
+    newest = (now + timedelta(days=POST_DAYS_AHEAD)).strftime("%Y-%m-%d")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     for ledger_path in sorted(folder.glob("????-??-??.json")):
         day = ledger_path.stem
-        if day < oldest:
+        if not oldest <= day <= newest:
             continue
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
         by_pass = {}
@@ -231,7 +245,10 @@ def main(argv):
     lines += agent_lines(company, pass_id, at, log)
     added = merge(folder / f"{day}.json", day, lines, log)
     log({"date": day, "added": added})
-    log({"publication": "held"})
+    if publication_admitted(company):
+        publish(company, folder, now, log)
+    else:
+        log({"publication": "held"})
     return 0
 
 

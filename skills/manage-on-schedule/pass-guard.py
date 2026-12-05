@@ -10,9 +10,11 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-# The hook runs with Python's isolated mode, which omits sibling modules from sys.path.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The hook runs in isolated mode. Only add the two harness module directories.
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "decide"))
+from policy_revision import valid_binding
 from release_commands import release_mutations
 
 
@@ -151,7 +153,17 @@ class Guard:
             need = json.loads(text)
         except (OSError, ValueError):
             return "write the decision's JSON file first, then report it with --need @file in its own command"
-        if not (isinstance(need, dict) and need.get("kind") == "decision" and set(need) <= DECISION_FIELDS
+        fields = DECISION_FIELDS
+        if isinstance(need, dict) and need.get("class") == "cutover":
+            fields = fields | {"plan"}
+        elif isinstance(need, dict) and need.get("class") == "policy_revision":
+            if not valid_binding(need.get("policy_revision")):
+                return "bind the complete proposed policy to its Business, owner, current base and document digest"
+            if not all(isinstance(need.get(field), str) and need[field].strip()
+                       for field in ("words", "action", "because", "default")):
+                return "give the policy question, action, reason and recommended answer"
+            fields = fields | {"policy_revision"}
+        if not (isinstance(need, dict) and need.get("kind") == "decision" and set(need) <= fields
                 and isinstance(need.get("class"), str) and isinstance(need.get("request_id"), str)
                 and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", need["request_id"])):
             return "a scheduled pass asks only Today decisions with a class and a stable request_id"
@@ -188,7 +200,7 @@ class Guard:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]*)?\s*", report):
                 continue
             states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
-            if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args|input)\b", report):
+            if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args(?:[-_]file)?|input)\b", report):
                 return "use a started or working Business report without sign-in"
             if re.search(r"--need\b", report) and (rule := self.decision(report, cwd)):
                 return rule
@@ -215,7 +227,7 @@ class Guard:
         if old_service and http_write:
             return "old tools are GET or HEAD only"
         if OWNER_ACTION.search(compact) and (not urls or http_write):
-            return "leave cutovers, provider keys and payments to the owner"
+            return "move a live name only with skills/cut-over; leave provider keys and payments to the owner"
         if re.search(r"\b(?:git\s+(?:-C\s+\S+\s+)?push|gh\s+(?:repo\s+create|release\s+(?:create|upload))|scp|sftp)\b", compact):
             return "keep the company's material in its folder and its existing hosting account"
         if re.search(r"\b(?:rer\s+business\s+call|curl|wget)\b", compact) and re.search(
