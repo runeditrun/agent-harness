@@ -4,33 +4,34 @@ const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
-const askWakeMs = 5_000;
 const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+function queueWake(events, reason, at, cursor = reason) {
+ if (typeof at !== 'string') return events;
+ const time = Date.parse(at);
+ if (!Number.isFinite(time) || new Date(time).toISOString() !== at || time <= (events.seen[cursor] ?? -Infinity)) return events;
+ const pending = events.pending.some(row => row.reason === reason && row.at === at)
+  ? events.pending : [...events.pending, { reason, at }];
+ return { ...events, seen: { ...events.seen, [cursor]: time }, pending };
+}
+
 export function queueWakes(handover, events) {
+ const independent = Object.hasOwn(handover, 'independent_new_work_at');
  let updated = events;
  for (const row of list(handover.wake)) {
-  if (!eventKinds.has(row?.reason) || typeof row.at !== 'string') continue;
-  const time = Date.parse(row.at);
-  if (!Number.isFinite(time) || new Date(time).toISOString() !== row.at) continue;
-  const { reason, at } = row;
-  // The Business retains the latest timestamp for each reason. A read never acknowledges it.
-  if (time <= (updated.seen[reason] ?? -Infinity)) continue;
-  updated = {
-   ...updated,
-   seen: { ...updated.seen, [reason]: time },
-   pending: [...updated.pending, { reason, at }],
-  };
+  if (!eventKinds.has(row?.reason) || (independent && row.reason === 'new_work')) continue;
+  updated = queueWake(updated, row.reason, row.at);
  }
- return updated;
+ if (!independent) return updated;
+ // An offline starter can still see pre-upgrade work, using the same checkpoint as an old handover.
+ updated = queueWake(updated, 'new_work', handover.legacy_new_work_at);
+ // The legacy checkpoint can be newer than an independent signal.
+ return queueWake(updated, 'new_work', handover.independent_new_work_at, 'independent_new_work');
 }
 
 // Each open request the Business lists queues one pass, once, by its id: a repeated handover, a second wake or a restart
 // adds nothing. A request another computer is working on is left to it. A request the Business no longer lists (closed by
 // any session or computer) is forgotten and its queued pass dropped. The queue holds ids and times only, never the words.
-// The Business writes a new_work wake in the same batch as each ask (requests/store.ts askRequest: the wake's time is the
-// ask's, give or take its own write): that wake is the request's own, so it starts no second, generic pass. A new_work
-// at any other time is other new work and stays queued.
 export function queueRequests(handover, events) {
  const listed = list(handover.requests).filter(row => requestId.test(row?.id ?? '') && typeof row.asked_at === 'string'
   && !(row.state === 'working' && row.taken_by_this_computer === false));
@@ -43,9 +44,6 @@ export function queueRequests(handover, events) {
   requests[id] = asked_at;
   pending.push({ reason: 'owner_request', id, at: asked_at });
  }
- const asks = listed.map(row => Date.parse(row.asked_at));
- const ownWake = row => row.reason === 'new_work' && asks.some(at => Date.parse(row.at) - at >= -askWakeMs && Date.parse(row.at) - at <= askWakeMs);
- for (let index = pending.length - 1; index >= 0; index--) if (ownWake(pending[index])) pending.splice(index, 1);
  const same = pending.length === events.pending.length && pending.every((row, index) => row === events.pending[index])
   && Object.keys(requests).length === Object.keys(before).length;
  return same ? events : { ...events, requests, pending };
