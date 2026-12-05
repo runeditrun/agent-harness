@@ -1,11 +1,17 @@
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { nativeJson } from './native-draft.mjs';
+import { packageDigest } from './rer-package.mjs';
 import { currentCustody } from './spool-installation.mjs';
 
 export const spoolRepository = 'just-every/run-spool';
 export const spoolSource = '5dd732de8c60ec6982b69f0d581c01cecf27d5e6';
 export const spoolScopes = ['spool:evidence','spool:issues','spool:propose'];
+// Public @runeditrun/rer 0.2.202: tag rer-v0.2.202 at 3c7c8d22a43593ec129f20a723bc892568bab3f0, tarball
+// SHA-256 1c2a879beba1b077305b0cbd6268a0823d465431055091124b5b3ef57f8cca1d. `files` is the digest of the
+// tarball's package files, which a clean npm or launcher install of it reproduces.
+export const installerRer = {version:'0.2.202', files:'5e96f9a8fff0bb1361f79105d9efc317db513760e409a415807dc31cc9c72f4f'};
 const contract = {tool:'spool', repository:spoolRepository, selection:'spoolInstallerSetup',
  targetSecret:'SPOOL_INSTALLER_PROJECT_ID', checkDeployment};
 const nativeId = value => typeof value === 'string' && /^[a-zA-Z0-9._:-]{1,200}$/.test(value);
@@ -30,7 +36,8 @@ async function checkDeployment({setup, owner, manager, installation, cli}) {
  const observed = installation.state.selfHost.observedDeployment;
  const {receipt} = owner;
  const entry = ['../bin/rer.mjs','../global/rer.mjs'].some(path => cli.href === new URL(path,cli).href);
- if (pkg.name !== '@runeditrun/rer' || pkg.version !== '0.2.199' || !entry || manager.businessId !== setup.businessId ||
+ if (pkg.name !== '@runeditrun/rer' || pkg.version !== installerRer.version || !entry ||
+     await packageDigest(fileURLToPath(new URL('..', cli))) !== installerRer.files || manager.businessId !== setup.businessId ||
      manager.executorId !== setup.executorId || observed?.sourceSha !== setup.sourceCommit ||
      observed.fingerprint !== receipt.fingerprint || observed.versionId !== receipt.provider.versionId)
   throw Error('Spool deployment or executor changed');
