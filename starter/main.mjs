@@ -135,6 +135,7 @@ async function run(file) {
     }
     const settings = await privateJson(file);
     const admissions = settings.specialists;
+    const managedSpool = Object.hasOwn(settings, 'spoolInstallerSetup');
     const queued = queueRequests(handover, queueWakes(handover, events));
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
@@ -252,10 +253,11 @@ async function run(file) {
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
      const dueRelease = watchConfigured && Date.now() >= nextRelease;
-     const pendingSeat = () => nextSpecialist(config.folder, admissions, specialistRetry, lastSeedTry);
-     let specific = admissions && !setup ? await pendingSeat() : null;
+     const pendingSeat = () => nextSpecialist(config.folder, admissions, specialistRetry, lastSeedTry, managedSpool);
+     let specific = (admissions || managedSpool) && !setup ? await pendingSeat() : null;
      if ((!specific || yieldToOrdinary) && !setup && !event && !reasons.length && !dueRelease &&
-         admissions?.spool?.observeAfter && Date.now() >= nextSpoolPoll) {
+         (managedSpool ? settings.spoolInstallerSetup?.observeAfter : admissions?.spool?.observeAfter) &&
+         Date.now() >= nextSpoolPoll) {
       nextSpoolPoll = Date.now() + toolPollMs;
       const unlock = await takeLock(config);
       if (unlock) {

@@ -39,7 +39,8 @@ if ! mkdir passes/.lock 2>/dev/null; then
   exit 0
 fi
 cleanup_lock() {
-  rm -f "$company/passes/.lock/manager" "$company/passes/.lock/happytohelp-take.json"
+  rm -f "$company/passes/.lock/manager" "$company/passes/.lock/happytohelp-take.json" \
+    "$company/passes/.lock/spool-manager" "$company/passes/.lock/spool-release.json"
   rmdir "$company/passes/.lock"
 }
 trap cleanup_lock EXIT
@@ -71,6 +72,11 @@ pass_id="$seat-$stamp"
 if [ "$seat" = manager ] && [ -n "$starter_settings" ]; then
   if [ "$trigger" != --release ] || [ "$5 $6" = 'happytohelp just-every/run-happytohelp' ]; then
     printf '%s' "$$" > passes/.lock/manager
+  fi
+  if [ "$trigger" = --release ] && [ "$5 $6" = 'spool just-every/run-spool' ]; then
+    printf '%s' "$$" > passes/.lock/spool-manager
+    python3 -I -c 'import json,sys; json.dump(dict(zip(("repository","tag","commit","run_url"),sys.argv[1:])),sys.stdout)' \
+      "${@:6:4}" > passes/.lock/spool-release.json
   fi
 fi
 if [ "$trigger" = --draft-adoption ]; then
@@ -163,6 +169,12 @@ if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ] &&
   if [ ! -f passes/.lock/happytohelp-take.json ] && [ "$trigger" != --release ]; then
     grant_status=$("$starter_node" "$here/../../starter/native-draft-setup.mjs" "$starter_settings" 2>/dev/null) || grant_status="HappyToHelp grant setup unavailable"
     if [ -n "$grant_status" ]; then printf '%s\n' "$grant_status" >> "passes/$pass_id.log"; fi
+  fi
+fi
+if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
+  if [ "$trigger" != --release ] || [ "$5" = spool ]; then
+    spool_status=$("$starter_node" "$here/../../starter/spool-installer.mjs" "$starter_settings" "${@:6:3}" 2>/dev/null) || spool_status="Spool grant setup unavailable"
+    if [ -n "$spool_status" ]; then printf '%s\n' "$spool_status" >> "passes/$pass_id.log"; fi
   fi
 fi
 if [ "$step" = receipt ] && [ "$status" -eq 0 ]; then

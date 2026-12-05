@@ -39,7 +39,7 @@ class Dispositions:
     def key(tool, repository, tag):
         return f"{tool}:{repository.lower()}:{tag}"
 
-    def record(self, tool, repository, tag, sha, retry_at, now, *, refused=False):
+    def record(self, tool, repository, tag, sha, retry_at, now, *, refused=False, taken=False):
         if retry_at is not None:
             try:
                 clear = datetime.strptime(retry_at, UTC).replace(tzinfo=timezone.utc)
@@ -60,9 +60,15 @@ class Dispositions:
                 if tool == "happytohelp" and prior["retry_at"] is None:
                     if not refused or "taken" in prior:
                         return
+                if tool == "spool" and prior["retry_at"] is None:
+                    if taken and prior.get("taken") is not True:
+                        raise ValueError("release already has a final disposition")
+                    return
             state[key] = {"commit": sha, "retry_at": retry_at}
             if refused:
                 state[key]["taken"] = False
+            if taken:
+                state[key]["taken"] = True
             save_state(self.path, state)
 
 

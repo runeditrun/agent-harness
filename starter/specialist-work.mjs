@@ -44,9 +44,10 @@ export async function saveWork(company, handle, item, insert = false) {
 
 // Work discovered through one project must not be reassigned if the seat
 // later points to a different installation, sponsor or project.
-export function spoolSourceBinding(admission) {
+export function spoolSourceBinding(admission, grantId) {
  if (admission?.operation !== 'spool.issues.update') return;
  const fields = [admission.issuer, admission.origin, admission.installationId, admission.businessId, admission.sponsorId, admission.project];
+ if (grantId !== undefined) fields.push('issue-triage', admission.executorId, admission.sourceCommit, grantId);
  if (fields.every(value => typeof value === 'string' && value.length > 0)) {
   return createHash('sha256').update(JSON.stringify(fields)).digest('hex');
  }
@@ -56,13 +57,14 @@ export function draftCursor(key) {
  return createHash('sha256').update(key).digest('hex');
 }
 
-export async function enqueue(company, seed, at, cursor = '', { source, incidentNote = false, draftWork, wakeKey } = {}) {
+export async function enqueue(company, seed, at, cursor = '', { source, installer = false, incidentNote = false, draftWork, wakeKey } = {}) {
  const time = Date.parse(at);
  if (!seeds.has(seed) || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(at) ||
      !Number.isFinite(time) || new Date(time).toISOString() !== (at.includes('.') ? at : at.replace('Z', '.000Z')) ||
      time > Date.now() + (cursor ? 60_000 : 0) || (cursor && !handlePattern.test(cursor))) throw Error('Expected original event UTC');
  at = new Date(time).toISOString();
  if (incidentNote && (!['uptime', 'oncall'].includes(seed) || !cursor)) throw Error('Expected native incident observation');
+ if (installer && !source) throw Error('Installer work requires its source');
  if (source !== undefined && (seed !== 'spool' || !handlePattern.test(source))) throw Error('Expected Spool source');
  // Older queue rows hold caller-generated retry keys. Never promote one to a
  // receiver-bound observation, even if its UTC and cursor happen to match.
@@ -75,7 +77,7 @@ export async function enqueue(company, seed, at, cursor = '', { source, incident
  const handle = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
  await mkdir(folder(company), { recursive: true, mode: 0o700 });
  await saveWork(company, handle, { seed, at, ...(cursor && { cursor }), ...(source && { source }), ...(incidentNote && { incidentNote }),
-  ...(draftWork && { draftWork }), key: wakeKey ?? randomUUID() }, true);
+  ...(draftWork && { draftWork }), ...(installer && { installer }), key: wakeKey ?? randomUUID() }, true);
 }
 
 async function* workHandles(company) {
@@ -92,13 +94,16 @@ export function draftRoute(item, admission) {
  return !Object.hasOwn(admission, 'draftWork') || Boolean(item.receipt);
 }
 
-export async function nextSpecialist(company, admissions, retryTimes, lastSeedTry) {
+export async function nextSpecialist(company, admissions, retryTimes, lastSeedTry, managedSpool = false) {
  let next;
  for await (const handle of workHandles(company)) {
   const retry = retryTimes.get(handle) ?? 0;
   if (retry > Date.now()) continue;
   const item = await readWork(company, handle);
-  if (item.finished || !seeds.has(item.seed) || !admissions?.[item.seed]) continue;
+  if (item.finished || !seeds.has(item.seed)) continue;
+  if (item.seed === 'spool' && (managedSpool || item.installer)) {
+   if (!managedSpool || item.installer !== true) continue;
+  } else if (!admissions?.[item.seed]) continue;
   if (item.incidentNote && !admissions[item.seed].incidentNote) continue;
   if (item.seed === 'happytohelp' && !draftRoute(item, admissions.happytohelp)) continue;
   // Give each tool a turn even when one queue has many inaccessible older jobs.
@@ -122,6 +127,12 @@ async function cli(args) {
   const config = await privateJson(settings);
   if (await realpath(config.folder) !== company) throw Error('Wrong company');
   const seats = config.specialists, seat = seats?.[seed];
+  if (seed === 'spool' && Object.hasOwn(config, 'spoolInstallerSetup')) {
+   const { installerSpoolSeat } = await import('./spool-source.mjs');
+   const { admission, source } = await installerSpoolSeat(config, settings, AbortSignal.timeout(25_000));
+   if (Date.parse(at) < Date.parse(admission.observeAfter)) throw Error('Before Spool admission');
+   return enqueue(company, seed, at, '', { source, installer: true });
+  }
   if (!record(seats) || (Object.keys(seats).length && !(Object.hasOwn(seats, seed) && record(seat)))) throw Error('No private queue selection');
   if (seed === 'happytohelp' && (config.nativeDraftSetup || Object.hasOwn(seat ?? {}, 'draftWork'))) throw Error('Work comes from native intake');
   const source = seed === 'spool' ? spoolSourceBinding(seat) : undefined;
@@ -149,5 +160,5 @@ async function cli(args) {
 }
 
 if (process.argv[1] && await realpath(process.argv[1]).catch(() => '') === fileURLToPath(import.meta.url)) {
- await cli(process.argv.slice(2)).catch(() => { console.error('Specialist work could not be recorded.'); process.exitCode = 1; });
+ cli(process.argv.slice(2)).catch(() => { console.error('Specialist work could not be recorded.'); process.exitCode = 1; });
 }

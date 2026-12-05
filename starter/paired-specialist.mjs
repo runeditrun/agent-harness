@@ -62,11 +62,17 @@ export async function pairedSpecialist(seed, admission, business, signal, readOn
      claims.sub !== sponsorId || claims.act?.sub !== executorId || claims.client_id !== 'rer-business' || !text(claims.consent) ||
      !sameSet(claims.scope?.split(' '), scopes) || !Number.isSafeInteger(claims.exp) || claims.exp * 1000 <= Date.now()) throw Error('Wrong principal');
 
- const rpc = async (method, params) => {
+ const rpc = specialistRpc(json, origin, access.access_token);
+ const methods = await nativeSpecialistMethods(rpc, policyRevision, contract, readOnly);
+ return { ...methods, checkRelease };
+}
+
+export function specialistRpc(json, origin, token) {
+ return async (method, params) => {
   const id = randomUUID(), protocol = '2025-11-25';
   const reply = await json('/mcp', {
    method: 'POST',
-   headers: { Authorization: 'Bearer ' + access.access_token, Origin: origin, 'Content-Type': 'application/json',
+   headers: { Authorization: 'Bearer ' + token, Origin: origin, 'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': protocol, 'Mcp-Method': method,
     ...(params.name && { 'Mcp-Name': params.name }) },
    body: JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: { 'io.modelcontextprotocol/protocolVersion': protocol } } }),
@@ -74,7 +80,9 @@ export async function pairedSpecialist(seed, admission, business, signal, readOn
   if (reply.jsonrpc !== '2.0' || reply.id !== id || reply.error || !reply.result) throw Error('Native refusal');
   return reply.result;
  };
+}
 
+export async function nativeSpecialistMethods(rpc, policyRevision, contract, readOnly = false) {
  const { tools } = await rpc('tools/list', {});
  const invoke = async (name, args, write) => {
   if (write ? readOnly || name !== contract.write : !contract.reads.includes(name)) throw Error('Outside the seat');
@@ -90,5 +98,5 @@ export async function pairedSpecialist(seed, admission, business, signal, readOn
       (decision.company_policy && decision.company_policy.decision !== 'allow')) throw Error('Native outcome held');
   return result.structuredContent;
  };
- return { read: (name, args) => invoke(name, args, false), write: (name, args) => invoke(name, args, true), checkRelease };
+ return { read: (name, args) => invoke(name, args, false), write: (name, args) => invoke(name, args, true) };
 }

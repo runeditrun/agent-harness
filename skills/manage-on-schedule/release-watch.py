@@ -184,6 +184,10 @@ def poll(company, agent, targets, state, defer_passes=False):
                 if defer_passes:
                     waiting = True
                     continue
+                if spool_watch(target):
+                    save_state(state.with_name("spool-verified-release.json"), {
+                        "repository": repository, "tag": tag, "commit": sha, "run_url": run_url,
+                    })
                 result = subprocess.run([
                     "/bin/bash", str(runner), str(company), agent, "--user",
                     "--release", tool, repository, tag, sha, run_url,
@@ -223,6 +227,23 @@ def release_target(targets, tool, tag, sha):
     return target
 
 
+def spool_watch(target):
+    return (target["tool"] == "spool" and target["repository"] == "just-every/run-spool"
+            and target["workflow"] == "verify.yml" and target["event"] == "push")
+
+
+def finish_spool(company, target, tag, sha, dispositions):
+    manager = os.environ.get("MANAGER_RUNNER_PID")
+    lock = company / "passes/.lock"
+    notice = json.loads((lock / "spool-release.json").read_text())
+    verified = json.loads((lock.parent / "spool-verified-release.json").read_text())
+    if (not manager or (lock / "spool-manager").read_text() != manager
+            or not spool_watch(target) or notice != verified
+            or (notice["repository"], notice["tag"], notice["commit"]) != (target["repository"], tag, sha)):
+        raise ValueError("Spool take requires its verified ordinary release pass")
+    dispositions.record("spool", target["repository"], tag, sha, None, datetime.now(timezone.utc), taken=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("company", type=Path)
@@ -236,7 +257,7 @@ def main():
                       help="record a manager's final release disposition")
     mode.add_argument("--release-ready", nargs=4, help=argparse.SUPPRESS)
     finish = parser.add_mutually_exclusive_group()
-    finish.add_argument("--taken", action="store_true", help="verify the selected serving HappyToHelp take at pass completion")
+    finish.add_argument("--taken", action="store_true", help="confirm the selected serving HappyToHelp or Spool take")
     finish.add_argument("--reconcile-taken", action="store_true", help="recheck an unclassified legacy final against current serving evidence")
     args = parser.parse_args()
     if (args.taken or args.reconcile_taken) and not args.finish_release:
@@ -261,7 +282,9 @@ def main():
             retry_at = args.hold_release[3] if args.hold_release else None
             target = release_target(targets, tool, tag, sha)
             subject = (tool, target["repository"].lower(), tag)
-            if args.taken or args.reconcile_taken:
+            if args.taken and tool == "spool":
+                finish_spool(company, target, tag, sha, dispositions)
+            elif args.taken or args.reconcile_taken:
                 happytohelp_take.request(company, subject, sha, args.reconcile_taken)
             else:
                 dispositions.record(*subject, sha, retry_at, datetime.now(timezone.utc),

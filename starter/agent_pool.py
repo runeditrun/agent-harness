@@ -91,11 +91,14 @@ def run(settings, prefix, command):
             result = subprocess.run(command or setup_command(kind, binary, model),
                                     input=prompt, stdout=log, stderr=subprocess.STDOUT, env=env)
             if result.returncode == 0:
-                if command is None and config.get("nativeDraftSetup"):
+                if command is None:
                     # Setup still owns passes/.lock. Keep the private client outside the provider.
-                    with open(f"{prefix}.log", "ab") as summary:
-                        subprocess.run([config["node"], Path(__file__).with_name("native-draft-setup.mjs"), settings],
-                                       stdout=summary, stderr=subprocess.DEVNULL, check=False)
+                    for selection, script in (("nativeDraftSetup", "native-draft-setup.mjs"),
+                                              ("spoolInstallerSetup", "spool-installer.mjs")):
+                        if config.get(selection):
+                            with open(f"{prefix}.log", "ab") as summary:
+                                subprocess.run([config["node"], Path(__file__).with_name(script), settings],
+                                               stdout=summary, stderr=subprocess.DEVNULL, check=False)
                 return 0
             if result.returncode < 0:
                 return 128 - result.returncode

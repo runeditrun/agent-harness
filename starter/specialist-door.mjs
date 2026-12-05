@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { call } from './processes.mjs';
 import { prepareIncidentNote } from './incident-note-work.mjs';
 import { nativeSeat } from './paired-specialist.mjs';
+import { installerSpoolSeat } from './spool-source.mjs';
 import { prepareNativeWork } from './native-specialist-work.mjs';
 import { observeCut } from './draft-cut.mjs';
 import { specialistGrant } from './draft-installer-authority.mjs';
@@ -54,17 +55,25 @@ async function offeredJob(seed, admission, business, signal) {
 
 async function prepare(company, handle, config, item) {
  const admission = config.specialists?.[item.seed];
- if (!admission || !seeds.has(item.seed) || item.finished) return;
+ const managedSpool = item.seed === 'spool' && Object.hasOwn(config, 'spoolInstallerSetup');
+ if ((managedSpool || item.installer) && !(managedSpool && item.installer === true)) return;
+ if ((!admission && !managedSpool) || !seeds.has(item.seed) || item.finished) return;
  const signal = AbortSignal.timeout(25_000);
  const business = (name, args) => call(config, name, args, signal);
  const running = async () => (await business('read_handover')).stopped === false;
  if (!await running()) return;
  // A native note and a Business watch may observe the same alert. A note
  // always requires its separate admission, including while reporting a receipt.
- if (item.incidentNote && !admission.incidentNote) return;
+ if (item.incidentNote && !admission?.incidentNote) return;
  if (item.seed === 'happytohelp' && !draftRoute(item, admission)) return;
  if (item.receipt && !Object.hasOwn(item, 'draftWork')) return JSON.stringify(item.receipt);
  if (item.incidentNote) return prepareIncidentNote({ company, handle, item, seat: admission, running, signal });
+ if (managedSpool) {
+  if (item.runner || !item.source) return;
+  const refreshInstaller = () => installerSpoolSeat(config, process.env.RER_STARTER_SETTINGS, signal);
+  const installer = await refreshInstaller();
+  return prepareNativeWork({company, handle, item, admission:installer.admission, business, running, signal, installer, refreshInstaller});
+ }
  if (nativeSeat(item.seed, admission)) {
   if (item.runner) return; // A delegated job may already have used its key.
   return prepareNativeWork({ company, handle, item, admission, business, running, signal });

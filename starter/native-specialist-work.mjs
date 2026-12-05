@@ -20,9 +20,10 @@ async function observation(company, admission, item, business, signal) {
  if (matches.length === 1) return matches[0];
 }
 
-export async function prepareNativeWork({ company, handle, item, admission, business, running, signal }) {
- if (item.source && item.source !== spoolSourceBinding(admission)) return;
- const door = await pairedSpecialist(item.seed, admission, business, signal);
+export async function prepareNativeWork({ company, handle, item, admission, business, running, signal, installer, refreshInstaller }) {
+ if (installer ? item.installer !== true || item.source !== installer.source || Date.parse(item.at) < Date.parse(admission.observeAfter)
+     : item.installer || (item.source && item.source !== spoolSourceBinding(admission))) return;
+ const door = installer ? installer.door : await pairedSpecialist(item.seed, admission, business, signal);
  const uptime = () => observation(company, admission, item, business, signal);
  if (item.seed === 'lamp' && !item.cursor) {
   // A manager's independent timestamp and the ordinary watch can rediscover
@@ -34,7 +35,7 @@ export async function prepareNativeWork({ company, handle, item, admission, busi
   }
   return;
  }
- const binding = createHash('sha256').update(JSON.stringify([item.seed, admission.operation, admission.origin,
+ const binding = installer?.source ?? createHash('sha256').update(JSON.stringify([item.seed, admission.operation, admission.origin,
   admission.issuer, admission.installationId, admission.businessId, admission.sponsorId, admission.executorId,
   admission.project, admission.sourceCommit])).digest('hex');
  if (item.intent && (item.bound !== binding || Date.now() >= item.firstAttempt + replayMs)) return;
@@ -42,14 +43,22 @@ export async function prepareNativeWork({ company, handle, item, admission, busi
   if (name !== admission.operation || Object.hasOwn(args, 'idempotency_key')) throw Error('Invalid write');
   const intent = { name, args };
   if (item.intent && !isDeepStrictEqual(item.intent, intent)) throw Error('Unresolved prior write');
-  await door.checkRelease();
-  const current = (await privateJson(process.env.RER_STARTER_SETTINGS)).specialists?.[item.seed];
-  if (!isDeepStrictEqual(current, admission) || !await running()) throw Error('Admission withdrawn');
+  let writer = door;
+  if (installer) {
+   const current = await refreshInstaller();
+   if (current.source !== installer.source || !isDeepStrictEqual(current.admission, admission) || !await running()) throw Error('Admission withdrawn');
+   writer = current.door;
+  } else {
+   await door.checkRelease();
+   const settings = await privateJson(process.env.RER_STARTER_SETTINGS);
+   if ((item.seed === 'spool' && Object.hasOwn(settings, 'spoolInstallerSetup')) ||
+       !isDeepStrictEqual(settings.specialists?.[item.seed], admission) || !await running()) throw Error('Admission withdrawn');
+  }
   if (!item.intent) {
    item = { ...item, bound: binding, firstAttempt: Date.now(), intent };
    await saveWork(company, handle, item);
   }
-  return door.write(name, { ...args, idempotency_key: item.key });
+  return writer.write(name, { ...args, idempotency_key: item.key });
  };
  const run = item.seed === 'lamp' ? runLamp : runSpool;
  const receipt = await run({ admission, item, callTool: door.read, mutate, uptime });
