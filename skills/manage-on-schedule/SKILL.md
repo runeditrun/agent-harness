@@ -45,7 +45,8 @@ its policy, and the host owner's jobs outside the pass.
 
 - Send no mail or messages to real people. Leave invitations, outside delivery proofs, SendGrid and Twilio alone,
   including their bindings during a roll. Keep the company's existing down-alert heartbeat.
-- Leave live cutovers, DNS, Worker routes and custom domains to the owner. Read old tools with GET or HEAD. Leave
+- Change a live name (DNS, Worker routes, custom domains) only through `skills/cut-over/cutover.py apply` or
+  `restore` for a plan the owner answered yes on Today; never call those APIs directly. Read old tools with GET or HEAD. Leave
   hosts the company marks untouched alone, including reads.
 - Leave payments, new provider accounts and keys, passwords and legal commitments to the owner. Use temporary
   credentials through the Business's existing grant.

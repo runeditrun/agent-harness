@@ -15,3 +15,4 @@ jobs:
           npm ci --prefix starter/fixtures --ignore-scripts
           node --test starter/*.test.mjs
           python3 -m unittest discover -s skills/manage-on-schedule/fixtures -p 'test_*.py'
+          python3 -m unittest discover -s skills/cut-over/fixtures -p 'test_*.py'

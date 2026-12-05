@@ -35,7 +35,9 @@ description: Move a company's records, people, rules and subscribers through the
 
 ## Switch
 
-Prepare the last catch-up, exact setting, window and undo for [the company's decision](../decide/SKILL.md). Once
-authorised, lower any relevant DNS TTL ahead of time. Take a fresh restore point, catch up, make the recorded change
+Prepare the last catch-up, exact setting, window and undo for [the company's decision](../decide/SKILL.md). When the
+switch moves a name customers use (DNS, a Worker route, a custom domain), plan, rehearse, ask and apply it with
+[cut-over](../cut-over/SKILL.md). Keep the observed DNS settings intact for that plan. Take a fresh restore point,
+catch up, make the recorded change
 and prove the customer paths signed out. Undo on failure if it cannot be resolved within the window. Keep the source
 readable for the agreed period (default 30 days). Record any remaining work and its preconditions.

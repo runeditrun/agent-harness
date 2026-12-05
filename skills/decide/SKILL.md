@@ -30,8 +30,9 @@ the company; the person sets direction and carries the risks only they can carry
   `python3 -I pack/skills/decide/answers.py RECORD asked need.json` and
   `rer business call session.report --session <pass id> --state working --words "…" --need @need.json`.
   The answer's `decision` says the card's state: `answer` null means it waits on Today; `always` means a standing answer
-  already covers it, so act now. A provider sign-in, payment, legal step or cutover outside a pass uses its own
-  `--need` kind with a `page`; `company_review` names its `rule`. Unattended passes ask only Today decisions, at most
+  already covers it, so act now (never for `cutover`). A provider sign-in, payment or legal step outside a pass uses its
+  own `--need` kind with a `page`; moving a name customers use is a Today decision of class `cutover` that
+  [cut-over](../cut-over/SKILL.md) prepares; `company_review` names its `rule`. Unattended passes ask only Today decisions, at most
   three new ones a day (the command guard counts them); keep the rest in the record for the next day.
 - **Once**: read the record and the open needs first; never ask again unless something it depends on changed. While it
   waits, everything else goes on and the waiting tool says so in its row. One batch a day, except a provider click that
@@ -49,6 +50,10 @@ for cards this computer raised. On that wake and on every pass, before other wor
    would see it, and record it. For `no`, leave things as they are. Either way, then run
    `python3 -I pack/skills/decide/answers.py RECORD acted CLASS REQUEST_ID ANSWER "<what changed, and where to see it>"`.
    It refuses a second act on the same answer, so a repeated wake, a restart or a later pass never does it twice.
+   A `cutover` card is the exception to acting on `always` or `covered`: only its own `yes` moves the name, through
+   `cutover.py apply` ([cut-over](../cut-over/SKILL.md)). For `always` or `covered` move nothing, record it acted as not
+   moved, and tell the person in the report that Always cannot approve moving a name and that removing that rule on
+   Today lets the move be asked again.
 3. Say what the answer changed in the pass's working report. `always` also becomes a standing answer below.
 
 A Today answer is the company's decision for the agents; it is not a confirmed agent policy revision. Work a tool's door
