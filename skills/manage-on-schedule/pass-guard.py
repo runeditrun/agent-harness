@@ -10,8 +10,12 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
+# The hook runs in isolated mode. Only add the two harness module directories.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "decide"))
 from policy_revision import valid_binding
+from release_commands import release_mutations
 
 
 MAIL = re.compile(
@@ -25,12 +29,6 @@ OWNER_ACTION = re.compile(
     r"|\b(?:wrangler\s+)?(?:secret\s+(?:put|bulk|delete)|(?:api-)?token\s+create)\b"
     r"|/zones/[^\s'\"/]+/(?:dns_records|workers/routes)|/workers/domains\b"
     r"|/user/tokens\b|/accounts/[^\s'\"/]+/tokens\b"
-)
-DEPLOY = re.compile(
-    r"\b(?:rer\s+(?:(?:--\S+\s+)*deploy|pnpm\s+(?:run\s+)?deploy)"
-    r"|(?:wrangler|npm|pnpm|bun|yarn)\s+(?:(?:run|exec)\s+)?(?:deploy|publish|rollback)"
-    r"|wrangler\s+versions\s+(?:upload|deploy))\b"
-    r"|/workers/scripts/[^/\s'\"?]+(?:/(?:versions|deployments))?\b"
 )
 HTTP_MUTATION = re.compile(
     r"(?i)(?:^|\s)(?:-[A-Za-z]*X\s*|--(?:request|method)(?:=|\s+))['\"]?(?:POST|PUT|PATCH|DELETE|CONNECT|TRACE)\b"
@@ -88,16 +86,16 @@ class Guard:
         self.settings = company / "pass-policy.json"
         self.config = json.loads(self.settings.read_text()) if self.settings.exists() else {}
 
-    def roll(self, command, cwd):
-        match = re.search(r"(?:^|\s)MANAGER_ROLL=([A-Za-z0-9_-]+)\b", command)
-        if not match:
+    def roll(self, command, cwd, context):
+        selections = re.findall(r"(?:^|\s)MANAGER_ROLL=([A-Za-z0-9_-]+)(?=\s|$)", command)
+        if len(selections) != 1:
             return "identify the tool with MANAGER_ROLL and record its restore point before deploying"
-        tool = match[1]
+        tool = selections[0]
         tools = self.config.get("tools", {})
         if tools and tool not in tools:
             return "use the tool id in the company policy"
         entry = tools.get(tool, {})
-        location = f"{cwd} {command}".lower()
+        location = f"{cwd} {context}".lower()
         for other, config in tools.items():
             if other != tool and any(ref.lower() in location for ref in config.get("references", [])):
                 return "deploy one tool and use its own restore point"
@@ -113,11 +111,9 @@ class Guard:
                 return "the tool has an active data move"
         book = self.record / entry.get("runbook", f"tools/{tool}.md")
         marker = f"Manager restore point {self.session}: "
-        if not book.is_file() or not any(
-            line.startswith(marker) and len(parts := line[len(marker):].split(";", 2)) == 3
-            and all(part.strip() for part in parts)
-            for line in book.read_text().splitlines()
-        ):
+        entries = [line[len(marker):].split(";", 2) for line in book.read_text().splitlines()
+                   if line.startswith(marker)] if book.is_file() else []
+        if not entries or len(entries[-1]) != 3 or not all(part.strip() for part in entries[-1]):
             return "record the running version, state restore point and undo in the runbook before deploying"
         if SECRET_NAMES.search(command):
             return "keep Twilio and SendGrid bindings out of the roll"
@@ -130,6 +126,17 @@ class Guard:
                 return "use an absolute, existing deploy env file"
             if re.search(r"(?m)^\s*(?:export\s+)?(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\s*=", path.read_text()):
                 return "keep Twilio and SendGrid bindings out of the deploy env file"
+        if "publisher_putback" in entry:
+            verifier = entry["publisher_putback"]
+            if not isinstance(verifier, str) or not verifier:
+                return "configure the company's publisher packet verifier"
+            identity = re.fullmatch(r"v?(\d+\.\d+\.\d+)\s+([a-f0-9]{40})(?:[ ,].*)?", entries[-1][0].strip())
+            if not identity:
+                return "start this pass's running version with its release and full source commit"
+            check = subprocess.run([sys.executable, "-IB", str(self.company / verifier), tool, *identity.groups()],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if check.returncode:
+                return "the company's verified publisher packet is unavailable for this tool and serving release"
         return None
 
     def decision(self, report, cwd):
@@ -243,8 +250,11 @@ class Guard:
                     re.search(pattern, w) for w in words[index + 1:] for pattern in self.config.get("protected_tree_patterns", [])
                 ):
                     return "use exact authorised capture paths; never list, move or remove the protected trees"
-        if DEPLOY.search(compact) and ("--dry-run" not in compact or http_write) and (not urls or http_write or re.search(r"\brer\s+deploy\b", compact)):
-            return self.roll(compact, cwd)
+        for invocation, has_tool in release_mutations(compact, HTTP_MUTATION):
+            if not has_tool:
+                return "identify the tool with MANAGER_ROLL and record its restore point before deploying"
+            if rule := self.roll(invocation, cwd, compact):
+                return rule
         return None
 
     def check(self, event):

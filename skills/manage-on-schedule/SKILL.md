@@ -132,6 +132,14 @@ The owner asks the company's agents for something in the Business. `read_handove
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
   signed-out customer page. On a standalone tool, record how to restore both release and state.
+- When the tool's pass policy names a `publisher_putback` verifier, read the serving version and full source
+  commit independently and start this pass's restore line with `v<version> <full commit>`. Keep the fresh state
+  point and schema-compatible undo in the next two fields. Identify both migrations and deployments with
+  `MANAGER_ROLL=<tool id>`. Immediately before either mutation the guard runs the company-provisioned Python
+  verifier with the selected tool, version and commit. It must open the retained bytes and match them to the
+  independently pinned publisher digest and serving identity. A missing or failed match holds this tool.
+  Keep the verifier and its inputs under the company's protected paths. After a serving change refresh the
+  company's protected binding from the new serving readback and publisher handoff before the next roll.
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
