@@ -76,8 +76,10 @@ the evidence. You write it from this pass only. Before you end, write `passes/<p
   and how it ended). Writing a line an earlier pass of the day already wrote adds nothing; write what changed as a new
   line.
 
-After the pass the runner checks each line, adds it to `passes/account/<UTC date>.json` and publishes what is new to the
-Business's account door. A refused line is logged by reason in `passes/account/publish.log` and left out.
+After the pass the runner checks each line and adds it to the private `passes/account/<UTC date>.json` ledger. When
+company policy admits publication, the runner sends pending lines within the Business's write window (two UTC days
+ago through tomorrow). Older pending lines stay in the private ledger. A refused line is logged by reason in
+`passes/account/publish.log`.
 
 ## Owner requests
 
@@ -176,6 +178,11 @@ request ids the company holds back: the guard refuses a Today decision naming on
 absent). Its `tools` entries give the
 record-relative `runbook`, deploy `references` and `move_markers` (absolute or company-relative). A present marker
 is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
+
+Daily account publication defaults to held. The operator can set `"publish_daily_account": true` in
+`pass-policy.json` under `passes/.lock` after confirming the Business serves the account door, migration 216 is
+applied and this computer is its designated company executor. Removing the flag or setting it to `false` under the
+same lock holds publication with local collection still active. Hold it before putting back an older Business release.
 
 `release-watch.json` names the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename,
 verification `event` and the installed stable tag as `after`. A hosted workflow that already runs the pass directly
