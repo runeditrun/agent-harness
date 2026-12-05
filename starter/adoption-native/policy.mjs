@@ -41,11 +41,11 @@ export function adoptedSeat(row, context, start, end) {
  const policy = JSON.parse(row?.envelope ?? 'null');
  if (!policy) throw new AdoptionHold('revision 1 adoption pending');
  if (policy.paused === true || row.local_pause === 1) throw new AdoptionHold('native policy paused');
- if (row.settings_stop === 1) throw new AdoptionHold('native Stop set');
- if (row.settings_stop !== 0) throw new AdoptionHold('native Stop unknown');
+ if (row.active_stop === 1) throw new AdoptionHold('native Stop set');
+ if (row.active_stop !== 0) throw new AdoptionHold('native Stop unknown');
  if (policy.v !== 1 || policy.revision !== 1 || !Number.isSafeInteger(policy.seq) || policy.seq < 0 ||
      policy.iss !== context.issuer || policy.aud !== context.origin || policy.sub !== context.installationId ||
-     policy.business !== context.businessId || policy.paused !== false || row.local_pause !== 0 || row.settings_stop !== 0 ||
+     policy.business !== context.businessId || policy.paused !== false || row.local_pause !== 0 ||
      row.sponsor_matches !== 1 || !nativeId(row.workspace) || !nativeId(row.sponsor) ||
      !Number.isSafeInteger(row.observed_at) || !Number.isSafeInteger(policy.iat) || !Number.isSafeInteger(policy.exp * 1000) ||
      typeof policy.exp !== 'number' || !Number.isSafeInteger(policy.exp) || policy.exp <= policy.iat ||

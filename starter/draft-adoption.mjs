@@ -21,7 +21,7 @@ export async function selectAdoptedSeat(config, file, signal) {
  if (specialists !== undefined && (!specialists || typeof specialists !== 'object' ||
      Array.isArray(specialists) || !Object.keys(specialists).length)) throw Error('Specialist admission held');
 
- const {accountId, principalId, expiresAt} = await readAdoptedSeat(config,file,signal);
+ const {accountId, principalId, expiresAt, confirmBusiness} = await readAdoptedSeat(config,file,signal);
  const receiver = {origin:release.origin, issuer:config.origin, installationId:release.installationId,
   accountId, principalId, version:'0.4.67', sourceCommit};
  const setup = {...receiver, installer:{job:'support-drafts',agentId:'company-manager',
@@ -37,7 +37,7 @@ export async function selectAdoptedSeat(config, file, signal) {
  await checkCurrent();
  if (config.nativeDraftSetup !== undefined || specialists?.happytohelp !== undefined) {
   if (!saved || !equal(config.nativeDraftSetup,setup) || !equal(specialists?.happytohelp,seat)) throw Error('Different seat selected');
-  return {config,expiresAt};
+  return {config,expiresAt,confirmBusiness};
  }
  if (!saved && await optionalPrivate(join(directory,'native-draft-grant.json'))) throw Error('Different grant retained');
  if (!saved && await optionalPrivate(join(directory,'native-draft-installer','request.json'))) throw Error('Installer attempt retained');
@@ -55,5 +55,5 @@ export async function selectAdoptedSeat(config, file, signal) {
   await checkCurrent();
   await rename(temp,file);
  } finally { await rm(temp,{force:true}); }
- return {config:selected,expiresAt};
+ return {config:selected,expiresAt,confirmBusiness};
 }

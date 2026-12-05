@@ -27,7 +27,7 @@ async function setupGrant() {
  const passDirectory = join(config.folder,'passes');
  const activeFile = join(passDirectory,'native-draft-grant.json');
  const signal = AbortSignal.timeout(120_000);
- let expiresAt;
+ let adoptionAuthority;
  if (adoption) {
   if (!armed) throw Error();
   notice.pop();
@@ -35,7 +35,8 @@ async function setupGrant() {
   if (!await optionalPrivate(activeFile) && await optionalPrivate(join(stage,'request.json')) &&
       !await optionalPrivate(join(stage,'issued.json'))) return 'held: retained issuance needs reconciliation';
   const { selectAdoptedSeat } = await import('./draft-adoption.mjs');
-  ({config, expiresAt} = await selectAdoptedSeat(config,file,signal));
+  adoptionAuthority = await selectAdoptedSeat(config,file,signal);
+  config = adoptionAuthority.config;
  } else if (armed && !await optionalPrivate(activeFile)) {
   // A held wake owns first issuance, including retries after selecting the seat.
   return;
@@ -97,11 +98,15 @@ async function setupGrant() {
  }
  const authorizeIssue = async () => {
   await beforeSend();
-  if (armed && expiresAt === undefined) {
+  if (!armed) return;
+  if (!adoptionAuthority) {
    const { selectAdoptedSeat } = await import('./draft-adoption.mjs');
-   ({expiresAt} = await selectAdoptedSeat(config,file,signal));
+   adoptionAuthority = await selectAdoptedSeat(config,file,signal);
   }
-  if (armed && !(Date.now() < expiresAt)) throw Error('Expired policy');
+  // The native issuer rechecks its policy and sponsor at commit. Check the
+  // manager's own door after the lease and custody calls, immediately before sending.
+  await adoptionAuthority.confirmBusiness();
+  if (!(Date.now() < adoptionAuthority.expiresAt)) throw Error('Expired policy');
  };
  const result = await installerGrant({ setup, custody, active, stage, seat, predecessor, authorize:authorizeIssue, signal });
  const time = result.attemptedAt ? ' (issue attempt ' + result.attemptedAt + ')' : '';

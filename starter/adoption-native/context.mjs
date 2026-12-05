@@ -54,12 +54,12 @@ export async function adoptionContext(config, signal) {
   call(config, 'installation.status', ['--args', JSON.stringify({ installation_id: installationId })], signal),
   servingRelease(config, signal),
  ]);
- const approved = handover?.grants?.filter(grant => grant.id === grantId && grant.state === 'approved' &&
+ const approved = current => current?.grants?.filter(grant => grant.id === grantId && grant.state === 'approved' &&
   grant.executor_id === manager.executorId && grant.account_id === accountId && Array.isArray(grant.permissions) &&
-  grant.permissions.includes('workers:write') && grant.permissions.some(permission => permission === 'd1:read' || permission === 'd1:write'));
+  grant.permissions.includes('workers:write') && grant.permissions.some(permission => permission === 'd1:read' || permission === 'd1:write'))?.length === 1;
  const host = installation?.state?.selfHost, observed = host?.observedDeployment;
  const ownerEmail = email(handover?.owner_email);
- if (handover?.stopped !== false || approved?.length !== 1 || !ownerEmail ||
+ if (handover?.stopped !== false || !approved(handover) || !ownerEmail ||
      !/^[^\s@<>]+@[^\s@<>]+$/.test(ownerEmail) || email(host?.expectedOwnerEmail) !== ownerEmail ||
      (trust.email !== undefined && email(trust.email) !== ownerEmail) ||
      installation?.id !== installationId || installation.business_id !== manager.businessId ||
@@ -70,6 +70,10 @@ export async function adoptionContext(config, signal) {
  return {
   native: { issuer, origin, installationId, accountId, databaseId: d1[0].id, grantId, ownerEmail,
    businessId: manager.businessId, keys: trust.keys },
+  confirmBusiness: async () => {
+   const current = await call(config, 'read_handover', [], signal);
+   if (current?.stopped !== false || email(current.owner_email) !== ownerEmail || !approved(current)) throw Error();
+  },
   unchanged: async () => equal(manager, await privateJson(managerFile)) && equal(owner, await privateJson(stateFile)) &&
    equal(taken, await releaseTaken(join(folder, 'passes'), { ...release, version, sourceCommit })),
  };

@@ -19,6 +19,6 @@ WITH eligible AS (
 SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) AS observed_at,
   (SELECT envelope FROM policy) AS envelope,
   (SELECT local_paused FROM policy) AS local_pause,
-  (SELECT stopped FROM bs_settings WHERE singleton = 1) AS settings_stop,
+  EXISTS (SELECT 1 FROM bs_settings WHERE singleton = 1 AND stopped = 1) AS active_stop,
   (SELECT count(*) FROM eligible) AS sponsor_matches,
   (SELECT project_id FROM eligible) AS workspace, (SELECT id FROM eligible) AS sponsor
