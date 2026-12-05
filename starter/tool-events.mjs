@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { acceptedOncallTrigger } from './oncall-incident-note.mjs';
 
 export const toolPollMs = 60_000;
 const lookbackMs = 24 * 60 * 60_000;
@@ -28,11 +29,11 @@ export async function toolSources(folder) {
  });
 }
 
-async function uptimeIncidents(call) {
+async function uptimeIncidents(call, targetId) {
  const { items } = await call('uptime.monitors.list', {});
  const rows = [];
  for (const monitor of items) {
-  if (!monitor.enabled || !['Failing', 'Recovering'].includes(monitor.current?.state)) continue;
+  if ((targetId && monitor.id !== targetId) || !monitor.enabled || !['Failing', 'Recovering'].includes(monitor.current?.state)) continue;
   const { incidents } = await call('uptime.reports.read', { id: monitor.id, period: '24h' });
   for (const incident of incidents) {
    if (!incident.imported && incident.endedAt === null) rows.push({ id: incident.id, subject: monitor.id, at: incident.startedAt });
@@ -41,17 +42,22 @@ async function uptimeIncidents(call) {
  return rows;
 }
 
-async function oncallAlerts(call) {
+async function oncallAlerts(call, targetId) {
  const rows = [];
  let cursor;
+ const seen = targetId && new Set();
  do {
-  const { data } = await call('oncall.alerts.list', { state: 'active', limit: 100, ...(cursor && { cursor }) });
+  const { data } = await call('oncall.alerts.list', { state: 'active', limit: 100, ...(targetId && { service: targetId }), ...(cursor && { cursor }) });
   for (const alert of data.alerts) {
-   const trigger = alert.observations.find(row => row.intent === 'trigger');
+   const trigger = targetId ? acceptedOncallTrigger(alert, targetId) : alert.observations.find(row => row.intent === 'trigger');
    if (trigger) rows.push({ id: alert.id, subject: alert.id, at: Date.parse(trigger.acceptedAt) });
   }
   if (data.nextCursor && data.nextCursor === cursor) throw Error('Alert pages did not advance.');
   cursor = data.nextCursor;
+  if (seen && cursor !== undefined) {
+   if (typeof cursor !== 'string' || !cursor || seen.has(cursor)) throw Error('Alert pages did not advance.');
+   seen.add(cursor);
+  }
  } while (cursor);
  return rows;
 }
@@ -83,16 +89,31 @@ async function readTool(source, business, signal) {
  }).catch(error => { throw error.reason ? error : failed(`${seed}:shape`); });
 }
 
+function observationRows(source, sampled, now) {
+ return sampled.flatMap(({ id, subject, at }) => {
+  if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
+      !Number.isSafeInteger(at) || at < Math.max(source.after, now - lookbackMs) || at > now + toolPollMs) return [];
+  const key = createHash('sha256').update(JSON.stringify([source.installation_id, source.kind, id])).digest('hex');
+  return [{ key, seat: source.seat, kind: source.kind, id, subject, at: new Date(at).toISOString() }];
+ });
+}
+
+export async function nativeIncidentObservations(seed, admission, read) {
+ const after = Date.parse(admission.after);
+ if (!Object.hasOwn(doors, seed) || !Number.isFinite(after) ||
+     ![admission.targetId, admission.installationId].every(value => typeof value === 'string' && nativeId.test(value))) {
+  throw Error('Incomplete native observation admission');
+ }
+ const door = doors[seed];
+ const sampled = await door.read(read, admission.targetId);
+ return observationRows({ ...door, installation_id: admission.installationId, after }, sampled, Date.now());
+}
+
 export async function pollToolEvents(sources, business, signal) {
  return Promise.allSettled(sources.map(async source => {
   const now = Date.now();
   const sampled = await readTool(source, business, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
-  return sampled.flatMap(({ id, subject, at }) => {
-   if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
-       !Number.isSafeInteger(at) || at < Math.max(source.after, now - lookbackMs) || at > now + toolPollMs) return [];
-   const key = createHash('sha256').update(JSON.stringify([source.installation_id, source.kind, id])).digest('hex');
-   return [{ key, seat: source.seat, kind: source.kind, id, subject, at: new Date(at).toISOString() }];
-  });
+  return observationRows(source, sampled, now);
  }));
 }
 

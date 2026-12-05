@@ -20,22 +20,71 @@ releases to the same runner and rechecks timed holds when due. A busy pass or ra
 Tool events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
 Any source without an event wake stays on the daily sweep.
 
-For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
-current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
+For a tool wake, use the shared pass lock and [specialist dispatch](#specialist-dispatch). Keep release tracking on
+its ordinary publisher wake and disposition path.
 
 ## A pass
 
 1. The runner holds `passes/.lock` for the pass. A busy starter or release wake retries. Read
    `read_handover`, the record, and local `handover.json` rules. Stop if the Business has stopped or access failed.
 2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
-   job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue
-   (`skills/operate`).
+   job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep the queues through
+   [specialist dispatch](#specialist-dispatch), using each tool's admitted native path.
 3. Act on new Today answers ([decide](../decide/SKILL.md#acting-on-answers)), then work confirmed failures, due releases,
    backups, usage, expiries and the company's requests. Check each job's preconditions in the record. Ask what only the
    company may decide as a Today decision.
 4. Use `working` for the final Business summary with checked tool rows, running versions and short notes. Commit the
    private record of the outcome. A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
 5. Write this pass's lines of the [daily account](#daily-account).
+
+On a general management pass, resume an outstanding [native tool grant](../set-up/SKILL.md#give-the-company-agent-its-native-tool-grant)
+when the installed tool gains a supported installer entry or the manager's native authority changes. Check the existing
+setup receipt first. A verified grant completes setup even when there is no work to dispatch.
+
+## Specialist dispatch
+
+The ordinary manager owns dispatch. A publisher wake gets its independent release disposition. Verify the native
+capability on the serving installation after adoption before admitting live work. Preserve import settings and
+installed caller holds.
+
+1. For tools selected for manual private intake, record real outstanding work when an authorized native event or
+   in-tool queue signal establishes it, including while the door is refused. From the manager pass in the company
+   folder, run `node pack/starter/specialist-work.mjs queue TOOL EVENT_UTC`. Use the original source time in UTC ISO
+   format and reuse it on rediscovery. The queue retains the logical wake and key across refusal, retry and restart.
+   With automatic HappyToHelp intake selected, leave its work to the native resource watch, which retains each
+   tool-issued key. Continue the usual work for tools outside the private selection. Availability alone, a publisher
+   notice, fixture or test alert supplies no genuine wake.
+2. On a tool event, supported availability change or due sweep, verify the serving installation, the assigned
+   grant and the live job capability. For paired Lamp and Spool writes verify Business issuance, the actual native
+   sponsor, paired executor and serving deployment. For a native-client job verify the tool grant in the manager's
+   private client. Recheck Business Stop, native Pause, expiry and the effective policy revision and classes.
+   Record the first failing step, safe refusal code and who can fix it. Keep held work pending and keep the other
+   tools moving. When eligible, the ordinary starter reads the existing queue on handover and takes the shared
+   pass lock to dispatch the matching [seat](../../roles/specialist.md#scheduled-private-work).
+3. Give each seat its own role with only the safe context the runner supplies. Keep credentials, native identifiers
+   and payloads within the authorized connector. For admitted drafts, issue acknowledgements and incident notes,
+   the locked caller verifies the save before starting the specialist model. The model reports the supplied count.
+   Use Spool's original first-seen or regression UTC in the mapped project. A configured Spool evidence watch
+   can discover that work directly. Leave watched Lamp outages to the Uptime watch. For other manager-queued
+   jobs, use only the protected setting and effective grant and run `node pack/starter/specialist-work.mjs finish`
+   from that scoped pass after a verified outcome. Read observations and tool advertisements establish what was
+   read or listed. A queued mutation requires a completed native result. Leave refusal, missing capability,
+   pending approval and uncertain completion pending. Reuse the same key until the receipt resolves.
+4. For a mutation, verify native persistence, specialist attribution and zero deliveries through its receipt or an
+   independently authorized observer. Record counts and the native operator area for a saved result, plus a safe
+   disposition if held. Distinguish a verified no-op from an unmeasured delivery count or unconfirmed mutation. The
+   daily account and Business reporting follow their installed holds. No customer or owner receives a delivery from
+   this job.
+
+Use the [starter admission instructions](../../starter/README.md#private-specialist-work). Spool issue writes
+wait for a fixed serving receiver. Uptime and Oncall keep their read watches and independent incident-note
+admissions. Uptime's released credentials lack note authority. Oncall awaits a verified installer grant for
+the service. HappyToHelp automatic intake requires the qualified serving draft-work release and its matching installer grant.
+
+Keep the Uptime-to-Oncall drill with the manager's separate procedure. Before triggering it, verify effective approval,
+signed sender adoption and the isolated route's empty recipient list. Recheck Stop, Pause, expiry and effective policy
+after preparation. Verify zero new Oncall deliveries and zero Business tool mail sends over the same activity interval.
+Keep drill work out of genuine counts.
 
 ## Scheduled authority
 
@@ -117,6 +166,19 @@ Business's account door. A refused line is logged by reason in `passes/account/p
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
 
+For ChargeDesk's HappyToHelp .64 → .67 take, once you have chosen to deploy, include the fixed
+baseline read inside the **same** hosting-grant child as that deploy. After its usual token wait
+and immediately before its original deploy command, run the following line with the absolute
+company pack path and the verified publisher commit substituted as literals. Keep the original
+deployment arguments, cwd, environment and exit status.
+
+```sh
+/usr/bin/python3 -IB /absolute/company/pack/starter/draft-cut.py before v0.4.67 VERIFIED_COMMIT || :
+```
+
+The ordinary manager still decides, deploys and verifies serving. A missed read is unknown.
+The pass records the matching specialist completion locally. Its native grant covers draft work.
+
 ### Record the release disposition
 
 From the company folder, use the watched tool id, stable tag and verified commit. Check the actual serving version
@@ -138,6 +200,21 @@ refusal of that tag.
 ```sh
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
 ```
+
+For the signed HappyToHelp v0.4.67 take, append `--taken` only after completing the company’s
+release gates and recording the successful serving checks in its runbook. Keep the manager’s existing
+window, both publisher holds, Stop checks, prior tool dispositions, fresh same-D1 return point, owner
+access, import state, migration and delivery checks. A timed hold uses the hold command. Use the plain
+finish for a final refusal or superseded tag. An explicit refusal is durable.
+
+If the earlier watcher already finalized this exact tag, first reconcile the original manager’s successful
+roll and its post-deploy checks with the installation now serving. If that evidence agrees, append
+`--reconcile-taken` to the same finish command in an ordinary manager pass. For either affirmative
+request the runner waits for the provider to finish successfully and independently compares fresh
+Worker health with the protected deploy owner record under the lock. Check the resulting disposition
+and serving identifiers in the pass log. An unsuccessful check keeps the previous row. The release
+or reconciliation pass issues zero grants. Only a later authorized manager or setup pass may use
+the separately selected installer to verify and promote a grant.
 
 Record the outcome in the runbook and finish the disposition before the pass ends. Use these commands on any
 manager wake that decides a watched release, including when another wake resolves a recorded hold before its clear

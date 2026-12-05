@@ -25,14 +25,18 @@ Nothing waits inside a session: a session that ends is started again from the re
    decision, and send the error tracker's first proof event yourself.
 4. **Join the tools up** as the old ones were: an outage the checks confirm reaches on-call and the status page; errors
    reach whoever fixes them. Prove each link with a test event at its source, seen at its far end, outside channels off.
-5. **Hand each tool to its specialist** (`roles/specialist.md`): pair what can be paired, work its first queue and
-   connect available wakes. The starter handles the schedule (`skills/manage-on-schedule`).
+5. **Hand each tool to its specialist** (`roles/specialist.md`): pair what can be paired and connect its supported
+   wakes. Check each first queue through [specialist dispatch](../skills/manage-on-schedule/SKILL.md#specialist-dispatch).
+   The starter handles the schedule.
 6. **Finish** with every tool's row. A tool reads open only once a person can use it and its required proofs pass
    (`skills/prove-it`). Do every step within your access. Ask once for a decision only the person can make.
 
 ## Every day after
 
 - Work what woke you, settle what the specialists handed up, and run the daily pass (`skills/manage-on-schedule`).
+- Record genuine outstanding work when its signal arrives, even while the door is held. When the door opens, recheck
+  policy and dispatch the queued work in the same hour. Record the result and readback on the usual pass. A published
+  tag starts the independent release job.
 - Check the serving version for a watched release. [Record its disposition](../skills/manage-on-schedule/SKILL.md#record-the-release-disposition)
   before the pass ends so the watcher can revisit a timed hold or retire a rolled, superseded or finally refused tag.
 - Bring the day's decisions in one batch, act on answers and requests the day they arrive, and remove what keeps

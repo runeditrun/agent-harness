@@ -10,6 +10,10 @@ that is up but whose queue nobody works is not running the business.
 
 ## The door
 
+For scheduled private specialist work, start with [the assigned seat](../../roles/specialist.md#scheduled-private-work).
+Use the serving tool's authorized in-tool job and the scope assigned to that work. Its privacy and delivery limits apply
+even where the general operating paths below support more actions.
+
 - A seed declares its agent door in `agent-surface.json` at the root of its repository: its seat (`specialist`), each
   tool with its scope and the kinds of risk it carries, and `notTools`, what the door cannot do yet. It serves the door
   as MCP at `<tool address>/mcp`. Read the declaration and the installed release's agent-door guide before your first act.

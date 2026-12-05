@@ -37,13 +37,18 @@ if ! mkdir passes/.lock 2>/dev/null; then
   [ -z "$trigger" ] || exit 75
   exit 0
 fi
-trap 'rmdir "$company/passes/.lock"' EXIT
+cleanup_lock() {
+  rm -f "$company/passes/.lock/manager" "$company/passes/.lock/happytohelp-take.json"
+  rmdir "$company/passes/.lock"
+}
+trap cleanup_lock EXIT
 if [ "$trigger" = --release ]; then
   python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
     [ "$?" -eq 77 ] && exit 77
     refuse "could not read the release disposition"
   }
 fi
+readonly starter_node=${RER_STARTER_NODE:-node}
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
@@ -60,7 +65,41 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
 pass_id="$seat-$stamp"
-if [ "$trigger" = --specialist ]; then
+# Only an ordinary manager can request a take. A wake for a different release
+# keeps its own disposition and cannot finalize HappyToHelp as a side effect.
+if [ "$seat" = manager ] && [ -n "$starter_settings" ]; then
+  if [ "$trigger" != --release ] || [ "$5 $6 $7 $8" = 'happytohelp just-every/run-happytohelp v0.4.67 60805580328ab155dcee61891bfe6ceb3000df36' ]; then
+    printf '%s' "$$" > passes/.lock/manager
+  fi
+fi
+private_work=
+role=
+step=provider
+if [ "$trigger" = --specialist ] && [[ $starter_wake =~ ^[a-f0-9]{64}$ ]]; then
+  [ -n "$starter_settings" ] || refuse "specialist work requires the starter"
+  private_work=$starter_wake
+  export RER_SPECIALIST_WORK="$private_work" RER_SPECIALIST_PASS="$pass_id"
+  context=$("$starter_node" "$here/../../starter/specialist-door.mjs" prepare "$private_work") || exit $?
+  role=${context%%$'\n'*}
+  context=${context#*$'\n'}
+  pass_id=${context%%$'\n'*}
+  [[ $pass_id =~ ^specialist-[0-9]{8}T[0-9]{6}Z$ ]] || refuse "invalid specialist pass"
+  context=${context#*$'\n'}
+  step=${context%%$'\n'*}
+  case "$step" in receipt|provider|account) ;; *) refuse "invalid specialist step" ;; esac
+  case "$role" in happytohelp|lamp|spool|uptime|oncall) ;; *) refuse "unknown specialist" ;; esac
+  ending="Report the verified native receipt. The locked runner owns the save and its completion."
+  if [ "$step" = provider ]; then
+    ending="Run node pack/starter/specialist-work.mjs finish from the company folder only after verifying the assigned outcome. A hold stays pending."
+  fi
+  prompt="Run one scheduled specialist pass for $company, with pass id $pass_id.
+Read the local handover rules and respect the scheduled authority and all company holds.
+Your assigned work is limited to this private job. Report only verified counts to the manager.
+$(cat "$here/../../AGENTS.md" "$here/../../roles/specialist.md" "$here/../operate/SKILL.md" "$here/../../roles/specialists/$role.md")
+${context#*$'\n'}
+Leave this pass's count-only account in passes/$pass_id.account.json.
+$ending"
+elif [ "$trigger" = --specialist ]; then
   prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md, pack/roles/specialist.md,
 pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
 The company record is $record. Read the Business handover and local handover.json rules first. Use Business session $pass_id.
@@ -73,7 +112,8 @@ else
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
 Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result.
 Before you end, write this pass's lines of the company's daily account to passes/$pass_id.account.json as the
-Daily account section of the scheduled skill says."
+Daily account section of the scheduled skill says.
+$(cat "$here/../../roles/company-manager.md")"
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
   fi
@@ -91,11 +131,32 @@ fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
 status=0
-if [ -n "$starter_settings" ]; then
+if [ "$step" = account ]; then
+  : # The agent finished before an interruption. Merge its original pass account.
+elif [ -n "$starter_settings" ]; then
   printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
+fi
+# A take requested on any manager wake finishes after the provider returns.
+# The release pass (including explicit legacy reconciliation) never issues a grant.
+if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
+  if [ -f passes/.lock/happytohelp-take.json ]; then
+    if python3 -IB "$here/happytohelp_take.py" "$starter_settings" "$starter_node" >> "passes/$pass_id.log" 2>&1; then
+      /usr/bin/python3 -IB "$here/../../starter/draft-cut.py" take v0.4.67 60805580328ab155dcee61891bfe6ceb3000df36 || :
+    else
+      status=78
+    fi
+  elif [ "$trigger" != --release ]; then
+    grant_status=$("$starter_node" "$here/../../starter/native-draft-setup.mjs" "$starter_settings" 2>/dev/null) || grant_status="HappyToHelp grant setup unavailable"
+    if [ -n "$grant_status" ]; then printf '%s\n' "$grant_status" >> "passes/$pass_id.log"; fi
+  fi
+fi
+if [ "$step" = receipt ] && [ "$status" -eq 0 ]; then
+  "$starter_node" "$here/../../starter/specialist-door.mjs" agent-done "$private_work" >/dev/null || status=$?
+elif [ -n "$private_work" ] && [ "$step" = provider ] && [ "$status" -eq 0 ]; then
+  "$starter_node" "$here/../../starter/specialist-door.mjs" report "$private_work" >/dev/null || status=$?
 fi
 # The day's account takes the runner's own line and the agent's checked lines, still under the pass lock; its outcome never
 # changes the pass's exit, which the starter reads.
@@ -105,5 +166,11 @@ case "$trigger" in
   --specialist) cause=specialist ;;
   --wake) cause=wake; case "$starter_wake" in *'Daily management pass'*) cause=daily ;; esac ;;
 esac
-python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
+if python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log; then
+  if [ "$step" != provider ] && [ "$status" -eq 0 ]; then
+    "$starter_node" "$here/../../starter/specialist-door.mjs" report "$private_work" >/dev/null || status=$?
+  fi
+elif [ "$step" != provider ]; then
+  status=78
+fi
 exit "$status"

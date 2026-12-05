@@ -88,6 +88,39 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
 - **Read it back**: `rer smoke` (seeds pinned to rer 0.2.180 or later) or `/health` naming the deployed commit, then the
   crons and mail settings the software declares, read from the account; a miss is set again and said.
 
+## Give the company agent its native tool grant
+
+At first setup, or when returning to an installed tool, check the manager's setup receipt for the chosen
+operation. Match the serving release, origin and installation to the company's installation record. Check the
+tool's documented installer entry and its effective policy, including Stop and Pause.
+
+Use the tool's own setup client from the ordinary manager session. If the client already holds a grant, have
+it check native identity or grant metadata first. Otherwise use the documented self-service entry when the
+tool authenticates this company's agent as the installer, including when the native owner is already claimed.
+Request the quiet operation's minimum scope and target under the company's standing approval. Keep the
+credential inside the client's private store. A cloud deployment receipt establishes where the tool runs.
+The tool must independently recognize the manager as the principal entitled to the grant.
+
+Verify the resulting grant through the client's authenticated metadata read. Compare the installation,
+agent, target, effective scope and current validity privately. Report the tool, operation, UTC and whether
+those checks passed. Keep native identifiers, credentials and customer records out of model input and logs.
+Grant verification takes no sample work item. Leave dispatch to the tool's next genuine work signal.
+
+If the serving release lacks an installer entry or requires a person's session, record the dependency on the
+tool maintainer's installer adapter and continue with the next tool. Keep a missing readback marked unknown.
+Leave owner sign-in, recovery, owner setup tokens, direct storage writes, settings delivery, pairing, imports
+and policy changes outside this grant step. Resume through the ordinary manager once the supported entry serves.
+
+For a watched HappyToHelp installation, record its verified take using the [release disposition](../manage-on-schedule/SKILL.md#record-the-release-disposition).
+The locked runner owns the [private installer client](../../starter/README.md#happytohelp-installer-grant).
+Use its dated outcome in the pass log for follow-up. The runner never passes the key or bearer to the provider.
+The admitted bound-work seat acquires the verified client under the pass lock. Use the ordinary work signal
+only after qualification of the exact serving Worker. An expired or refused authority stays visible in the pass log.
+
+The paired Lamp and Spool jobs use a separate [Business-issued path](../../starter/README.md#business-issued-lamp-and-spool)
+with a verified native sponsor. An existing read watch retains its read scope. Record those receipts under their
+own authority and record first native setup only after the tool verifies the installer-issued grant.
+
 ## Address, mail, people, pairing
 
 - **Addresses**: start on workers.dev. A new name on the company's domain is yours (`rer business domain attach`, or

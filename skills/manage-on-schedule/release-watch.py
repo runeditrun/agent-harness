@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 # The starter runs Python in isolated mode. Import only from the installed pack.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import happytohelp_take
 from release_state import COMMIT, TAG, Dispositions, due, save_state
 
 
@@ -331,7 +332,12 @@ def main():
     mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
                       help="record a manager's final release disposition")
     mode.add_argument("--release-ready", nargs=4, help=argparse.SUPPRESS)
+    finish = parser.add_mutually_exclusive_group()
+    finish.add_argument("--taken", action="store_true", help="verify the selected serving HappyToHelp take at pass completion")
+    finish.add_argument("--reconcile-taken", action="store_true", help="recheck an unclassified legacy final against current serving evidence")
     args = parser.parse_args()
+    if (args.taken or args.reconcile_taken) and not args.finish_release:
+        parser.error("a serving verification requires --finish-release")
     company = args.company.resolve()
     try:
         passes = company / "passes"
@@ -351,7 +357,12 @@ def main():
             tool, tag, sha = decision[:3]
             retry_at = args.hold_release[3] if args.hold_release else None
             target = release_target(targets, tool, tag, sha)
-            dispositions.record(tool, target["repository"], tag, sha, retry_at, datetime.now(timezone.utc))
+            subject = (tool, target["repository"].lower(), tag)
+            if args.taken or args.reconcile_taken:
+                happytohelp_take.request(company, subject, sha, args.reconcile_taken)
+            else:
+                dispositions.record(*subject, sha, retry_at, datetime.now(timezone.utc),
+                                    refused=subject == happytohelp_take.RELEASE and retry_at is None)
             return 0
         with (passes / ".release-watch.lock").open("a") as lock:
             try:

@@ -4,6 +4,10 @@ import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
+import { enqueue, nextSpecialist, privateJson } from './specialist-work.mjs';
+import { pollIncidentNotes } from './incident-note-work.mjs';
+import { collectDraftWork } from './draft-work-source.mjs';
+import { collectSpoolWork } from './spool-source.mjs';
 import { watchTools } from './health.mjs';
 import { nextWork, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
@@ -11,6 +15,7 @@ import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
 const busy = 75, exhausted = 76;
+const watchSeats = { check_down: 'uptime', alert_raised: 'oncall' };
 
 async function poolReadyAt(config) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
@@ -48,10 +53,11 @@ async function run(file) {
   console.error('The Business starter could not load its tool watch settings.');
   return [];
  });
- const available = new Map();
- let nextToolPoll = 0;
+ const available = new Map(), specialistRetry = new Map(), lastSeedTry = new Map();
+ let nextDraftPoll = 0, nextToolPoll = 0, nextSpoolPoll = 0, nextNotePoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
+ let yieldToOrdinary = false;
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
  const finish = () => stop.abort();
@@ -61,6 +67,29 @@ async function run(file) {
  const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
+ const lampQueued = new WeakSet();
+ const routeToolEvents = async (detected, admissions) => {
+  if (!admissions || typeof admissions !== 'object' || Array.isArray(admissions)) return detected;
+  const holdAll = Object.keys(admissions).length === 0;
+  const pending = [];
+  for (const row of detected.pending) {
+   if (row.reason !== 'tool_event' || !Object.hasOwn(watchSeats, row.kind)) {
+    pending.push(row);
+    continue;
+   }
+   const seed = watchSeats[row.kind], seat = admissions[seed];
+   const source = sources.find(source => source.seed === seed);
+   const privateRead = holdAll || (source && seat?.origin === source.origin && seat?.installationId === source.installation_id);
+   if (seed === 'uptime' && (holdAll || admissions.lamp) && !lampQueued.has(row)) {
+    await enqueue(config.folder, 'lamp', row.at, row.key);
+    lampQueued.add(row);
+   }
+   // Let an outstanding legacy pass acknowledge the rows it already owns.
+   if (privateRead && !worker?.toolEvents?.includes(row)) await enqueue(config.folder, seed, row.at, row.key);
+   else pending.push(row);
+  }
+  return pending.length === detected.pending.length ? detected : { ...detected, pending };
+ };
  const finishPass = async ({ next, event, toolEvents }, paused = false) => {
   if (next) await saveProgress(paused ? { ...next, paused: true } : next);
   const handled = new Set(toolEvents ?? (event ? [event] : []));
@@ -79,6 +108,7 @@ async function run(file) {
   worker = undefined;
  };
  const begin = (kind, work, fields = {}) => {
+  yieldToOrdinary = Boolean(fields.specialistWork);
   worker = { ...work, ...fields, kind, done: false, code: -1 };
   const active = worker;
   work.completed.then(code => { active.code = code; active.done = true; });
@@ -103,15 +133,20 @@ async function run(file) {
      }
      continue;
     }
+    // Admission can change when an ordinary adoption or a sponsor grant finishes.
+    // Reload only this routing field. No availability change creates a work item.
+    const admissions = (await privateJson(file)).specialists;
     const queued = queueWakes(handover, events);
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+    let admitted;
     if (!setup && sources.length && Date.now() >= nextToolPoll) {
      nextToolPoll = Date.now() + toolPollMs;
      const results = await pollToolEvents(sources, business, stop.signal);
      if (stop.signal.aborted) break;
-     const admitted = [], at = new Date().toISOString();
+     admitted = [];
+     const at = new Date().toISOString();
      for (const [index, result] of results.entries()) {
       if (result.reason?.ended) throw result.reason;
       const seed = sources[index].seed, ok = result.status === 'fulfilled', reason = ok ? null : result.reason?.reason ?? 'unknown';
@@ -124,9 +159,8 @@ async function run(file) {
       if (ok) admitted.push(result.value);
      }
      await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
-     const detected = queueToolEvents(events, admitted);
-     if (detected !== events) await saveEvents(detected);
     }
+    const setupCompleted = worker?.done && worker.kind === 'setup';
     if (worker?.done) {
      const { kind, session, code, next, event } = worker;
      if (kind === 'setup') {
@@ -134,6 +168,11 @@ async function run(file) {
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
       if (reported && code === 0) await saveProgress(next);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
+     } else if (worker.specialistWork) {
+      // A held door leaves its own work pending. It cannot delay other seats,
+      // publisher checks or a timed release disposition.
+      if (code === 0) specialistRetry.delete(worker.specialistWork.handle);
+      else specialistRetry.set(worker.specialistWork.handle, Date.now() + (code === busy ? 0 : toolPollMs));
      } else if (code === 0) {
       await finishPass(worker);
      } else if (code === exhausted && kind === 'release') {
@@ -142,8 +181,43 @@ async function run(file) {
       retryAt = Date.now() + retryMs;
      }
      worker = undefined;
-     // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
-     if (kind === 'setup') continue;
+    }
+    // Save private queue entries before removing their legacy pending rows.
+    const detected = admitted ? queueToolEvents(events, admitted) : events;
+    const routed = await routeToolEvents(detected, admissions);
+    if (routed !== events) await saveEvents(routed);
+    // The next turn derives scheduling from the state the setup just saved.
+    if (setupCompleted) continue;
+    if (!setup && !worker && (admissions?.uptime?.incidentNote || admissions?.oncall?.incidentNote) && Date.now() >= nextNotePoll) {
+     const unlock = await takeLock(config);
+     if (unlock) {
+      try {
+       nextNotePoll = Date.now() + toolPollMs;
+       const seats = (await privateJson(file)).specialists;
+       if ((await business('read_handover')).stopped !== false) continue;
+       await pollIncidentNotes(config.folder, seats, stop.signal);
+      } finally { await unlock(); }
+     }
+    }
+    if (!setup && !worker && admissions?.happytohelp?.draftWork && Date.now() >= nextDraftPoll) {
+     const unlock = await takeLock(config);
+     if (unlock) {
+      let fulfilled = false;
+      try {
+       fulfilled = await collectDraftWork(config, file, business, stop.signal);
+      } catch (error) {
+       if (error.ended) throw error;
+      } finally { await unlock(); }
+      if (stop.signal.aborted) break;
+      // Record a successful observation only after the private insert commits.
+      nextDraftPoll = Date.now() + toolPollMs;
+      const at = new Date().toISOString();
+      const watch = receipt.watches.happytohelp ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
+      watch.polls++;
+      Object.assign(watch, fulfilled ? { fulfilled: watch.fulfilled + 1, fulfilled_at: at } :
+       { failed_at: at, reason: 'draft-work:unavailable' });
+      await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
+     }
     }
     if (!worker && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
@@ -170,6 +244,23 @@ async function run(file) {
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
+     const dueRelease = watchConfigured && Date.now() >= nextRelease;
+     const pendingSeat = () => nextSpecialist(config.folder, admissions, specialistRetry, lastSeedTry);
+     let specific = admissions && !setup ? await pendingSeat() : null;
+     if ((!specific || yieldToOrdinary) && !setup && !event && !reasons.length && !dueRelease &&
+         admissions?.spool?.observeAfter && Date.now() >= nextSpoolPoll) {
+      nextSpoolPoll = Date.now() + toolPollMs;
+      const unlock = await takeLock(config);
+      if (unlock) {
+       try {
+        await collectSpoolWork(config, file, business, stop.signal);
+       } catch (error) {
+        if (error.ended) throw error;
+        // Source or authority can reopen independently of other seats.
+       } finally { await unlock(); }
+       specific = await pendingSeat();
+      }
+     }
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
@@ -184,11 +275,14 @@ async function run(file) {
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
       begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
+     } else if (specific && (!yieldToOrdinary || !(event || reasons.length || dueRelease))) {
+      lastSeedTry.set(specific.seed, Date.now());
+      begin('specialist', runSpecialists(config, specific.handle), { specialistWork: specific });
      } else if (event || reasons.length) {
       begin('pass', runPass(config, reasons, event), { event, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
-      if (Date.now() >= nextRelease && watchConfigured) {
+      if (dueRelease) {
        nextRelease = Date.now() + releaseMs;
        begin('release', watchReleases(config));
       }

@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { lstat, mkdir, rmdir, symlink } from 'node:fs/promises';
+import { lstat, mkdir, realpath, rmdir, symlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
@@ -14,7 +14,7 @@ const sealKeys = ['HOME', 'PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', '
  'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'ANTHROPIC_MODEL',
  'STARTER_SEALED'];
 const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};
-const childEnv = config => ({ ...config.env, ...sealed });
+export const childEnv = config => ({ ...config.env, ...sealed });
 
 export async function call(config, tool, args = [], signal) {
  try {
@@ -35,7 +35,8 @@ export async function linkPack(config) {
  const pack = join(config.folder, 'pack');
  try { await lstat(pack); } catch (error) {
   if (error.code !== 'ENOENT') throw error;
-  await symlink(relative(config.folder, config.harness), pack);
+  const target = relative(await realpath(config.folder), await realpath(config.harness));
+  await symlink(target, pack).catch(error => { if (error.code !== 'EEXIST') throw error; });
  }
 }
 
@@ -51,7 +52,7 @@ export async function takeLock(config) {
 // A prompt goes in on stdin, never in argv: every process of this user can read another's arguments.
 function startGroup(config, bin, args, { stdio = 'ignore', input } = {}) {
  const primary = primaryAgent(config);
- const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile };
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node };
  if (!sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
@@ -111,9 +112,9 @@ export function runPass(config, reasons, event) {
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });
 }
 
-export function runSpecialists(config, events) {
- const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
+export function runSpecialists(config, work) {
+ const input = typeof work === 'string' ? work : JSON.stringify(work.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at })));
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input });
 }
 
 // No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.

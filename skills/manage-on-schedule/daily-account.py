@@ -231,7 +231,7 @@ def main(argv):
     lines += agent_lines(company, pass_id, at, log)
     added = merge(folder / f"{day}.json", day, lines, log)
     log({"date": day, "added": added})
-    publish(company, folder, now, log)
+    log({"publication": "held"})
     return 0
 
 

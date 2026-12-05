@@ -38,6 +38,211 @@ The starter itself reports only `started` and `working` during setup. Stop ends 
 
 The service runs while the computer’s user services are running. A powered-off or sleeping computer resumes work when it comes back. Linux can keep its user manager running after logout when lingering is enabled by the OS.
 
+## Private specialist work
+
+The manager follows [Specialist dispatch](../skills/manage-on-schedule/SKILL.md#specialist-dispatch).
+In protected starter settings, an object named `specialists` selects private routing. Start with an empty object
+to retain genuine work while every door is held. The starter rereads this field on each active handover.
+With a nonempty selection the existing Uptime and Oncall watches use their original specialist
+dispatch unless their own matching private read seat is selected. A selected Lamp seat can independently
+receive confirmed Uptime outages. With the empty hold-all selection the private queue retains all three.
+The manager can record an independent tool-specific queue signal from its ordinary pass, including while a
+door is denied. Manual queueing uses the company’s installed selection in `creds/rer-business/starter.json`.
+It accepts a selected manual seat or the deliberate empty hold-all selection. An absent selection leaves private
+manual intake closed. The native watch owns draft intake for HappyToHelp when automatic intake or native grant setup
+is configured. Use the original UTC. Repeating it reuses its pending item or completed receipt. Leave watch
+observations to their watch.
+
+Keep admission settings private and update them under `passes/.lock`. For an incumbent `uptime` or `oncall`
+read seat, set `origin` and `installationId` to the matching watch source. The scoped read supplies only the
+matching observation count. Its cursor and receipts stay independent of any native note assignment.
+
+### Business-issued Lamp and Spool
+
+These adapters use installation-scoped Business issuance after the manager verifies the serving native
+operation and the separate caller admission. Record `origin`, `issuer`, `installationId`, `version`, `sourceCommit`, `businessId`, `sponsorId`
+and `executorId` from the verified pairing, the active mapped native sponsor and the paired executor.
+Confirm the sponsor has native drafter or project rights and current consent. Set `platformSourceCommit` and
+`platformVersionId` from the verified issuer's sole-serving Worker. The runner reads its
+`/api/version` before obtaining access and again before the write. Set `policyRevision` to the confirmed
+Business policy revision adopted by this installation. Verify its unscoped standard rule is autonomous
+and live is blocked, including applicable overrides. The runner checks the observed decision on native
+reads and readback. The receiver enforces sponsor access, policy, expiry and Pause on the actual write.
+Preserve the company's imports-off and publication settings.
+
+- For Lamp use `operation: "lamp.incidents.draft"`. Pin the watch's `uptimeOrigin` and
+  `uptimeInstallationId`. Set `componentByMonitor` to the verified mapping from each authorized native
+  monitor ID to its affected Lamp component ID. The watch supplies the original incident and UTC.
+  A separate manager observation must match a unique live watch incident at that UTC. Only its canonical
+  watch item owns the draft. The locked caller checks the still-open failure and native component, saves
+  one unpublished draft, and reopens it through Lamp. Staff find it under **Incidents**.
+- For Spool use `operation: "spool.issues.update"` and `project` from the sponsor's native project grant.
+  The Business listing is `errors-workbench`. Issue writes also require `revisionFence`. Set its
+  `sourceCommit` from SD's qualified state/revision-fenced release and its `versionId` from the
+  immutable serving Spool Worker after the manager adopts that exact release. Confirm serving receiver
+  coverage before imports-off issuance. An unfenced or unknown receiver stays held before `spool:issues`
+  issuance, including the tested pre-fence 0.7.55 and 0.7.57 source commits. Remove `revisionFence` under
+  the lock before putting back an unfenced receiver. The evidence watch has independent authority.
+  Set `observeAfter` to the earliest approved native source UTC for an automatic watch. On idle handovers
+  the starter holds the pass lock and uses only `spool:evidence` to discover open issues since that UTC.
+  It queues original issue or regression times, including work that arrived while access was unavailable.
+  The manager can also queue a dated observation through the existing intake. The locked caller finds the
+  matching open issue, reads its evidence and revision, acknowledges it and reads the new revision.
+  An ambiguous timestamp leaves the item pending. Staff can reopen the issue in the project's issue list.
+- An independently admitted grouping proposal job retains its own operation and proposal grant.
+  The in-tool job takes only a replay key and returns counts. Its provider receives the key for that specific
+  job. The triage acknowledgement uses its own grant and leaves grouping alone.
+
+The locked caller asks for exactly `lamp:read lamp:draft` or `spool:evidence spool:issues`.
+It checks the deployed source, protected resource, paired Business issuer, scopes, sponsor and executor.
+An uncertain native write keeps its exact arguments in its owner-only pending work file for same-key replay.
+A verified readback replaces them with aggregate counts before the provider runs. Preserve pending files under
+the same private custody on restart and put-back. Keep them out of transcripts, archives and reports. If
+the replay window, release or principal changes after an attempted write, reconcile it with staff before
+considering another assignment. Read cumulative saved outcomes with `node pack/starter/specialist-work.mjs totals lamp`
+or `totals spool`. The receipt measures the saved operation. Verify delivery qualification against the serving
+release and its independently observed delivery inventory.
+
+### HappyToHelp installer grant
+
+A protected `happyToHelpRelease` object selects the verified HTTPS `origin`, `installationId` and the
+absolute deploy owner `stateFile`. The release observer's only additional selector is `observer.businessGrantId`, the existing
+hosting grant for this installation. During the ordinary deploy child it seals a private digest of the
+linked native workspace and sponsor with the baseline counts. The same manager pass seals the verified
+take. A subsequently authorized installer work item supplies its own verified actor and native execution
+counts. A missing before image, changed workspace or different work item leaves the interval unknown.
+The receipt describes the completed write. The current composer contents require a separate native read.
+Follow the scheduled skill’s disposition command after all the company's release checks. The runner
+compares the Worker’s embedded upstream release and its deployment with the completed local deploy receipt.
+Both installation revision and signed release commit enter the disposition. The release pass ends there.
+
+For later grant setup, stage `nativeDraftSetup` and `specialists.happytohelp` under the pass lock.
+Use the same verified `origin`, `issuer`, `installationId`, `accountId` (workspace), `principalId` (sponsor),
+`version` and `sourceCommit` in both. Set the seat’s `draftWork.sourceCommit` to the same reviewed upstream commit.
+Base assigns the installer client ID at issue time as `installer-grant:<grant ID>`.
+In its `installer` object set `job` to `support-drafts`, `agentId` to the authorized installer agent ID,
+and `businessGrantId` to the ordinary manager deploy grant. Set `rer` to the absolute qualified installer
+launcher and `stateFile` to the existing deployer's absolute `.rer/deploy/<environment>.json` in the
+control root. The deployer supplies its key reference during the roll. A later authorized setup or ordinary manager pass can verify and use it.
+
+The runner resolves the owner record's `installerKey.keyFile` beside that record. It checks the manager's
+paired Business and executor, live approved account grant, claimed origin and installation, deploy selector,
+and the matching public key in the completed receipt. It leaves a pending upload or unavailable key held.
+Keep production setup absent until SD qualifies the job and native readback on the claimed-upgrade path.
+
+The `support-drafts` job requests one MCP scope, `happytohelp.drafts.prepare`, for 30 days. Before promotion,
+native identity must confirm the issued grant, sponsor, installation, workspace, expiry, the sole delegation
+scope `support.drafts.prepare` and its one draft-job target. The locked runner consumes the CLI's 0600 stage
+by renaming the verified credential into `passes/native-draft-grant.json`. A token-free request record
+remains under `passes/native-draft-installer/`. The pass log records the verified grant ID and issue UTC.
+
+For an installer grant, the bearer identity must also return the issued agent ID and its assigned
+`installer-grant:<grant ID>` client ID. The specialist keeps the first observed pending approval ID
+in the original private work file. When it observes the first send, it keeps that decision ID too.
+Repeated pending replies can carry a new decision ID for the same approval. On completion the same
+bearer and wake key must return that approval's receipt, its original decision, the verified
+agent and sponsor under `prepared_by`, and the sponsor in `approved_by`. Only the counts enter the
+specialist pass. A missing approval observation or an unattributed autonomous or review result
+leaves the original intent pending for reconciliation. Staff can independently match the approval
+and decision to the assigned client and original key in the native owner audit.
+
+For installer-managed intake, admit a HappyToHelp seat with the matching origin, issuer, installation,
+workspace and sponsor and its independently qualified `draftWork` release. A new seat needs no `clientId`.
+With installer setup selected, the locked watcher and specialist use Base’s assigned client ID from the
+promoted credential. The request binds the original seat selection, including any existing configured
+client ID. Changing that selection after issuance holds acquisition and renewal. A grant already in
+another client’s custody stays in place. Seats using native consent retain their configured client pin.
+The grant alone does not qualify a new Worker. Each pending key and attempted write stays bound to the
+original client and grant. A replacement cannot take over that row.
+
+An ordinary pass renews in the last tenth of the verified lifetime, up to three days before expiry.
+Renewal requires fresh native proof of the active predecessor and the same sponsor, manager deploy grant,
+installation, signer and job. Each successor has a separate attempt directory named for its predecessor.
+The log links the two grant IDs. A missed renewal window, refused native read, identity mismatch or change
+of custody holds for reconciliation. An expired bearer cannot prove whether another grant already superseded
+it. A successful issue supersedes the prior bearer at Base, even if the caller loses the response.
+
+A known pre-issuance refusal is reported and may retry. Preserve an uncertain request and any staged output.
+The next entry can verify that exact output. A consumed stage cannot restore a withdrawn active credential.
+Earlier installer stages and credentials without this version's attribution stay in their original custody.
+For pack or Worker put-back, withdraw both `nativeDraftSetup` and the HappyToHelp seat under the pass lock
+before selecting the predecessor. Keep the key, request directories, active file, release dispositions,
+specialist receipts and pending keys in place. Resume only with matching authority and a qualified Worker.
+
+### HappyToHelp draft intake and replay
+
+After SD qualifies the serving Worker, its migration and its installer-issued grant, verify that
+`sourceCommit` and `version` in the HappyToHelp seat match the serving release. Set the protected
+`draftWork.sourceCommit` to the independently qualified source under `passes/.lock`. This pack admits
+the private 0.4.67 Worker at `60805580328ab155dcee61891bfe6ceb3000df36`, built with public
+`@runeditrun/rer@0.2.199`. Install this caller only after the authorized serving release and grant
+are verified. The manager must be able to read Business Stop. Leave import off.
+
+The manager takes the verified publisher notice through the ordinary release watcher. When it
+chooses to deploy, the already-authorized hosting child can record a baseline for this take. The
+locked specialist binds its first completion to that baseline. Independent database observation
+at completion is unknown when the specialist has no completion reader. The authorized native
+receipt still supplies the persisted-draft and delivery counts for the daily account.
+
+On active, idle handovers the minute watch reads `happytohelp://draft-jobs/next` through the existing
+native job grant for `support.drafts.prepare` on `projects/<workspace-id>/draft-jobs/next`. This works
+with the Business ticket reader unavailable. Only an authorized null is empty. On a positive read the
+starter saves the original requester UTC, a SHA-256 cursor, the exact opaque dispatch key and the grant
+binding together under the lock. Repeated polls deduplicate by key even when several tickets have the
+same source UTC. The watcher records completed reads in `starter-watch.json` after durable intake.
+
+The locked runner rechecks the grant, release and Business Stop. HappyToHelp verifies current native
+authority and policy, then saves an unsent draft or returns zero for the indicated generation. The runner
+retains the original key across refusal, Pause, restart and an uncertain write. Each reconciled receipt
+contributes once to `node pack/starter/specialist-work.mjs totals happytohelp`. Keep pending work from
+another grant or outside the replay window for separately authorized reconciliation. Earlier generic
+jobs keep their original keys and receipts. Unfinished generic writes wait while the native watch owns
+intake. A saved generic receipt can finish its account.
+
+For withdrawal or Worker put-back, take the pass lock, remove the entire HappyToHelp seat, and retain
+the private queue, receipts, grant and forward schema. Stop both read and prepare before changing the
+Worker. A pre-binding Worker can interpret a retained UUID as a generic request for its next ticket.
+Keep the seat held across the pack or Worker return until the original authority and a compatible bound
+job can reconcile the pending keys. Other seats retain their independent admissions.
+
+### Native incident notes
+
+The optional `incidentNote` admission is a separate writer. Its native client polls for an eligible open monitor
+incident or active alert trigger and the source gets its own private queue entry. The incumbent Business watch
+keeps its read scope and cursor. Only the locked specialist runner can add a note.
+
+The adapter's consumer settings use the seat's `origin`, `issuer` and `installationId`. The nested
+`incidentNote` object contains `version`, `sourceCommit`, `policyRevision`, `after` (source UTC), `targetId`
+(one monitor or service), `clientId`, `principalId` (native sponsor), `credentialSha256` and `grantFile`
+(absolute path in the native client's private store). The consumer reads an owner-only JSON record with
+`origin`, `installationId`, `clientId`, `principalId`, `targets`, `scopes`, `access_token` and optional native
+`expiresAt` in epoch milliseconds. The digest binds this reference to the high-entropy credential verified at
+admission. Admit it only after the manager verifies installer issuance and reads back the grant in its native
+client. Verify that the serving grant and store match the consumer before enabling it. Keep the file contents,
+credential, record identifiers and note text out of prompts and logs.
+
+- Oncall uses `incidents:read` and `incidents:write` for one service. The native service client derives an
+  automation permission from incident writes. This adapter uses only three incident and alert reads and
+  `oncall.notes.add`. The runner verifies the original unsuppressed trigger, unique linked active incident,
+  service and revision. Staff see the attributed note in the incident timeline. Keep admission held pending
+  a verified service-scoped installer grant.
+- Uptime requires `uptime:read`, `uptime:operate` and responder authority on the selected monitor. The released
+  0.5.57 and 0.5.58 integration credentials lack that authority. Keep the writer held until a qualified release
+  provides the grant, an atomic check that the incident is still open, and attributable note readback.
+
+An uncertain call retains its original arguments, key, grant binding and attempt time under the pass lock.
+Oncall first checks its staff timeline for the exact resulting revision, note, client and sponsor. Reuse of
+the retained call requires the same live observation, eligible incident, arguments and grant, within the
+tool's replay window. Identity or revision drift holds the work for native reconciliation. To withdraw a note
+seat, remove only `incidentNote` under the pass lock and preserve its private queue and receipts.
+
+Private work shares the runner lock, Stop, provider cooldowns and the existing release watcher. After a denied
+attempt, rechecks are eligible after one minute and run on active handover ticks. Retries rotate between tools.
+If the computer is asleep, the provider is unavailable or a pass still holds the lock, the pending work waits.
+The runner can reuse a saved receipt when reporting resumes. Keep `passes/specialist-work/` through upgrades
+and put-back. To pause private assignments while keeping the watch collecting them, leave `specialists` present
+as an empty object.
+
 ## Sealed start
 
 On macOS a company whose agent must not see the rest of its computer runs the starter sealed: its user service runs
