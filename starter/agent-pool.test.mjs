@@ -47,7 +47,7 @@ const kind = ${JSON.stringify(kind)};
 const prompt = readFileSync(0, 'utf8');
 const home = kind === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME;
 appendFileSync('agent-attempts.jsonl', JSON.stringify({
- kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'),
+ kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
 for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
 process.exitCode = kind === 'claude' ? 1 : 0;
@@ -104,6 +104,7 @@ process.exitCode = kind === 'claude' ? 1 : 0;
  assert.ok(codex.prompt.includes(passId));
  for (const attempt of firstPass) {
   assert.equal(attempt.locked, true);
+  assert.equal(attempt.replyKind, attempt.kind);
   assert.ok(attempt.prompt.includes(JSON.stringify(firstWake)));
   assert.ok(attempt.args.every(arg => !arg.includes(JSON.stringify(firstWake))));
  }
@@ -123,6 +124,7 @@ process.exitCode = kind === 'claude' ? 1 : 0;
  assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['claude', 'codex', 'codex']);
  assert.ok(allAttempts[2].prompt.includes(JSON.stringify(nextWake)));
  assert.equal(allAttempts[2].home, agents[1].home);
+ assert.equal(allAttempts[2].replyKind, 'codex');
  assert.ok(Date.now() / 1000 < resetsAt);
  assert.deepEqual(await stop(), [0, null]);
 });

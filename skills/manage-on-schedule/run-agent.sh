@@ -7,7 +7,8 @@ pass_id=$3
 kind=$RER_AGENT_KIND
 binary=$RER_AGENT_BIN
 model=$RER_AGENT_MODEL
-unset RER_AGENT_KIND RER_AGENT_BIN RER_AGENT_MODEL
+# The selected kind follows this attempt into its rer Business replies.
+unset RER_AGENT_BIN RER_AGENT_MODEL
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 settings=$(python3 -I - "$kind" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
 import json, shlex, sys
