@@ -23,10 +23,10 @@ the company; the person sets direction and carries the risks only they can carry
   work prepared so that a yes finishes it with no further step. Never a label in a list.
 - **Where**: with a Business, the company's decision goes on its Today as a decision card. Write the need to a file,
   `{"kind":"decision","class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"<option>, because <why>"}`:
-  `class` is the stable kind of decision (lower-case, `a-z0-9._-`), which an "Always" answer covers from then on;
+  `class` is the stable kind of decision (lower-case, `a-z0-9._-`), which an "Always" answer covers for ordinary decisions;
   `request_id` names this one proposal and never changes while it waits; `words` (at most 200 characters) is the whole
   question; `action` (at most 60) is the yes button's label and what a yes does. Record
-  it, then report it in its own command (the guard reads the file first) on a started or working session:
+  it after publication is admitted, then report it in its own command (the guard reads the file first) on a started or working session:
   `python3 -I pack/skills/decide/answers.py RECORD asked need.json` and
   `rer business call session.report --session <pass id> --state working --words "…" --need @need.json`.
   The answer's `decision` says the card's state: `answer` null means it waits on Today; `always` means a standing answer
@@ -38,6 +38,34 @@ the company; the person sets direction and carries the risks only they can carry
   waits, everything else goes on and the waiting tool says so in its row. One batch a day, except a provider click that
   blocks set-up or anything urgent for customers.
 
+## Proposing an operating policy
+
+While the company holds publication, keep the proposal private and send factual started or working reports. Leave
+the question out of the asked ledger and the published daily account. Leave Today, drafts, key requests and owner messages alone. A harness upgrade does not lift a hold.
+
+After admission, read `business.id` and `business.owner_id` from `GET /api/business/<paired-business-id>` with the
+paired computer’s Business-wide access. Run `rer business call read_policy --json` and read `policy` and
+`revision.revision`. Start from the complete effective document, preserving rule order and every retained reviewer
+and spend setting. Use the existing request ID for this proposal and set its wire class to `policy_revision`.
+Put the usual decision fields in the need file and add one object under `policy_revision` with these five fields.
+
+| Field | Value |
+| --- | --- |
+| `business_id`, `owner_id` | The paired Business and its current owner's user ID |
+| `based_on` | Current confirmed revision number, or JSON `null` for an unnumbered base |
+| `document` | The complete proposed policy object |
+| `document_sha256` | Lowercase SHA-256 of its canonical UTF-8 JSON |
+
+Use Platform’s policy canonicalizer. For documents with integer amounts and well-formed Unicode,
+`hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()`
+produces the digest for the policy schema. Save the frozen need privately. The file contains the need itself.
+Run the two commands under Asking, with `--state working`; use `--json` on the report to read `decision.id` and
+`decision.answer`. A new pending card can notify the owner. A saved draft is unnecessary.
+
+Keep the first decision ID and the complete binding. On a lost response, reconcile the Business and private record
+before resubmitting the same need. A retry uses the same quota place. If the owner, base or proposed document
+has changed, hold for fresh reconciliation and admission. A pending card needs no further report.
+
 ## Acting on answers
 
 The person's tap on Today wakes the manager (`owner_answer`) and `read_handover` returns it in `decision_answers`, only
@@ -46,7 +74,13 @@ for cards this computer raised. On that wake and on every pass, before other wor
 1. `rer business call read_handover --json | python3 -I pack/skills/decide/answers.py RECORD pending` lists each answer
    to a decision this record asked that has not been acted on. An answer under `not_ours` (a card this record did not
    prepare, or whose words changed) is never acted on: say so in the pass's report.
-2. For `yes`, `always` or `covered`, do exactly the recorded `action` once, read the result back the way the person
+2. For a policy revision, Platform writes its own card wording. The ledger matches the returned Business, owner,
+   base, complete document and digest. Only the bound owner's Yes or No answers it. On Yes, read `read_policy`
+   again, match the whole document and digest and verify the ES256 revision signature with the trusted signing
+   public key for its `kid`. Check the signed Business, revision, digest and confirming owner against the readback.
+   Check fresh, unpaused adoption at each relevant tool before using the policy. On No, record the decline and keep
+   the current policy in force. Record the disposition once using `acted`.
+3. For ordinary decisions with `yes`, `always` or `covered`, do exactly the recorded `action` once, read the result back the way the person
    would see it, and record it. For `no`, leave things as they are. Either way, then run
    `python3 -I pack/skills/decide/answers.py RECORD acted CLASS REQUEST_ID ANSWER "<what changed, and where to see it>"`.
    It refuses a second act on the same answer, so a repeated wake, a restart or a later pass never does it twice.
@@ -54,10 +88,9 @@ for cards this computer raised. On that wake and on every pass, before other wor
    `cutover.py apply` ([cut-over](../cut-over/SKILL.md)). For `always` or `covered` move nothing, record it acted as not
    moved, and tell the person in the report that Always cannot approve moving a name and that removing that rule on
    Today lets the move be asked again.
-3. Say what the answer changed in the pass's working report. `always` also becomes a standing answer below.
+4. Say what the answer changed in the pass's working report. `always` also becomes a standing answer below.
 
-A Today answer is the company's decision for the agents; it is not a confirmed agent policy revision. Work a tool's door
-checks against the signed policy waits until the owner confirms the policy in the Business.
+An ordinary Today answer grants no change to the signed operating policy.
 
 ## Answers that last
 

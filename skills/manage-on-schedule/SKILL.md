@@ -55,7 +55,9 @@ its policy, and the host owner's jobs outside the pass.
   company's custody rules for authorised cleanup by exact path.
 - Keep project, Worker, D1 and package ids. Stop only the pass's own temporary processes by verified exact PID.
 - Report on the Business with `started` or `working` only. Omit `sign_in`, carry forward `sign_in_door`, and use
-  `need` only for a Today decision ([decide](../decide/SKILL.md)). End locally. Record material changes, outstanding decisions and accidental sends in
+  `need` only for an admitted Today decision. For an operating policy change, follow the
+  [owner-bound proposal procedure](../decide/SKILL.md#proposing-an-operating-policy).
+  While publication is held, keep the question private and send factual reports without a need. End locally. Record material changes, outstanding decisions and accidental sends in
   `manager-daily.md` for the company's digest, with the date, counts and plain language.
 
 ## Daily account
