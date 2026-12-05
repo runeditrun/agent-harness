@@ -206,6 +206,10 @@ deployment arguments, cwd, environment and exit status.
 The ordinary manager still decides, deploys and verifies serving. A missed read is unknown.
 The pass records the matching specialist completion locally. Its native grant covers draft work.
 
+### Adopted HappyToHelp support job
+
+For ChargeDesk's already-taken .67, follow [the manager's adoption job and recorder procedure](happytohelp-adoption.md). The admitted ordinary starter owns the pending grant and specialist work. The take-time capture is historical. On the adoption job use the current native read for the protected installation.
+
 ### Record the release disposition
 
 From the company folder, use the watched tool id, stable tag and verified commit. Check the actual serving version

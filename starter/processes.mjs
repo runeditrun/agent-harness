@@ -116,6 +116,10 @@ export function runPass(config, reasons, event) {
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });
 }
 
+export function runDraftAdoption(config) {
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--draft-adoption']);
+}
+
 export function runSpecialists(config, work) {
  const input = typeof work === 'string' ? work : JSON.stringify(work.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at })));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input });

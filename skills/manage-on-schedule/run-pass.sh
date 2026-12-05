@@ -13,6 +13,7 @@ trigger=${4:-}
 case "$trigger" in
   '') ;;
   --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
+  --draft-adoption) [ "$#" -eq 4 ] || refuse "invalid adoption wake" ;;
   --wake|--specialist) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
   *) refuse "unknown starter wake" ;;
 esac
@@ -71,6 +72,11 @@ if [ "$seat" = manager ] && [ -n "$starter_settings" ]; then
   if [ "$trigger" != --release ] || [ "$5 $6 $7 $8" = 'happytohelp just-every/run-happytohelp v0.4.67 60805580328ab155dcee61891bfe6ceb3000df36' ]; then
     printf '%s' "$$" > passes/.lock/manager
   fi
+fi
+if [ "$trigger" = --draft-adoption ]; then
+  [ -n "$starter_settings" ] || refuse "adoption requires paired manager settings"
+  "$starter_node" "$here/../../starter/native-draft-setup.mjs" "$starter_settings" --adoption >> "passes/$pass_id.log" 2>&1
+  exit $?
 fi
 private_work=
 role=

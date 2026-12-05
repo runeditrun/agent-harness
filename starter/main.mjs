@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
+import { call, linkPack, runPass, runDraftAdoption, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { enqueue, nextSpecialist, privateJson } from './specialist-work.mjs';
 import { pollIncidentNotes } from './incident-note-work.mjs';
 import { collectDraftWork } from './draft-work-source.mjs';
@@ -54,7 +54,7 @@ async function run(file) {
   return [];
  });
  const available = new Map(), specialistRetry = new Map(), lastSeedTry = new Map();
- let nextDraftPoll = 0, nextToolPoll = 0, nextSpoolPoll = 0, nextNotePoll = 0;
+ let nextAdoptionPoll = 0, nextDraftPoll = 0, nextToolPoll = 0, nextSpoolPoll = 0, nextNotePoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  let yieldToOrdinary = false;
@@ -167,6 +167,8 @@ async function run(file) {
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
       if (reported && code === 0) await saveProgress(next);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
+     } else if (kind === 'adoption') {
+      nextAdoptionPoll = code === busy ? 0 : Date.now() + toolPollMs;
      } else if (worker.specialistWork) {
       // A held door leaves its own work pending. It cannot delay other seats,
       // publisher checks or a timed release disposition.
@@ -187,6 +189,12 @@ async function run(file) {
     if (routed !== events) await saveEvents(routed);
     // The next turn derives scheduling from the state the setup just saved.
     if (setupCompleted) continue;
+    // Only the post-cut operator arms this installation. The native envelope
+    // survives a missed event or a restart. Stop watching once custody is promoted.
+    if (!setup && !worker && settings.happyToHelpRelease?.adoption?.revision === 1 &&
+        Date.now() >= nextAdoptionPoll && (!admissions?.happytohelp || !settings.nativeDraftSetup || !existsSync(join(config.folder,'passes','native-draft-grant.json')))) {
+     begin('adoption', runDraftAdoption(config));
+    }
     if (!setup && !worker && (admissions?.uptime?.incidentNote || admissions?.oncall?.incidentNote) && Date.now() >= nextNotePoll) {
      const unlock = await takeLock(config);
      if (unlock) {

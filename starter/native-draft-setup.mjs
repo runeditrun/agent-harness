@@ -1,5 +1,6 @@
 // Invoked after the manager returns and before the runner releases passes/.lock.
 // Prints a safe disposition, verified grant IDs and UTC. No grant response enters the model session.
+import { AdoptionHold } from './adoption-native/policy.mjs';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -20,7 +21,25 @@ function installerVersion(version) {
 
 async function setupGrant() {
  const [file, ...notice] = process.argv.slice(2);
- const config = await privateJson(file);
+ let config = await privateJson(file);
+ const adoption = notice.length === 1 && notice[0] === '--adoption';
+ const armed = config.happyToHelpRelease?.adoption !== undefined;
+ const passDirectory = join(config.folder,'passes');
+ const activeFile = join(passDirectory,'native-draft-grant.json');
+ const signal = AbortSignal.timeout(120_000);
+ let expiresAt;
+ if (adoption) {
+  if (!armed) throw Error();
+  notice.pop();
+  const stage = join(passDirectory,'native-draft-installer');
+  if (!await optionalPrivate(activeFile) && await optionalPrivate(join(stage,'request.json')) &&
+      !await optionalPrivate(join(stage,'issued.json'))) return 'held: retained issuance needs reconciliation';
+  const { selectAdoptedSeat } = await import('./draft-adoption.mjs');
+  ({config, expiresAt} = await selectAdoptedSeat(config,file,signal));
+ } else if (armed && !await optionalPrivate(activeFile)) {
+  // A held wake owns first issuance, including retries after selecting the seat.
+  return;
+ }
  const setup = config.nativeDraftSetup;
  if (notice.length && (notice[0] !== repository || !notice[1]?.startsWith('v') || !installerVersion(notice[1].slice(1)))) return;
  if (!setup) return notice.length ? 'held: installer setup unavailable' : undefined;
@@ -34,7 +53,7 @@ async function setupGrant() {
  await checkedDirectory(directory);
  if (!(await lstat(join(directory, '.lock'))).isDirectory()) throw Error();
  if (!await releaseTaken(directory, setup)) return 'held: release not taken';
- const signal = AbortSignal.timeout(45_000);
+
  let custody;
  const authorize = async () => {
   const checked = await currentCustody(config, file, signal);
@@ -76,7 +95,15 @@ async function setupGrant() {
    if (current.expiresAt <= Date.now()) throw Error();
   };
  }
- const result = await installerGrant({ setup, custody, active, stage, seat, predecessor, authorize:beforeSend, signal });
+ const authorizeIssue = async () => {
+  await beforeSend();
+  if (armed && expiresAt === undefined) {
+   const { selectAdoptedSeat } = await import('./draft-adoption.mjs');
+   ({expiresAt} = await selectAdoptedSeat(config,file,signal));
+  }
+  if (armed && !(Date.now() < expiresAt)) throw Error('Expired policy');
+ };
+ const result = await installerGrant({ setup, custody, active, stage, seat, predecessor, authorize:authorizeIssue, signal });
  const time = result.attemptedAt ? ' (issue attempt ' + result.attemptedAt + ')' : '';
  if (result.held) return 'held: ' + result.held + time;
  const retained = candidateGrant(stage, result.issued, setup, binding, predecessor, result.attemptedAt);
@@ -91,5 +118,10 @@ async function setupGrant() {
 
 try {
  const status = await setupGrant();
+ if (process.argv[3] === '--adoption' && !status?.startsWith('verified ')) process.exitCode = 78;
  if (status) console.log(new Date().toISOString(), 'HappyToHelp support.drafts.prepare', status);
-} catch { console.log(new Date().toISOString(), 'HappyToHelp support.drafts.prepare held: private setup unavailable'); }
+} catch (error) {
+ if (process.argv[3] === '--adoption') process.exitCode = 78;
+ const reason = error instanceof AdoptionHold ? error.message : 'private setup unavailable';
+ console.log(new Date().toISOString(), 'HappyToHelp support.drafts.prepare held:', reason);
+}
