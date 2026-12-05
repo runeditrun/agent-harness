@@ -1,5 +1,6 @@
 """A pass's daily account through run-pass.sh, with the model and the Business (rer) faked at their edges."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ exit "$(cat "$PWD/agent-exit" 2>/dev/null || echo 0)"
 RER = """#!/bin/bash
 [ "$1 $2 $3" = "business call account.post" ] || exit 9
 [ "$4" = --args ] || exit 9
+printf '%s\\n' "$3" >> "$PWD/attempts"
 if [ -f "$PWD/door-closed" ]; then echo '{"code":"tool_unknown"}'; exit 1; fi
 tr -d '\n' < "${5#@}" >> "$PWD/posted.jsonl"; echo >> "$PWD/posted.jsonl"
 echo '{"added":1}'
@@ -42,6 +44,9 @@ class DailyAccountTest(unittest.TestCase):
     def lines(self, items):
         (self.company / "lines.json").write_text(json.dumps({"items": items}))
 
+    def admit(self):
+        (self.company / "pass-policy.json").write_text('{"publish_daily_account":true}')
+
     def run_pass(self, status=0):
         time.sleep(1.1)  # A new pass id each pass, as the lock makes certain in use.
         (self.company / "agent-exit").write_text(str(status))
@@ -59,6 +64,7 @@ class DailyAccountTest(unittest.TestCase):
         return json.loads(days[-1].read_text())
 
     def test_pass_lines_reach_the_account_once_and_private_lines_stay_out(self):
+        self.admit()
         self.lines([
             {"kind": "did", "words": "Rolled Uptime to 0.5.58 after its checks passed.", "evidence": "tools/uptime.md"},
             {"kind": "decision", "words": "Pingdom's nine checks wait on your policy answer; default yes."},
@@ -88,6 +94,7 @@ class DailyAccountTest(unittest.TestCase):
         self.assertEqual(len(self.ledger()["items"]), 4)
 
     def test_a_closed_door_keeps_lines_pending_until_a_later_pass(self):
+        self.admit()
         (self.company / "door-closed").write_text("")
         self.lines([{"kind": "did", "words": "Checked all five tools from outside; each answered."}])
         self.assertEqual(self.run_pass(), 0)
@@ -101,6 +108,34 @@ class DailyAccountTest(unittest.TestCase):
         self.assertEqual(sum(w.startswith("Checked all five tools") for w in words), 1)
         self.assertEqual(len(words), 3)
         self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+
+    def test_held_passes_collect_without_attempting_and_admission_drains_eligible_days(self):
+        self.lines([{"kind": "did", "words": "Checked the recorder site."}])
+        policy = self.company / "pass-policy.json"
+        attempts = self.company / "attempts"
+        self.assertEqual(self.run_pass(status=3), 3)
+        policy.write_text('{"publish_daily_account":"true"}')
+        self.assertEqual(self.run_pass(), 0)
+        self.assertFalse(attempts.exists())
+        ledger = self.ledger()
+        self.assertEqual(len(ledger["items"]), 3)
+        self.assertTrue(all(item["published_at"] is None for item in ledger["items"]))
+
+        old_day = (datetime.now(timezone.utc) - timedelta(days=6)).date().isoformat()
+        expired = self.company / "passes/account" / f"{old_day}.json"
+        expired.write_text(json.dumps({**ledger, "date": old_day}))
+        self.admit()
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual({call["date"] for call in self.posted()}, {ledger["date"]})
+        self.assertEqual(sum(len(call["items"]) for call in self.posted()), 4)
+        self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+        self.assertEqual(json.loads(expired.read_text())["items"], ledger["items"])
+
+        policy.unlink()
+        sent = attempts.read_bytes()
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual(attempts.read_bytes(), sent)
+        self.assertEqual(sum(item["published_at"] is None for item in self.ledger()["items"]), 1)
 
 
 if __name__ == "__main__":
