@@ -7,9 +7,11 @@ run-pass.sh runs this after each pass's agent ends, still holding passes/.lock, 
 1. The runner's own line: the pass ran, what woke it and how it ended (observed here, never written by the agent).
 2. The agent's lines from passes/<PASS_ID>.account.json, {"items": [{"kind", "words", "evidence"?}]}, each checked here.
 3. Both merge into passes/account/<YYYY-MM-DD>.json (the pass's UTC day), keyed by kind and words: a repeated pass, a
-   resumed pass or a restart that writes the same line adds nothing.
-4. If company policy admits publication, eligible pending lines go to the Business's account door.
-   The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
+   resumed pass or a restart that writes the same line adds nothing. The private ledger keeps every line of the day.
+4. If company policy admits publication, the Business's bounded day shows what fits (plan): it holds DAY_MAX items and
+   never changes one it holds, so material lines go first, routine runner lines wait for the day's end, and the last
+   slot is kept for a notice that the rest stays in this private record. Each day starts from what the Business already
+   holds (account.read), so a post committed before a crash is acknowledged, not resent. No line is ever mailed.
 
 The log records counts and refusal codes, never the words.
 """
@@ -20,16 +22,20 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import account_door  # noqa: E402
 
-ACCOUNT_TOOL = "account.post"
+
 KINDS = ("did", "outcome", "decision", "evidence")
+# Publication order when a day cannot show everything: what waits on the owner and what came of the work first.
+RANK = {"decision": 0, "outcome": 1, "did": 2, "evidence": 3}
 WORDS_MAX = 200
 EVIDENCE_MAX = 120
 ITEMS_PER_PASS = 20
-ITEMS_PER_DAY = 60
+# The Business holds at most this many items a day (account_full past it).
+DAY_MAX = 60
 POST_BATCH = 40
 # The Business accepts writes for this inclusive window around the current UTC day.
 POST_DAYS_PAST = 2
@@ -41,6 +47,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"(?<![\w.,])\+?\d(?:[ ()-]?\d){8,}(?![\w,])")
 TOKEN = re.compile(r"[A-Za-z0-9_+/=-]{24,}")
 EVIDENCE_PART = re.compile(r"^(?:(?:manager|specialist)-\d{8}T\d{6}Z|[0-9a-f]{7,40}|[A-Za-z0-9_][A-Za-z0-9._/-]{0,100})$")
+NOTICE_WORDS = "More of this day's account is kept in the company's private daily record than the Business can show."
 CAUSES = {"daily": "the daily check", "wake": "a change in the Business or a tool", "specialist": "a tool's event",
           "release": "a new release", "scheduled": "its schedule"}
 
@@ -132,21 +139,14 @@ def write_json(path, data):
     os.replace(temporary, path)
 
 
-def merge(ledger_path, day, lines, log):
+def merge(ledger_path, day, lines):
+    """Every checked line joins the private ledger: the Business's bounded day decides only what it shows (plan)."""
     ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {"date": day, "items": []}
     known = {entry["key"] for entry in ledger["items"]}
-    added = 0
-    for entry in lines:
-        if entry["key"] in known:
-            continue
-        if len(ledger["items"]) >= ITEMS_PER_DAY:
-            log({"refused": "day_full", "date": day})
-            break
-        ledger["items"].append(entry)
-        known.add(entry["key"])
-        added += 1
+    fresh = [entry for entry in lines if entry["key"] not in known and not known.add(entry["key"])]
+    ledger["items"] += fresh
     write_json(ledger_path, ledger)
-    return added
+    return len(fresh)
 
 
 def publication_admitted(company):
@@ -160,36 +160,45 @@ def publication_admitted(company):
     return isinstance(settings, dict) and settings.get("publish_daily_account") is True
 
 
-def post(company, folder, day, pass_id, entries):
-    """One account.post call through the company's paired rer; returns (ok, code, refused path)."""
-    args = {"date": day, "pass": pass_id,
-            "items": [{k: e[k] for k in ("key", "kind", "words", "evidence") if k in e} for e in entries]}
-    request = folder / f".post-{pass_id}.json"
-    write_json(request, args)
-    try:
-        done = subprocess.run([os.environ.get("RER_BIN", "rer"), "business", "call", ACCOUNT_TOOL, "--args", f"@{request}", "--json"],
-                              cwd=company, capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired):
-        return False, "rer_unavailable", ""
-    finally:
-        request.unlink(missing_ok=True)
-    try:
-        answer = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
-    except ValueError:
-        answer = {}
-    if done.returncode == 0:
-        return True, "ok", ""
-    code = answer.get("code") or answer.get("error")
-    if code:
-        return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60], str(answer.get("path", ""))[:40]
-    # A door the Business does not serve yet is an MCP parameter error with no code: keep rer's own first line, cut short.
-    said = re.sub(r"[^A-Za-z0-9 :._-]", "", (done.stderr.strip().splitlines() or [""])[0])[:80].strip()
-    return False, f"exit_{done.returncode}" + (f": {said}" if said else ""), ""
+def runner_owned(entry):
+    """The runner's own line is keyed with its pass id, so its key proves it, for legacy ledgers too."""
+    return entry["kind"] == "evidence" and entry["key"] == item("evidence", entry["words"], None, "", "", own=entry["pass"])["key"]
+
+
+def routine(entry):
+    """A runner line for a pass that ran to its end says nothing the pass's own lines do not; one that stopped early does."""
+    return runner_owned(entry) and entry["words"].endswith(", ran to its end.")
+
+
+def notice(day, pass_id, at):
+    return item("evidence", NOTICE_WORDS, f"passes/account/{day}.json", pass_id, at, own="notice")
+
+
+NOTICE_KEY = notice("2000-01-01", "", "")["key"]
+
+
+def plan(items, held, settled):
+    """What one day can still show. `held` is every key the Business holds for the day; it never changes or drops one.
+
+    Content may take DAY_MAX - 1 items; the last slot is kept for the notice, posted only when a line cannot be shown.
+    Material lines (the agent's, and a runner line for a pass that stopped early) go first, decisions and outcomes ahead.
+    Routine runner lines wait for the day's end and then go only if all of them fit, so the room they would take stays
+    free for a material line that arrives late (a resumed pass, a recovered one). Answers (send, unfit, waiting)."""
+    pending = [e for e in items if not e.get("published_at") and not e.get("refused") and e["key"] not in held]
+    material = sorted((e for e in pending if not routine(e) and e["key"] != NOTICE_KEY), key=lambda e: RANK[e["kind"]])
+    waiting = [e for e in pending if routine(e)]
+    room = max(0, DAY_MAX - 1 - len(held - {NOTICE_KEY}))
+    send, unfit = material[:room], material[room:]
+    if settled and not unfit and len(waiting) <= room - len(send):
+        send, waiting = send + waiting, []
+    elif settled:
+        unfit, waiting = unfit + waiting, []
+    return send, unfit, waiting
 
 
 def publish(company, folder, now, log):
-    """Post each day's pending lines, a pass at a time. A refused line is set aside by reason and the rest retried; a refused
-    pass waits; any other refusal (the door, the computer, a pause) stops until the next pass."""
+    """For each day the Business still takes, acknowledge what it already holds, then post what the plan admits, a pass at a
+    time. A refused line is set aside by reason and the rest go on; any other refusal stops until the next pass."""
     oldest = (now - timedelta(days=POST_DAYS_PAST)).strftime("%Y-%m-%d")
     newest = (now + timedelta(days=POST_DAYS_AHEAD)).strftime("%Y-%m-%d")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -198,14 +207,33 @@ def publish(company, folder, now, log):
         if not oldest <= day <= newest:
             continue
         ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        if all(entry.get("published_at") or entry.get("refused") for entry in ledger["items"]):
+            continue
+        held, code = account_door.held_keys(company, folder, day)
+        if held is None:
+            log({"date": day, "read": code})
+            return
+        acknowledged = [e for e in ledger["items"] if not e.get("published_at") and e["key"] in held]
+        for entry in acknowledged:
+            entry["published_at"] = stamp
+        settled = now.strftime("%Y-%m-%d") > day
+        send, unfit, waiting = plan(ledger["items"], held, settled)
+        if unfit and NOTICE_KEY not in held and len(held) + len(send) < DAY_MAX:
+            line = next((e for e in ledger["items"] if e["key"] == NOTICE_KEY), None)
+            if not line:
+                line = notice(day, max(e["pass"] for e in unfit), stamp)
+                ledger["items"].append(line)
+            send.append(line)
+        log({"date": day, "held": len(held), "acknowledged": len(acknowledged), "sending": len(send),
+             "kept_private": len(unfit), "waiting": len(waiting)})
+        write_json(ledger_path, ledger)
         by_pass = {}
-        for entry in ledger["items"]:
-            if not entry.get("published_at") and not entry.get("refused"):
-                by_pass.setdefault(entry["pass"], []).append(entry)
+        for entry in send:
+            by_pass.setdefault(entry["pass"], []).append(entry)
         for pass_id, entries in by_pass.items():
             while entries:
                 batch = entries[:POST_BATCH]
-                ok, code, path = post(company, folder, day, pass_id, batch)
+                ok, code, path = account_door.post(company, folder, day, pass_id, batch)
                 log({"date": day, "posted": len(batch), "result": code, **({"path": path} if path else {})})
                 line = re.fullmatch(r"items\[(\d+)\](?:\.\w+)?", path)
                 if ok:
@@ -243,7 +271,7 @@ def main(argv):
 
     lines = [item("evidence", runner_line(pass_id, cause, status, started), pass_id, pass_id, at, own=pass_id)]
     lines += agent_lines(company, pass_id, at, log)
-    added = merge(folder / f"{day}.json", day, lines, log)
+    added = merge(folder / f"{day}.json", day, lines)
     log({"date": day, "added": added})
     if publication_admitted(company):
         publish(company, folder, now, log)

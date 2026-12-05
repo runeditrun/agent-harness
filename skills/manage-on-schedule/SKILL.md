@@ -128,9 +128,12 @@ the evidence. You write it from this pass only. Before you end, write `passes/<p
   and how it ended). Writing a line an earlier pass of the day already wrote adds nothing; write what changed as a new
   line.
 
-After the pass the runner checks each line and adds it to the private `passes/account/<UTC date>.json` ledger. When
-company policy admits publication, the runner sends pending lines within the Business's write window (two UTC days
-ago through tomorrow). Older pending lines stay in the private ledger. A refused line is logged by reason in
+After the pass the runner checks each line and adds it to the private `passes/account/<UTC date>.json` ledger, which
+keeps every line of the day. When company policy admits publication, the runner sends pending lines within the
+Business's write window (two UTC days ago through tomorrow). The Business shows at most 60 items a day and never changes
+one it holds, so your `did`, `outcome` and `decision` lines go first. The runner's own lines for passes that ran to their
+end wait for the day's end and go only if all of them fit, keeping room for a late pass. When a line cannot be shown,
+the day's last item says that more is kept in this private record. Older pending lines stay in the private ledger. A refused line is logged by reason in
 `passes/account/publish.log`.
 
 ## Owner requests
