@@ -3,7 +3,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import fcntl
 import json
 import os
@@ -11,13 +11,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from urllib.error import HTTPError
-from urllib.parse import urlencode
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 # The starter runs Python in isolated mode. Import only from the installed pack.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import happytohelp_take
+import release_notice
+from release_github import Held, ProofRuns, RateLimited
 from release_state import COMMIT, TAG, Dispositions, due, save_state
 
 
@@ -35,18 +34,6 @@ EXHAUSTED = 76
 DECIDED = 77
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-PUBLIC_HTTP = build_opener(ProxyHandler({}), NoRedirect())
-
-
-class RateLimited(Exception):
-    pass
-
-
 def log(words):
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     print(f"{timestamp} release watch: {words}", flush=True)
@@ -59,9 +46,12 @@ def targets_at(company):
         raise ValueError(f"{config} must contain a nonempty array of release targets")
     tools = set()
     for index, target in enumerate(targets, 1):
-        if not isinstance(target, dict) or target.keys() != FIELDS.keys():
-            raise ValueError(f"release target {index} needs {', '.join(FIELDS)}")
-        for field, pattern in FIELDS.items():
+        # Older company configurations also carry workflow/event selectors.
+        # Only the authenticated publisher notice selects proof.
+        if not isinstance(target, dict) or set(target) not in ({"tool", "repository", "after"}, set(FIELDS)):
+            raise ValueError(f"invalid fields in release target {index}")
+        for field in target:
+            pattern = FIELDS[field]
             value = target[field]
             if not isinstance(value, str) or not pattern.fullmatch(value):
                 raise ValueError(f"invalid {field} in release target {index}")
@@ -75,7 +65,7 @@ def version(tag):
     return tuple(map(int, TAG.fullmatch(tag).groups()))
 
 
-def remote_tags(repository, pattern):
+def remote_refs(repository, pattern):
     # Ignore the company's Git config, URL rewrites, helpers, netrc, and caller's tokens.
     remote = f"https://github.com/{repository}.git"
     env = {
@@ -94,6 +84,11 @@ def remote_tags(repository, pattern):
         tag = name.removesuffix("^{}")
         if TAG.fullmatch(tag) and COMMIT.fullmatch(sha):
             (peeled if name != tag else tags)[tag] = sha
+    return tags, peeled
+
+
+def remote_tags(repository, pattern):
+    tags, peeled = remote_refs(repository, pattern)
     return {tag: peeled.get(tag, sha) for tag, sha in tags.items()}
 
 
@@ -104,132 +99,40 @@ def stable_tags(target):
     return sorted(tags.items(), key=lambda item: version(item[0]), reverse=True)
 
 
-def rate_limit_reset(error):
-    remaining = error.headers.get("X-RateLimit-Remaining")
-    retry_after = error.headers.get("Retry-After")
-    if error.code != 429 and (
-        error.code != 403
-        or (remaining != "0" and retry_after is None and b"rate limit" not in error.read(4096).lower())
-    ):
-        return None
-
-    now = datetime.now(timezone.utc)
-    deadlines = []
-    if retry_after is not None:
-        try:
-            deadlines.append(now + timedelta(seconds=int(retry_after)))
-        except (ValueError, OverflowError):
-            pass
-    if remaining == "0":
-        try:
-            deadlines.append(datetime.fromtimestamp(int(error.headers.get("X-RateLimit-Reset", "")), timezone.utc))
-        except (ValueError, OverflowError, OSError):
-            pass
-    return max(deadlines, default=now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def workflow_runs(repository, sha, previous):
-    query = urlencode({"head_sha": sha, "per_page": 100})
-    endpoint = f"https://api.github.com/repos/{repository}/actions/runs?{query}"
-    headers = {"Accept": "application/vnd.github+json"}
-    if previous is not None:
-        headers["If-None-Match"] = previous["etag"]
-    request = Request(endpoint, headers=headers)
-    try:
-        with PUBLIC_HTTP.open(request, timeout=15) as response:
-            result = json.load(response)
-            etag = response.headers.get("ETag")
-            next_page = 'rel="next"' in response.headers.get("Link", "")
-    except HTTPError as error:
-        with error:
-            if error.code == 304:
-                if previous is None:
-                    raise ValueError("publisher returned 304 without a cached run listing") from error
-                return previous
-            reset = rate_limit_reset(error)
-            if reset is not None:
-                raise RateLimited(reset) from error
-            raise
-
-    runs = result["workflow_runs"]
-    total = result["total_count"]
-    if not isinstance(runs, list) or type(total) is not int or total < 0:
-        raise ValueError("publisher run listing could not be verified")
-    if next_page or len(runs) != total or len({run["id"] for run in runs}) != total:
-        raise ValueError("publisher run listing was incomplete")
-    return {"etag": etag, "runs": runs}
-
-
-class RunListings:
-    def __init__(self, path):
-        self.path = path
-        self.previous = json.loads(path.read_text()) if path.exists() else {}
-        self.cached = self.previous.copy()
-        self.checked = {}
-
-    def at(self, repository, sha):
-        key = f"{repository.lower()}@{sha}"
-        if key not in self.checked:
-            try:
-                listing = workflow_runs(repository, sha, self.cached.get(key))
-            except (OSError, KeyError, TypeError, ValueError) as error:
-                self.checked[key] = error
-            else:
-                self.checked[key] = listing["runs"]
-                if listing["etag"]:
-                    self.cached[key] = listing
-                else:
-                    self.cached.pop(key, None)
-        runs = self.checked[key]
-        if isinstance(runs, Exception):
-            raise runs
-        return runs
-
-    def forget(self, repository, sha):
-        self.cached.pop(f"{repository.lower()}@{sha}", None)
-
-    def save(self):
-        if self.cached != self.previous:
-            save_state(self.path, self.cached)
-
-
-def verdict(target, tag, sha, runs):
-    if any(run.get("head_sha") != sha for run in runs):
-        raise ValueError("publisher returned a run for another commit")
-    for run in runs:
-        if run.get("status") == "completed" and run.get("conclusion") != "success":
-            return f"held, run {run['id']} concluded {run.get('conclusion')}", None
-    workflow_path = f".github/workflows/{target['workflow']}"
-    publisher = [run for run in runs if (
-        run.get("path", "").partition("@")[0] == workflow_path
-        and run.get("head_branch") == tag
-        and run.get("event") == target["event"]
-        and (run.get("head_repository") or {}).get("full_name", "").lower() == target["repository"].lower()
-    )]
-    if not publisher:
-        return "pending publisher verify run at the tag", None
-    if any(run.get("status") != "completed" for run in runs):
-        return "pending workflow completion", None
-    run_id = max(run["id"] for run in publisher)
-    if type(run_id) is not int or run_id < 1:
-        raise ValueError("publisher returned an invalid verify run ID")
-    return "green", f"https://github.com/{target['repository']}/actions/runs/{run_id}"
-
-
-def verified_release(target, tag, sha, listings):
+def verified_release(company, target, tag, sha, runs):
     tool, repository = target["tool"], target["repository"]
-    message, run_url = verdict(target, tag, sha, listings.at(repository, sha))
-    log(f"{tool} {tag} {sha} {message}")
-    if run_url is None:
+    try:
+        tag_object, proofs = release_notice.required_runs(company, repository, tag, sha)
+        for proof in proofs:
+            run_id = proof["runId"]
+            run = runs.at(repository, run_id)
+            expected = {"id": run_id, "workflow_id": proof["workflowId"], "head_sha": sha,
+                        "head_branch": proof["branch"], "event": proof["event"]}
+            if (not isinstance(run, dict) or type(run.get("id")) is not int
+                    or type(run.get("workflow_id")) is not int
+                    or any(not isinstance(run.get(key), dict) for key in ("repository", "head_repository"))):
+                raise Held(f"required run {run_id} lacks workflow or repository identity")
+            # GitHub may append @ref to the workflow path on its run detail endpoint.
+            if (str(run.get("path")).partition("@")[0] != proof["workflowFile"]
+                    or any(run.get(key) != value for key, value in expected.items())
+                    or any(str(run[key].get("full_name")).lower() != repository.lower()
+                           for key in ("repository", "head_repository"))):
+                raise Held(f"required run {run_id} does not match the signed identity")
+            if run.get("status") != "completed" or run.get("conclusion") != "success":
+                raise Held(f"required run {run_id} is {run.get('status')} / {run.get('conclusion')}")
+        refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
+        tags, peeled = remote_refs(repository, refs)
+        if tags.get(tag) != tag_object or peeled.get(tag) != sha:
+            raise Held("publisher moved or removed the tag during verification")
+    except Held as error:
+        log(f"{tool} {tag} {sha} held, {error}")
         return None
-    tag_refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
-    if remote_tags(repository, tag_refs).get(tag) != sha:
-        log(f"{tool} {tag} held, publisher moved or removed the tag during verification")
-        return None
-    return tag, sha, run_url
+    run_ids = [proof["runId"] for proof in proofs]
+    log(f"{tool} {tag} {sha} green, signed proof runs {', '.join(map(str, run_ids))}")
+    return tag, sha, f"https://github.com/{repository}/actions/runs/{run_ids[0]}", run_ids
 
 
-def green_release(target, tags, last, dispositions, listings):
+def green_release(company, target, tags, last, dispositions, runs):
     tool, repository = target["tool"], target["repository"]
     now = datetime.now(timezone.utc)
     # A later delivery advances the checkpoint independently of any outstanding holds.
@@ -242,7 +145,7 @@ def green_release(target, tags, last, dispositions, listings):
         if disposition["commit"] != sha:
             log(f"{tool} {tag} held, publisher moved a tag with a recorded disposition")
         elif due(disposition, sha, now):
-            release = verified_release(target, tag, sha, listings)
+            release = verified_release(company, target, tag, sha, runs)
             if release is not None:
                 return release
 
@@ -255,7 +158,7 @@ def green_release(target, tags, last, dispositions, listings):
             break
         if Dispositions.key(tool, repository, tag) in dispositions:
             continue
-        release = verified_release(target, tag, sha, listings)
+        release = verified_release(company, target, tag, sha, runs)
         if release is not None:
             return release
     return None
@@ -265,7 +168,7 @@ def poll(company, agent, targets, state, defer_passes=False):
     waiting = False
     delivered = json.loads(state.read_text()) if state.exists() else {}
     dispositions = Dispositions(state.parent)
-    listings = RunListings(state.with_name(".release-watch-runs.json"))
+    runs = ProofRuns(state.with_name(".release-proof-runs.json"))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -274,10 +177,10 @@ def poll(company, agent, targets, state, defer_passes=False):
             tool, repository = target["tool"], target["repository"]
             try:
                 last = delivered.get(tool, {})
-                release = green_release(target, candidate.result(), last, dispositions.read(), listings)
+                release = green_release(company, target, candidate.result(), last, dispositions.read(), runs)
                 if release is None:
                     continue
-                tag, sha, run_url = release
+                tag, sha, run_url, run_ids = release
                 if defer_passes:
                     waiting = True
                     continue
@@ -299,7 +202,7 @@ def poll(company, agent, targets, state, defer_passes=False):
                 if last.get("repository") != repository or version(tag) > version(last["tag"]):
                     delivered[tool] = {"repository": repository, "tag": tag, "commit": sha}
                     save_state(state, delivered)
-                listings.forget(repository, sha)
+                runs.forget(repository, run_ids)
                 log(f"{tool} {tag} delivered to the manager ({run_url})")
             except RateLimited as error:
                 log(f"{tool} waiting for GitHub rate limit reset at {error}")
@@ -307,7 +210,7 @@ def poll(company, agent, targets, state, defer_passes=False):
             except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as error:
                 failed = True
                 log(f"{tool} check failed ({error})")
-    listings.save()
+    runs.save()
     return EXHAUSTED if waiting else int(failed)
 
 

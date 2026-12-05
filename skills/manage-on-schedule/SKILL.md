@@ -15,7 +15,7 @@ a model, waking a pass for a daily check, changes in health, access or tool choi
 Stop interrupts the pass. While the company's computer is off, work resumes when the computer comes back.
 
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
-It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends green
+It checks public tags, the signed release notice and each required GitHub run without credentials or a model. It sends green
 releases to the same runner and rechecks timed holds when due. A busy pass or rate limit waits for the next check.
 Tool events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
 Any source without an event wake stays on the daily sweep.
@@ -310,8 +310,20 @@ Daily account publication defaults to held. The operator can set `"publish_daily
 applied and this computer is its designated company executor. Removing the flag or setting it to `false` under the
 same lock holds publication with local collection still active. Hold it before putting back an older Business release.
 
-`release-watch.json` names the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename,
-verification `event` and the installed stable tag as `after`. A hosted workflow that already runs the pass directly
+`release-watch.json` names the `tool`, its public GitHub `repository` as `owner/name`, and the installed stable tag
+as `after`. Existing configurations can keep their `workflow` and `event` fields. The publisher selects the proof.
+
+For each full GitHub release, the watcher reads `rer-release.dsse.json` and the version's `release.json` in
+`rer-release-site.tar.gz`. The paired rer verifies the signature and document digest against the company's
+`publisher_anchors`. The primary workflow is `provenance.gates.verify`. To require more workflows, the producer
+adds sibling entries to `provenance.gates` before signing. Each GitHub gate names `provider: github`, `repository`,
+`commit`, `workflowId`, `workflowFile`, `runId`, `branch` and `event`. The primary gate records `status: PASS`
+and `conclusion: success`. Additional gates may name a pending run by identity alone. Every named run must now
+be completed successfully for its exact repository, revision, workflow and ref. The watcher rechecks the signed
+tag object and peel before dispatch and passes the primary run URL to the manager. A missing or unverifiable
+notice, unpromoted release or unavailable required run waits for a later tick.
+
+A hosted workflow that already runs the pass directly
 uses the same guarded runner and is an alternative to a paired computer's starter.
 
 ## Done when

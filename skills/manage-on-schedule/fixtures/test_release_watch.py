@@ -1,159 +1,106 @@
-"""Exercise the release-watch command with the Git, GitHub and paid model edges faked."""
+"""Check delivery and holds through the release watcher command."""
 
-import contextlib
-from datetime import datetime, timedelta, timezone
-from email.message import Message
-import io
-import json
+from datetime import timedelta
 import os
-from pathlib import Path
-import runpy
 import subprocess
-import sys
-import tempfile
 import unittest
-from unittest.mock import patch
-from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
+
+from release_watch_fixture import (
+    BEFORE_CLEAR, CLEAR_AT, COMMIT, ENVELOPE, NEWER_RUN, NEWER_TAG, OTHER_COMMIT, OTHER_TAG_OBJECT,
+    PACKAGE_RUN, REPOSITORY, SITE, TAG, UNRELATED_RUN, VERIFY_RUN, WATCH, WatchCompany,
+)
 
 
-FIXTURES = Path(__file__).resolve().parent
-WATCH = FIXTURES.parent / "release-watch.py"
-REPOSITORY = "publisher/tool"
-TAG = "v1.2.0"
-COMMIT = "a" * 40
-TAG_OBJECT = "b" * 40
-OTHER_COMMIT = "c" * 40
-CLEAR_AT = datetime(2033, 6, 1, 12, tzinfo=timezone.utc)
-BEFORE_CLEAR = CLEAR_AT - timedelta(minutes=1)
-
-
-class ReleaseWatchTest(unittest.TestCase):
-    def setUp(self):
-        scratch = tempfile.TemporaryDirectory(dir=FIXTURES)
-        self.addCleanup(scratch.cleanup)
-        self.company = Path(scratch.name)
-        target = {"tool": "tool", "repository": REPOSITORY, "workflow": "verify.yml", "event": "push", "after": "v1.0.0"}
-        (self.company / "release-watch.json").write_text(json.dumps([target]))
-        self.model_log = self.company / "called"
-        self.runner = self.company / "pack/skills/manage-on-schedule/run-pass.sh"
-        self.runner.parent.mkdir(parents=True)
-        self.set_runner()
-        self.calls = []
-        self.set_remote()
-
-    def set_runner(self, status=0):
-        self.runner.write_text(f'exit {status}\n' if status else 'printf "%s\\n" "$@" >> "$1/called"\n')
-
-    def set_remote(self, latest=TAG, exact_sha=COMMIT, newer_pending=False):
-        git = self.company / "git"
-        pending = f"printf '%s\\t%s\\n' '{OTHER_COMMIT}' 'refs/tags/v1.3.0'" if newer_pending else ':'
-        # A peeled annotated tag and a higher prerelease check both ordering and the exact commit.
-        git.write_text(f"""#!/bin/sh
-set -eu
-test "${{GH_TOKEN:-}}${{GIT_CONFIG_COUNT:-}}" = ''
-test "$HOME" = /var/empty
-test "$5" = https://github.com/{REPOSITORY}.git
-printf '%s\\t%s\\n' '{TAG_OBJECT}' 'refs/tags/{latest}'
-if [ "$6" = 'v*' ]; then
-  {pending}
-  printf '%s\\t%s\\n' '{COMMIT}' 'refs/tags/{latest}^{{}}' '{OTHER_COMMIT}' 'refs/tags/v8.0.0-beta.1'
-else
-  printf '%s\\t%s\\n' '{exact_sha}' 'refs/tags/{latest}^{{}}'
-fi
-""")
-        git.chmod(0o755)
-
-    def run_watch(self, runs, newer_pending=False, *, status=200, headers=None, total=None, error_message=b"",
-                  command=("codex",), now=None):
-        def respond(request, timeout):
-            self.calls.append(request)
-            url = urlsplit(request.full_url)
-            self.assertEqual(url.netloc, "api.github.com")
-            self.assertEqual(url.path, f"/repos/{REPOSITORY}/actions/runs")
-            sha = parse_qs(url.query)["head_sha"]
-            self.assertIn(sha, [[COMMIT], [OTHER_COMMIT]] if newer_pending else [[COMMIT]])
-            self.assertIsNone(request.get_header("Authorization"))
-            response_headers = Message()
-            for key, value in (headers or {}).items():
-                response_headers[key] = value
-            if status != 200:
-                raise HTTPError(request.full_url, status, "fixture", response_headers, io.BytesIO(error_message))
-            found = runs if sha == [COMMIT] else []
-            data = {"workflow_runs": found, "total_count": len(found) if total is None else total}
-            response = io.BytesIO(json.dumps(data).encode())
-            response.headers = response_headers
-            return response
-
-        class Clock(datetime):
-            @classmethod
-            def now(cls, tz=None):
-                if tz is None:
-                    return now.astimezone().replace(tzinfo=None)
-                return now.astimezone(tz)
-
-        args = [str(WATCH), str(self.company), *command]
-        env = {"PATH": str(self.company) + os.pathsep + os.environ["PATH"], "GH_TOKEN": "fixture", "GIT_CONFIG_COUNT": "1"}
-        clock = patch("datetime.datetime", Clock) if now is not None else contextlib.nullcontext()
-        with patch.dict(os.environ, env), patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as logs:
-            with clock, patch("urllib.request.OpenerDirector.open", side_effect=respond):
-                original_umask = os.umask(0o077)
-                try:
-                    with self.assertRaises(SystemExit) as result:
-                        runpy.run_path(str(WATCH), run_name="__main__")
-                finally:
-                    os.umask(original_umask)
-        return result.exception.code, logs.getvalue()
-
-    def verify(self, **overrides):
-        return {
-            "id": 121, "head_sha": COMMIT, "head_branch": TAG,
-            "head_repository": {"full_name": REPOSITORY}, "path": ".github/workflows/verify.yml",
-            "event": "push", "status": "completed", "conclusion": "success", **overrides,
-        }
-
+class ReleaseWatchTest(WatchCompany):
     def hold_delivered_release(self):
-        code, output = self.run_watch([self.verify()], now=BEFORE_CLEAR)
+        code, output = self.run_watch(self.verify(), now=BEFORE_CLEAR)
         self.assertEqual(code, 0, output)
         self.assertTrue(self.model_log.exists())
         state = self.company / "passes/release-watch.json"
         checkpoint = state.read_bytes()
         command = ("--hold-release", "tool", TAG, COMMIT, CLEAR_AT.strftime("%Y-%m-%dT%H:%M:%SZ"))
-        code, output = self.run_watch([], command=command, now=BEFORE_CLEAR)
+        code, output = self.run_watch(command=command, now=BEFORE_CLEAR)
         self.assertEqual(code, 0, output)
         self.assertEqual(state.read_bytes(), checkpoint)
 
     def test_a_baseline_tag_uses_no_api_or_model(self):
         self.set_remote(latest="v1.0.0")
-        self.assertEqual(self.run_watch([])[0], 0)
+        self.assertEqual(self.run_watch()[0], 0)
+        self.assertFalse(self.notice_calls)
         self.assertFalse(self.calls)
         self.assertFalse(self.model_log.exists())
 
-    def test_unverified_and_red_releases_do_not_wake_the_model(self):
-        cases = [
-            ([], 0, "pending publisher verify"),
-            ([self.verify(head_branch="main")], 0, "pending publisher verify"),
-            ([self.verify(head_repository={"full_name": "fork/tool"})], 0, "pending publisher verify"),
-            ([self.verify(head_sha=TAG_OBJECT)], 1, "another commit"),
-            ([self.verify(status="in_progress", conclusion=None)], 0, "pending workflow completion"),
-            ([self.verify(), self.verify(id=122, conclusion="failure")], 0, "run 122 concluded failure"),
-        ]
-        for runs, status, message in cases:
-            with self.subTest(runs=runs):
-                code, output = self.run_watch(runs)
-                self.assertEqual(code, status, output)
-                self.assertIn(message, output)
+    def test_release_without_trusted_declared_proof_uses_no_github_runs(self):
+        cases = {
+            "missing release": {},
+            "missing signature": {TAG: {SITE: self.assets["verified"][SITE]}},
+            "substituted declaration": {TAG: {ENVELOPE: self.assets["verified"][ENVELOPE],
+                                              SITE: self.assets["multiple"][SITE]}},
+            "untrusted signature": {TAG: self.assets["untrusted"]},
+            "missing workflow declaration": {TAG: self.assets["no_workflow"]},
+        }
+        for problem, notices in cases.items():
+            with self.subTest(problem=problem):
+                self.notice_calls.clear()
+                self.notices = notices
+                code, output = self.run_watch()
+                self.assertEqual(code, 0, output)
+                self.assertEqual(self.notice_calls, [TAG])
+                self.assertFalse(self.calls)
                 self.assertFalse(self.model_log.exists())
 
-    def test_tag_moving_after_verification_does_not_wake_the_model(self):
-        self.set_remote(exact_sha=OTHER_COMMIT)
-        code, output = self.run_watch([self.verify()])
+    def test_unavailable_or_mismatched_required_runs_hold_the_release(self):
+        code, output = self.run_watch(status=404)
         self.assertEqual(code, 0, output)
-        self.assertIn("moved or removed the tag", output)
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
         self.assertFalse(self.model_log.exists())
+
+        for change in (
+            {"id": PACKAGE_RUN["runId"]}, {"head_sha": OTHER_COMMIT}, {"head_branch": "main"},
+            {"repository": {"full_name": "fork/tool"}}, {"head_repository": {"full_name": "fork/tool"}},
+            {"workflow_id": PACKAGE_RUN["workflowId"]}, {"path": PACKAGE_RUN["workflowFile"]},
+            {"event": "workflow_dispatch"},
+        ):
+            with self.subTest(change=change):
+                self.calls.clear()
+                code, output = self.run_watch(self.verify(**change))
+                self.assertEqual(code, 0, output)
+                self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+                self.assertFalse(self.model_log.exists())
+
+    def test_dispatch_requires_success_from_all_named_runs(self):
+        self.notices[TAG] = self.assets["multiple"]
+        unrelated = self.verify(UNRELATED_RUN, conclusion="failure")
+        required = {VERIFY_RUN["runId"], PACKAGE_RUN["runId"]}
+        for status, conclusion in (("completed", "failure"), ("in_progress", None)):
+            with self.subTest(status=status, conclusion=conclusion):
+                self.calls.clear()
+                pending = self.verify(PACKAGE_RUN, status=status, conclusion=conclusion)
+                code, output = self.run_watch(self.verify(), pending, unrelated)
+                self.assertEqual(code, 0, output)
+                self.assertCountEqual(self.requested_runs(), required)
+                self.assertFalse(self.model_log.exists())
+
+        self.calls.clear()
+        package = self.verify(PACKAGE_RUN, path=f"{PACKAGE_RUN['workflowFile']}@{TAG}")
+        code, output = self.run_watch(self.verify(), package, unrelated)
+        self.assertEqual(code, 0, output)
+        self.assertCountEqual(self.requested_runs(), required)
+        self.assertTrue(self.model_log.exists())
+
+    def test_tag_moving_after_verification_does_not_wake_the_model(self):
+        for moved in ({"exact_sha": OTHER_COMMIT}, {"exact_object": OTHER_TAG_OBJECT}):
+            with self.subTest(moved=moved):
+                self.set_remote(**moved)
+                self.calls.clear()
+                code, output = self.run_watch(self.verify())
+                self.assertEqual(code, 0, output)
+                self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+                self.assertFalse(self.model_log.exists())
 
     def test_github_rate_limit_ends_the_tick_and_retries_on_the_next(self):
         self.set_remote(newer_pending=True)
+        self.notices[NEWER_TAG] = self.assets["newer"]
         reset = "2033-05-18T03:33:20Z"
         cases = [
             (403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "2000000000"}, b"", reset),
@@ -163,78 +110,80 @@ fi
         for status, headers, error_message, reset_at in cases:
             with self.subTest(status=status):
                 self.calls.clear()
-                code, output = self.run_watch([], newer_pending=True, status=status, headers=headers,
-                                              error_message=error_message)
+                code, output = self.run_watch(status=status, headers=headers, error_message=error_message)
                 self.assertEqual(code, 0, output)
-                self.assertRegex(output, r"waiting for GitHub rate limit reset at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
                 if reset_at:
-                    self.assertIn(reset_at, output.partition("reset at ")[2])
-                self.assertEqual(len(self.calls), 1)
+                    self.assertIn(reset_at, output)
+                self.assertEqual(self.requested_runs(), [NEWER_RUN["runId"]])
                 self.assertFalse(self.model_log.exists())
 
-        code, output = self.run_watch([self.verify()], newer_pending=True)
+        self.calls.clear()
+        pending = self.verify(NEWER_RUN, head_sha=OTHER_COMMIT, status="in_progress", conclusion=None)
+        code, output = self.run_watch(pending, self.verify())
         self.assertEqual(code, 0, output)
+        self.assertEqual(self.requested_runs(), [NEWER_RUN["runId"], VERIFY_RUN["runId"]])
         self.assertTrue(self.model_log.exists())
 
     def test_a_github_forbidden_response_without_rate_limit_evidence_fails(self):
-        code, output = self.run_watch([], status=403)
+        code, output = self.run_watch(status=403)
         self.assertEqual(code, 1, output)
-        self.assertIn("HTTP Error 403", output)
         self.assertFalse(self.model_log.exists())
 
-    def test_incomplete_listing_stops_after_one_api_call(self):
-        first_page = [self.verify(id=number) for number in range(1, 101)]
-        code, output = self.run_watch(first_page, total=len(first_page) + 1, headers={"ETag": '"partial"'})
-        self.assertEqual(code, 1, output)
-        self.assertIn("run listing was incomplete", output)
-        self.assertEqual(len(self.calls), 1)
-        self.assertFalse(self.model_log.exists())
-
-        code, output = self.run_watch([], status=304)
-        self.assertEqual(code, 1, output)
-        self.assertIsNone(self.calls[-1].get_header("If-none-match"))
-        self.assertFalse(self.model_log.exists())
-
-    def test_not_modified_listing_can_deliver_after_a_busy_pass(self):
+    def test_not_modified_response_cannot_borrow_another_runs_cache(self):
         self.set_runner(status=75)
-        etag = 'W/"verified-runs"'
-        code, output = self.run_watch([self.verify()], headers={"ETag": etag})
+        code, output = self.run_watch(self.verify(), headers={"ETag": '"verify-run"'})
         self.assertEqual(code, 0, output)
         self.assertFalse(self.model_log.exists())
 
         self.set_runner()
-        code, output = self.run_watch([], status=304)
+        self.set_remote(latest=NEWER_TAG, exact_object=OTHER_TAG_OBJECT)
+        self.notices[NEWER_TAG] = self.assets["same_commit"]
+        self.calls.clear()
+        code, output = self.run_watch(status=304)
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.requested_runs(), [NEWER_RUN["runId"]])
+        self.assertIsNone(self.calls[-1].get_header("If-none-match"))
+        self.assertFalse(self.model_log.exists())
+
+    def test_not_modified_run_can_deliver_after_a_busy_pass(self):
+        self.set_runner(status=75)
+        etag = 'W/"verified-run"'
+        code, output = self.run_watch(self.verify(), headers={"ETag": etag})
+        self.assertEqual(code, 0, output)
+        self.assertFalse(self.model_log.exists())
+
+        self.set_runner()
+        code, output = self.run_watch(status=304)
         self.assertEqual(code, 0, output)
         self.assertEqual(self.calls[-1].get_header("If-none-match"), etag)
         self.assertTrue(self.model_log.exists())
 
     def test_green_wake_retries_a_busy_pass_then_delivers_once(self):
         self.set_remote(newer_pending=True)
-        code, output = self.run_watch([self.verify()], newer_pending=True)
+        code, output = self.run_watch(self.verify())
         self.assertEqual(code, 0, output)
-        self.assertIn("v1.3.0", output)
-        self.assertIn(f"{TAG} delivered to the manager", output)
+        self.assertEqual(self.notice_calls, [NEWER_TAG, TAG])
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+        self.assertTrue(self.model_log.exists())
 
         (self.company / "passes/release-watch.json").unlink()
         self.model_log.unlink()
         self.calls.clear()
         self.set_remote()
         self.set_runner(status=75)
-        code, output = self.run_watch([self.verify()])
+        code, output = self.run_watch(self.verify())
         self.assertEqual(code, 0, output)
-        self.assertIn("waiting for the running manager pass", output)
         self.assertFalse(self.model_log.exists())
 
         self.set_runner()
-        code, output = self.run_watch([self.verify()])
+        code, output = self.run_watch(self.verify())
         self.assertEqual(code, 0, output)
-        self.assertIn("delivered to the manager", output)
         args = [str(self.company), "codex", "--user", "--release", "tool", REPOSITORY, TAG, COMMIT,
-                f"https://github.com/{REPOSITORY}/actions/runs/121"]
+                f"https://github.com/{REPOSITORY}/actions/runs/{VERIFY_RUN['runId']}"]
         self.assertEqual(self.model_log.read_text().splitlines(), args)
 
-        self.assertEqual(self.run_watch([])[0], 0)
-        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(self.run_watch()[0], 0)
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"], VERIFY_RUN["runId"]])
         self.assertEqual(self.model_log.read_text().splitlines(), args)
 
     def test_a_held_release_wakes_after_clear_then_a_final_outcome_stops_replay(self):
@@ -244,33 +193,37 @@ fi
         first_pass = self.model_log.read_text().splitlines()
 
         self.calls.clear()
-        code, output = self.run_watch([], now=BEFORE_CLEAR)
+        self.notice_calls.clear()
+        code, output = self.run_watch(now=BEFORE_CLEAR)
         self.assertEqual(code, 0, output)
+        self.assertFalse(self.notice_calls)
         self.assertFalse(self.calls)
         self.assertEqual(self.model_log.read_text().splitlines(), first_pass)
         self.assertEqual(state.read_bytes(), checkpoint)
 
-        code, output = self.run_watch([], now=CLEAR_AT, status=429, headers={"Retry-After": "120"})
+        code, output = self.run_watch(now=CLEAR_AT, status=429, headers={"Retry-After": "120"})
         self.assertEqual(code, 0, output)
-        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
         self.assertEqual(self.model_log.read_text().splitlines(), first_pass)
 
         after_reset = CLEAR_AT + timedelta(minutes=3)
-        verified = self.verify(id=123)
         self.set_remote(newer_pending=True)
-        code, output = self.run_watch([verified], newer_pending=True, now=after_reset)
+        self.calls.clear()
+        code, output = self.run_watch(self.verify(), now=after_reset)
         self.assertEqual(code, 0, output)
-        replay = first_pass[:-1] + [f"https://github.com/{REPOSITORY}/actions/runs/{verified['id']}"]
-        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + replay)
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + first_pass)
         self.assertEqual(state.read_bytes(), checkpoint)
 
-        code, output = self.run_watch([], command=("--finish-release", "tool", TAG, COMMIT), now=after_reset)
+        code, output = self.run_watch(command=("--finish-release", "tool", TAG, COMMIT), now=after_reset)
         self.assertEqual(code, 0, output)
         self.calls.clear()
-        code, output = self.run_watch([], newer_pending=True, now=after_reset + timedelta(minutes=1))
+        self.notice_calls.clear()
+        code, output = self.run_watch(now=after_reset + timedelta(minutes=1))
         self.assertEqual(code, 0, output)
-        self.assertEqual([parse_qs(urlsplit(call.full_url).query)["head_sha"] for call in self.calls], [[OTHER_COMMIT]])
-        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + replay)
+        self.assertEqual(self.notice_calls, [NEWER_TAG])
+        self.assertFalse(self.calls)
+        self.assertEqual(self.model_log.read_text().splitlines(), first_pass + first_pass)
         self.assertEqual(state.read_bytes(), checkpoint)
 
     def test_a_tag_that_moves_during_held_release_verification_does_not_wake(self):
@@ -278,7 +231,7 @@ fi
         first_pass = self.model_log.read_text()
         self.set_remote(exact_sha=OTHER_COMMIT)
 
-        code, output = self.run_watch([self.verify()], now=CLEAR_AT)
+        code, output = self.run_watch(self.verify(), now=CLEAR_AT)
 
         self.assertEqual(code, 0, output)
         self.assertEqual(self.model_log.read_text(), first_pass)
@@ -299,7 +252,7 @@ fi
         self.model_log.unlink()
 
         config.write_bytes(watched_targets)
-        code, output = self.run_watch([], command=("--finish-release", "tool", TAG, COMMIT))
+        code, output = self.run_watch(command=("--finish-release", "tool", TAG, COMMIT))
         self.assertEqual(code, 0, output)
         result = subprocess.run(args, env=env, capture_output=True)
         self.assertEqual(result.returncode, 77, result.stderr)
