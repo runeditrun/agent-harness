@@ -3,25 +3,28 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { servingRelease } from './happytohelp-serving.mjs';
-import { compatibleDraftWork, draftRelease } from './native-draft.mjs';
+import { compatibleDraftWork, draftContract, publishedRelease } from './native-draft.mjs';
 import { call } from './processes.mjs';
 import { installerCustody } from './draft-installer-custody.mjs';
 import { installerBinding, matchingSeat, optionalPrivate } from './draft-installer.mjs';
 import { privateJson } from './specialist-work.mjs';
 
 export const repository = 'just-every/run-happytohelp';
+// A take alone says which release serves. Draft work also needs the contract the
+// runner admitted for that take from the publisher's signed statement.
 export async function releaseTaken(directory, setup) {
  const row = (await optionalPrivate(join(directory, 'release-dispositions.json')))?.[
   'happytohelp:' + repository + ':v' + setup.version];
  if (row?.commit === setup.sourceCommit && row.retry_at === null && row.taken === true &&
+     row.draft?.contract === draftContract && /^[a-f0-9]{64}$/.test(row.draft.statement) &&
      row.serving?.origin === setup.origin && row.serving.installationId === setup.installationId) return row.serving;
 }
 
-// The deployed version names the take; its row supplies the signed publisher commit.
+// The deployed version names the take. Its row supplies the publisher commit.
 export async function takenRelease(directory, release, version) {
  const row = (await optionalPrivate(join(directory, 'release-dispositions.json')))?.['happytohelp:' + repository + ':v' + version];
  const selected = { version, sourceCommit: row?.commit };
- if (!draftRelease(selected)) return;
+ if (!publishedRelease(selected)) return;
  const serving = await releaseTaken(directory, { ...release, ...selected });
  return serving && { ...selected, serving };
 }

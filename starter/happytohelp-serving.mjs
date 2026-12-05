@@ -5,11 +5,11 @@ import { basename, dirname, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { checkedDirectory } from './draft-installer.mjs';
-import { draftRelease, nativeJson } from './native-draft.mjs';
+import { publishedRelease, nativeJson } from './native-draft.mjs';
 import { call } from './processes.mjs';
 import { privateJson } from './specialist-work.mjs';
 
-// `release` is the signed version and publisher commit the caller expects to serve.
+// `release` is the version and publisher commit the caller expects to serve.
 export async function servingRelease(config, signal, release) {
  const { origin, installationId, stateFile } = config.happyToHelpRelease;
  if (typeof installationId !== 'string' || !installationId || new URL(origin).protocol !== 'https:' ||
@@ -32,7 +32,7 @@ export async function servingRelease(config, signal, release) {
      !/^[a-f0-9]{64}$/.test(fingerprint)) throw Error('Incomplete deployment');
  const json = nativeJson(origin, fetch, signal);
  const health = await json('/health', {}, true);
- if (health.status !== 'ok' || !draftRelease(release) || health.release?.version !== release.version ||
+ if (health.status !== 'ok' || !publishedRelease(release) || health.release?.version !== release.version ||
      health.release.sourceCommit !== release.sourceCommit ||
      health.deployment?.versionId !== versionId || health.deployment.sourceSha !== sourceSha ||
      health.deployment.fingerprint !== fingerprint) throw Error('Different serving deployment');

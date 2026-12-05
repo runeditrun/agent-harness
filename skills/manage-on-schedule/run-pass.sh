@@ -145,18 +145,22 @@ else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
 fi
-# A take requested on any manager wake finishes after the provider returns.
+# A take requested on any manager wake finishes after the provider returns. Every
+# ordinary manager pass then admits draft work for the serving take when the
+# publisher's signed evidence is present, and completes an interrupted seat move.
 # The release pass (including explicit legacy reconciliation) never issues a grant.
-if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
+if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ] && [ -f passes/.lock/manager ]; then
+  take=
   if [ -f passes/.lock/happytohelp-take.json ]; then
     take=$(python3 -I -c 'import json, sys; v = json.load(open(sys.argv[1])); print(v["tag"], v["commit"])' passes/.lock/happytohelp-take.json) || take=
-    if python3 -IB "$here/happytohelp_take.py" "$starter_settings" "$starter_node" >> "passes/$pass_id.log" 2>&1; then
-      # The .67 showing cue observes only its own take; draft-cut ignores any other release.
-      /usr/bin/python3 -IB "$here/../../starter/draft-cut.py" take $take || :
-    else
-      status=78
-    fi
-  elif [ "$trigger" != --release ]; then
+  fi
+  if python3 -IB "$here/happytohelp_take.py" "$starter_settings" "$starter_node" >> "passes/$pass_id.log" 2>&1; then
+    # The .67 showing cue observes only its own take; draft-cut ignores any other release.
+    [ -z "$take" ] || /usr/bin/python3 -IB "$here/../../starter/draft-cut.py" take $take || :
+  else
+    status=78
+  fi
+  if [ ! -f passes/.lock/happytohelp-take.json ] && [ "$trigger" != --release ]; then
     grant_status=$("$starter_node" "$here/../../starter/native-draft-setup.mjs" "$starter_settings" 2>/dev/null) || grant_status="HappyToHelp grant setup unavailable"
     if [ -n "$grant_status" ]; then printf '%s\n' "$grant_status" >> "passes/$pass_id.log"; fi
   fi

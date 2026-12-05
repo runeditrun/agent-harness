@@ -67,18 +67,16 @@ export async function servedDraftReceiver(admission, json) {
 }
 
 // Earlier .66 Workers accepted a wake UUID as an unbound prepare-next key, and
-// every Worker still does for a non-installer grant. 0.4.67 is the first signed
-// release whose installer door refuses a key that is not this grant's wake.
-// Which release serves is the manager's signed take (releaseTaken), checked on
-// every installer call; the private admission must still adopt that source.
+// every Worker still does for a non-installer grant. Bound work therefore runs
+// only through the installer grant, on a release whose take admitted this
+// contract from the publisher's signed evidence (releaseTaken, checked on every
+// installer call). A version or tag admits nothing. The private admission must
+// still adopt that source.
+export const draftContract = 'happytohelp.installer-drafts/1';
 const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-export function draftRelease(release) {
- const parts = typeof release?.version === 'string' && stable.exec(release.version);
- if (!parts || typeof release.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(release.sourceCommit)) return false;
- const [major, minor, patch] = parts.slice(1).map(Number);
- return major > 0 || minor > 4 || (minor === 4 && patch >= 67);
-}
-export const compatibleDraftWork = admission => draftRelease(admission) && admission.draftWork?.sourceCommit === admission.sourceCommit;
+export const publishedRelease = release => typeof release?.version === 'string' && stable.test(release.version) &&
+ typeof release.sourceCommit === 'string' && /^[a-f0-9]{40}$/.test(release.sourceCommit);
+export const compatibleDraftWork = admission => publishedRelease(admission) && admission.draftWork?.sourceCommit === admission.sourceCommit;
 
 async function nativeDraftCall({ admission, grant, running, beforeCall, signal, request = fetch }, method, params, boundWork) {
  if (boundWork && (!compatibleDraftWork(admission) || !grant.installer)) return null;

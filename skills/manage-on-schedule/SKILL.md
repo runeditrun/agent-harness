@@ -187,6 +187,7 @@ The owner asks the company's agents for something in the Business. `read_handove
   `MANAGER_ROLL=<tool id>`. Immediately before either mutation the guard runs the company-provisioned Python
   verifier with the selected tool, version and commit. It must open the retained bytes and match them to the
   independently pinned publisher digest and serving identity. A missing or failed match holds this tool.
+  With `--unpack DEST` it also leaves those verified files in the fresh private folder `DEST`.
   Keep the verifier and its inputs under the company's protected paths. After a serving change refresh the
   company's protected binding from the new serving readback and publisher handoff before the next roll.
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
@@ -232,13 +233,22 @@ refusal of that tag.
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
 ```
 
-For a signed HappyToHelp take (v0.4.67 or later), append `--taken` only after checking its signature
+For a HappyToHelp take, append `--taken` only after checking its signature
 and completing the company’s release gates and recording the successful serving checks in its runbook. Keep the manager’s existing
 window, both publisher holds, Stop checks, prior tool dispositions, fresh same-D1 return point, owner
 access, import state, migration and delivery checks. A timed hold uses the hold command. Use the plain
 finish for a final refusal or superseded tag. An explicit refusal is durable. At pass end the runner
-rechecks that the publisher tag still names the commit and that the Worker serves it, records the take,
-and moves an adopted draft seat to that release; the installer grant and its binding are unchanged.
+rechecks that the publisher tag still names the commit and that the Worker serves it, and records the take.
+After a redeploy or put-back of a release already taken, repeat the same `--taken` finish for the
+release that now serves.
+
+The take grants no draft authority. At the end of every ordinary manager pass the runner admits draft
+work for the take of the deployed release only on the [publisher’s signed evidence](#publisher-evidence)
+and a draft-work contract this pack’s caller implements. Until then the take stands, the adopted seat
+stays where it was and draft work holds with its keys. The pass log names the missing evidence. When
+it is admitted the runner moves an adopted seat to that release. The installer grant and its binding
+are unchanged. Evidence that arrives later, or a seat move that was interrupted, completes on the
+next ordinary pass.
 
 If the earlier watcher already finalized this exact tag, first reconcile the original manager’s successful
 roll and its post-deploy checks with the installation now serving. If that evidence agrees, append
@@ -248,6 +258,24 @@ Worker health with the protected deploy owner record under the lock. Check the r
 and serving identifiers in the pass log. An unsuccessful check keeps the previous row. The release
 or reconciliation pass issues zero grants. Only a later authorized manager or setup pass may use
 the separately selected installer to verify and promote a grant.
+
+### Publisher evidence
+
+A tool’s door admits a capability from what its publisher signed, never from a version or tag.
+`publisher_release.py` is the one check for every tool. It runs the company’s `publisher_putback`
+verifier for the tool, serving version and full commit with `--unpack DEST`, which must leave the
+retained packet’s verified files in that fresh private folder. The paired rer then checks the
+packet’s `bundle` with `rer release receipt` against the company’s `publisher_anchors`: the
+publisher’s signature, its key and every file the statement names. The statement must name this
+project, repository, version, tag and commit. The door then reads its contract from those signed
+bytes.
+
+HappyToHelp’s draft work needs `agent-contracts.json` at the root of the signed source, with schema
+`rer-agent-contracts/1`, seed `happytohelp` and one `happytohelp.installer-drafts` contract at
+revision 1 naming installer job `support-drafts`, scope `happytohelp.drafts.prepare` and resource
+`happytohelp://draft-jobs/next`, and the same installer job in the signed `deploy.json`. Release
+0.4.67 predates the declaration. Its exact signed statement is admitted by digest because the caller
+was proved against that archive. A release with neither holds its draft work.
 
 Record the outcome in the runbook and finish the disposition before the pass ends. Use these commands on any
 manager wake that decides a watched release, including when another wake resolves a recorded hold before its clear
@@ -272,6 +300,10 @@ request ids the company holds back: the guard refuses a Today decision naming on
 absent). Its `tools` entries give the
 record-relative `runbook`, deploy `references` and `move_markers` (absolute or company-relative). A present marker
 is active until its final line starts with `end `. Keep these settings outside the pass's writable configuration.
+
+`publisher_anchors` names the publisher key anchors the paired rer verifies release signatures against, as an
+absolute or company-relative path. Keep the file under the company's protected paths. Without it every door
+that needs [publisher evidence](#publisher-evidence) holds.
 
 Daily account publication defaults to held. The operator can set `"publish_daily_account": true` in
 `pass-policy.json` under `passes/.lock` after confirming the Business serves the account door, migration 216 is

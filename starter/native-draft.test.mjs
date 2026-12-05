@@ -164,7 +164,7 @@ test('a read returns the exact native wake or an explicitly authorized empty que
  }
 });
 
-test('bound work requires the installer grant, a draft release at or after 0.4.67 and its explicit adoption, while older job grants remain usable', async () => {
+test('bound work requires the installer grant, a published release identity and its explicit adoption, while older job grants remain usable', async () => {
  const successor = { version: '0.4.68', sourceCommit: randomBytes(20).toString('hex') };
  const serve = (f, release) => {
   Object.assign(f.options.admission, release, { draftWork: { sourceCommit: release.sourceCommit } });
@@ -182,9 +182,8 @@ test('bound work requires the installer grant, a draft release at or after 0.4.6
    [f => { delete f.options.admission.draftWork; }, 0],
    [f => { f.options.admission.draftWork.sourceCommit = randomBytes(20).toString('hex'); }, 0],
    [f => { f.options.admission.sourceCommit = f.options.admission.draftWork.sourceCommit = randomBytes(20).toString('hex'); }, 1],
-   // A .66-shaped Worker: an earlier release, or any grant without the installer's key binding.
-   [f => { serve(f, { version: '0.4.66', sourceCommit: randomBytes(20).toString('hex') }); }, 0],
-   [f => { f.options.admission.version = '0.4.65'; }, 0],
+   // A .66-shaped Worker accepts an unbound key for any grant but the installer's.
+   // Which releases are admitted is the take's signed evidence, never the version.
    [f => { f.options.admission.version = '0.4.68-rc1'; }, 0],
    [f => { delete f.options.grant.installer; }, 0],
    // An unsigned build reports no publisher commit.

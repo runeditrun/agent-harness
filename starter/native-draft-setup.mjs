@@ -6,18 +6,11 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { currentCustody, releaseTaken, repository } from './draft-installer-authority.mjs';
 import { candidateGrant, promote, verifiedIdentity } from './draft-installer-activation.mjs';
-import { nativeJson, servedDraftReceiver } from './native-draft.mjs';
+import { nativeJson, publishedRelease, servedDraftReceiver } from './native-draft.mjs';
 import { checkedDirectory, installerBinding, installerGrant, installerStage, matchingSeat, optionalPrivate } from './draft-installer.mjs';
 import { privateJson } from './specialist-work.mjs';
 
 const id = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const sha = /^[0-9a-f]{40}$/;
-
-function installerVersion(version) {
- if (typeof version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) return false;
- const [major, minor, patch] = version.split('.').map(Number);
- return major > 0 || minor > 4 || (minor === 4 && patch >= 67);
-}
 
 async function setupGrant() {
  const [file, ...notice] = process.argv.slice(2);
@@ -42,18 +35,18 @@ async function setupGrant() {
   return;
  }
  const setup = config.nativeDraftSetup;
- if (notice.length && (notice[0] !== repository || !notice[1]?.startsWith('v') || !installerVersion(notice[1].slice(1)))) return;
+ if (notice.length && (notice[0] !== repository || !/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(notice[1] ?? ''))) return;
  if (!setup) return notice.length ? 'held: installer setup unavailable' : undefined;
  const { version, sourceCommit, installer } = setup;
  if (notice.length && !isDeepStrictEqual(notice, [repository, 'v' + version, sourceCommit])) return 'held: different release';
- if (!installerVersion(version) || !sha.test(sourceCommit) ||
+ if (!publishedRelease(setup) ||
      installer?.job !== 'support-drafts' || typeof installer.agentId !== 'string' || !id.test(installer.agentId) ||
      ![installer.stateFile, installer.businessGrantId, installer.rer].every(s => typeof s === 'string' && s.length)) return 'held: installer setup unavailable';
  const company = await realpath(config.folder), directory = join(company, 'passes');
  if (company !== await realpath(process.cwd())) throw Error();
  await checkedDirectory(directory);
  if (!(await lstat(join(directory, '.lock'))).isDirectory()) throw Error();
- if (!await releaseTaken(directory, setup)) return 'held: release not taken';
+ if (!await releaseTaken(directory, setup)) return 'held: release not taken or its draft contract not admitted';
 
  let custody;
  const authorize = async () => {
