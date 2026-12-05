@@ -5,11 +5,12 @@ import { basename, dirname, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { checkedDirectory } from './draft-installer.mjs';
-import { selectedDraftRelease, nativeJson } from './native-draft.mjs';
+import { draftRelease, nativeJson } from './native-draft.mjs';
 import { call } from './processes.mjs';
 import { privateJson } from './specialist-work.mjs';
 
-export async function servingRelease(config, signal) {
+// `release` is the signed version and publisher commit the caller expects to serve.
+export async function servingRelease(config, signal, release) {
  const { origin, installationId, stateFile } = config.happyToHelpRelease;
  if (typeof installationId !== 'string' || !installationId || new URL(origin).protocol !== 'https:' ||
      new URL(origin).origin !== origin || !isAbsolute(stateFile)) throw Error('Incomplete release selection');
@@ -31,7 +32,8 @@ export async function servingRelease(config, signal) {
      !/^[a-f0-9]{64}$/.test(fingerprint)) throw Error('Incomplete deployment');
  const json = nativeJson(origin, fetch, signal);
  const health = await json('/health', {}, true);
- if (health.status !== 'ok' || !selectedDraftRelease(health.release) ||
+ if (health.status !== 'ok' || !draftRelease(release) || health.release?.version !== release.version ||
+     health.release.sourceCommit !== release.sourceCommit ||
      health.deployment?.versionId !== versionId || health.deployment.sourceSha !== sourceSha ||
      health.deployment.fingerprint !== fingerprint) throw Error('Different serving deployment');
  return {origin, installationId, sourceSha, versionId, fingerprint};
@@ -39,10 +41,10 @@ export async function servingRelease(config, signal) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
  try {
-  const file = process.argv[2], config = await privateJson(file);
+  const [file, version, sourceCommit] = process.argv.slice(2), config = await privateJson(file);
   if (await realpath(config.folder) !== process.cwd()) throw Error();
   const signal = AbortSignal.timeout(45_000);
-  const serving = await servingRelease(config, signal);
+  const serving = await servingRelease(config, signal, {version, sourceCommit});
   const {stopped} = await call(config, 'read_handover', [], signal);
   if (stopped !== false || !equal(config, await privateJson(file))) throw Error();
   console.log(JSON.stringify(serving));

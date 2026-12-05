@@ -69,7 +69,7 @@ pass_id="$seat-$stamp"
 # Only an ordinary manager can request a take. A wake for a different release
 # keeps its own disposition and cannot finalize HappyToHelp as a side effect.
 if [ "$seat" = manager ] && [ -n "$starter_settings" ]; then
-  if [ "$trigger" != --release ] || [ "$5 $6 $7 $8" = 'happytohelp just-every/run-happytohelp v0.4.67 60805580328ab155dcee61891bfe6ceb3000df36' ]; then
+  if [ "$trigger" != --release ] || [ "$5 $6" = 'happytohelp just-every/run-happytohelp' ]; then
     printf '%s' "$$" > passes/.lock/manager
   fi
 fi
@@ -149,8 +149,10 @@ fi
 # The release pass (including explicit legacy reconciliation) never issues a grant.
 if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
   if [ -f passes/.lock/happytohelp-take.json ]; then
+    take=$(python3 -I -c 'import json, sys; v = json.load(open(sys.argv[1])); print(v["tag"], v["commit"])' passes/.lock/happytohelp-take.json) || take=
     if python3 -IB "$here/happytohelp_take.py" "$starter_settings" "$starter_node" >> "passes/$pass_id.log" 2>&1; then
-      /usr/bin/python3 -IB "$here/../../starter/draft-cut.py" take v0.4.67 60805580328ab155dcee61891bfe6ceb3000df36 || :
+      # The .67 showing cue observes only its own take; draft-cut ignores any other release.
+      /usr/bin/python3 -IB "$here/../../starter/draft-cut.py" take $take || :
     else
       status=78
     fi

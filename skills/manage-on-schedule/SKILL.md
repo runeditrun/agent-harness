@@ -232,11 +232,13 @@ refusal of that tag.
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
 ```
 
-For the signed HappyToHelp v0.4.67 take, append `--taken` only after completing the company’s
-release gates and recording the successful serving checks in its runbook. Keep the manager’s existing
+For a signed HappyToHelp take (v0.4.67 or later), append `--taken` only after checking its signature
+and completing the company’s release gates and recording the successful serving checks in its runbook. Keep the manager’s existing
 window, both publisher holds, Stop checks, prior tool dispositions, fresh same-D1 return point, owner
 access, import state, migration and delivery checks. A timed hold uses the hold command. Use the plain
-finish for a final refusal or superseded tag. An explicit refusal is durable.
+finish for a final refusal or superseded tag. An explicit refusal is durable. At pass end the runner
+rechecks that the publisher tag still names the commit and that the Worker serves it, records the take,
+and moves an adopted draft seat to that release; the installer grant and its binding are unchanged.
 
 If the earlier watcher already finalized this exact tag, first reconcile the original manager’s successful
 roll and its post-deploy checks with the installation now serving. If that evidence agrees, append

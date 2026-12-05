@@ -128,7 +128,7 @@ test('a pending, denied, ambiguous, or overbroad response supplies no completed 
 });
 
 test('a read returns the exact native wake or an explicitly authorized empty queue', async () => {
- const f = fixture(true);
+ const f = installerFixture('autonomous', true);
  assert.deepEqual(await readNativeDraftWork(f.options), { pending: f.pending });
  f.decision.disposition = f.decision.classes[0].do = 'review';
  f.result._meta['com.runeditrun/review'] = { id: randomUUID() };
@@ -158,26 +158,41 @@ test('a read returns the exact native wake or an explicitly authorized empty que
   f => { f.identity.scopes = ['support.conversation.read']; },
   f => { f.options.running = async () => false; },
  ]) {
-  const item = fixture(true);
+  const item = installerFixture('autonomous', true);
   change(item);
   assert.equal(await readNativeDraftWork(item.options), null);
  }
 });
 
-test('bound reads and writes require local adoption and the exact serving Worker, while older job grants remain usable', async () => {
+test('bound work requires the installer grant, a draft release at or after 0.4.67 and its explicit adoption, while older job grants remain usable', async () => {
+ const successor = { version: '0.4.68', sourceCommit: randomBytes(20).toString('hex') };
+ const serve = (f, release) => {
+  Object.assign(f.options.admission, release, { draftWork: { sourceCommit: release.sourceCommit } });
+  Object.assign(f.health.release, release);
+ };
  for (const read of [true, false]) {
   const call = read ? readNativeDraftWork : prepareNativeDraft;
-  const f = fixture(read);
-  f.options.boundWork = true;
-  assert.ok(await call(f.options));
+  for (const release of [null, successor]) {
+   const f = installerFixture('autonomous', read);
+   if (release) serve(f, release);
+   f.options.boundWork = true;
+   assert.ok(await call(f.options));
+  }
   for (const [change, requests] of [
    [f => { delete f.options.admission.draftWork; }, 0],
    [f => { f.options.admission.draftWork.sourceCommit = randomBytes(20).toString('hex'); }, 0],
-   [f => { f.options.admission.sourceCommit = f.options.admission.draftWork.sourceCommit = randomBytes(20).toString('hex'); }, 0],
+   [f => { f.options.admission.sourceCommit = f.options.admission.draftWork.sourceCommit = randomBytes(20).toString('hex'); }, 1],
+   // A .66-shaped Worker: an earlier release, or any grant without the installer's key binding.
+   [f => { serve(f, { version: '0.4.66', sourceCommit: randomBytes(20).toString('hex') }); }, 0],
    [f => { f.options.admission.version = '0.4.65'; }, 0],
-   [f => { f.health.release.sourceCommit = randomBytes(20).toString('hex'); }, 1],
+   [f => { f.options.admission.version = '0.4.68-rc1'; }, 0],
+   [f => { delete f.options.grant.installer; }, 0],
+   // An unsigned build reports no publisher commit.
+   [f => { serve(f, successor); f.options.admission.sourceCommit = f.options.admission.draftWork.sourceCommit = null; }, 0],
+   [f => { serve(f, successor); f.health.release.sourceCommit = null; }, 1],
+   [f => { f.health.release.version = '0.4.68'; }, 1],
   ]) {
-   const item = fixture(read);
+   const item = installerFixture('autonomous', read);
    item.options.boundWork = true;
    change(item);
    assert.equal(await call(item.options), null);
@@ -226,7 +241,7 @@ test('wire failures do not acknowledge either read or write even when part of th
    rpc => Response.json(rpc, { status: 403 }),
    rpc => new Response(JSON.stringify(rpc), { headers: { 'Content-Type': 'text/plain' } }),
   ]) {
-   const f = fixture(read);
+   const f = installerFixture('autonomous', read);
    const request = f.options.request;
    f.options.request = async (url, options) => {
     const response = await request(url, options);
@@ -244,14 +259,14 @@ const reviewMeta = 'com.runeditrun/review';
 const approvalMeta = 'com.runeditrun/approval';
 const receiptMeta = 'com.runeditrun/receipt';
 
-function installerFixture(disposition = 'autonomous') {
- const f = fixture(), { admission, grant } = f.options;
+function installerFixture(disposition = 'autonomous', read = false) {
+ const f = fixture(read), { admission, grant } = f.options;
  const agentId = 'installer:company-manager';
  grant.clientId = admission.clientId = 'installer-grant:' + grant.grantId;
  grant.installer = { agentId, expiresAt: f.identity.expiresAt, issuerExpiresAt: f.identity.expiresAt };
  Object.assign(f.identity, { agentId, clientId: grant.clientId });
  f.options.firstSend = true;
- f.decision.disposition = f.decision.classes[1].do = disposition;
+ if (!read) f.decision.disposition = f.decision.classes[1].do = disposition;
  if (disposition === 'review') f.result._meta[reviewMeta] = { id: randomUUID() };
  const execution = { client_id: grant.clientId, decision_id: f.decision.id, ...f.result.structuredContent };
  const setExecution = value => f.reply.headers.set(executionHeader, JSON.stringify(value));

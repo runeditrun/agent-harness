@@ -66,14 +66,22 @@ export async function servedDraftReceiver(admission, json) {
   Array.isArray(metadata.scopes_supported) && metadata.scopes_supported.includes(job);
 }
 
-// Earlier .66 Workers accepted a wake UUID as an unbound prepare-next key.
-// Qualify the exact Worker and require explicit adoption in the private admission.
-const qualifiedDraftSource = '60805580328ab155dcee61891bfe6ceb3000df36';
-export const selectedDraftRelease = release => release?.version === '0.4.67' && release.sourceCommit === qualifiedDraftSource;
-export const compatibleDraftWork = admission => selectedDraftRelease(admission) && admission.draftWork?.sourceCommit === qualifiedDraftSource;
+// Earlier .66 Workers accepted a wake UUID as an unbound prepare-next key, and
+// every Worker still does for a non-installer grant. 0.4.67 is the first signed
+// release whose installer door refuses a key that is not this grant's wake.
+// Which release serves is the manager's signed take (releaseTaken), checked on
+// every installer call; the private admission must still adopt that source.
+const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+export function draftRelease(release) {
+ const parts = typeof release?.version === 'string' && stable.exec(release.version);
+ if (!parts || typeof release.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(release.sourceCommit)) return false;
+ const [major, minor, patch] = parts.slice(1).map(Number);
+ return major > 0 || minor > 4 || (minor === 4 && patch >= 67);
+}
+export const compatibleDraftWork = admission => draftRelease(admission) && admission.draftWork?.sourceCommit === admission.sourceCommit;
 
 async function nativeDraftCall({ admission, grant, running, beforeCall, signal, request = fetch }, method, params, boundWork) {
- if (boundWork && !compatibleDraftWork(admission)) return null;
+ if (boundWork && (!compatibleDraftWork(admission) || !grant.installer)) return null;
  if (grant.origin !== admission.origin || grant.clientId !== admission.clientId || !uuid.test(grant.grantId) ||
      !text(grant.access_token) || /\s/.test(grant.access_token) || signal?.aborted || await running() !== true) return null;
  const json = nativeJson(admission.origin, request, signal);

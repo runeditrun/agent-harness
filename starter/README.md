@@ -178,9 +178,10 @@ specialist receipts and pending keys in place. Resume only with matching authori
 After SD qualifies the serving Worker, its migration and its installer-issued grant, verify that
 `sourceCommit` and `version` in the HappyToHelp seat match the serving release. Set the protected
 `draftWork.sourceCommit` to the independently qualified source under `passes/.lock`. This pack admits
-the private 0.4.67 Worker at `60805580328ab155dcee61891bfe6ceb3000df36`, built with public
-`@runeditrun/rer@0.2.199`. Install this caller only after the authorized serving release and grant
-are verified. The manager must be able to read Business Stop. Leave import off.
+any stable release at or after 0.4.67 whose exact version and publisher commit the manager took
+(`passes/release-dispositions.json`), only through the installer grant. A later verified take moves
+an adopted seat to that release. Install this caller only after the authorized serving release and
+grant are verified. The manager must be able to read Business Stop. Leave import off.
 
 The manager takes the verified publisher notice through the ordinary release watcher. When it
 chooses to deploy, the already-authorized hosting child can record a baseline for this take. The

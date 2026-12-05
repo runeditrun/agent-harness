@@ -8,8 +8,14 @@ import { optionalPrivate } from './draft-installer.mjs';
 import { privateJson } from './specialist-work.mjs';
 import { readAdoptedSeat } from './adoption-native/index.mjs';
 
-const sourceCommit = '60805580328ab155dcee61891bfe6ceb3000df36';
 const save = { flag:'wx', mode:0o600, flush:true };
+
+const seatOnly = ({setup, seat}) => {
+ const {version:_v, sourceCommit:_s, ...who} = setup ?? {};
+ const {version:_sv, sourceCommit:_ss, draftWork, ...admitted} = seat ?? {};
+ return {who, admitted, adopted: draftWork !== undefined && draftWork?.sourceCommit === seat.sourceCommit &&
+  setup?.version === seat.version && setup?.sourceCommit === seat.sourceCommit};
+};
 
 export async function selectAdoptedSeat(config, file, signal) {
  const release = config.happyToHelpRelease;
@@ -21,16 +27,17 @@ export async function selectAdoptedSeat(config, file, signal) {
  if (specialists !== undefined && (!specialists || typeof specialists !== 'object' ||
      Array.isArray(specialists) || !Object.keys(specialists).length)) throw Error('Specialist admission held');
 
- const {accountId, principalId, expiresAt, confirmBusiness} = await readAdoptedSeat(config,file,signal);
+ const {accountId, principalId, expiresAt, confirmBusiness, release:{version, sourceCommit}} = await readAdoptedSeat(config,file,signal);
  const receiver = {origin:release.origin, issuer:config.origin, installationId:release.installationId,
-  accountId, principalId, version:'0.4.67', sourceCommit};
+  accountId, principalId, version, sourceCommit};
  const setup = {...receiver, installer:{job:'support-drafts',agentId:'company-manager',
   businessGrantId:release.observer.businessGrantId,rer:armed.installerRer,stateFile:release.stateFile}};
  const seat = {...receiver,draftWork:{sourceCommit}};
  const selection = {setup,seat};
  const journal = join(directory,'happytohelp-adoption-selection.json');
  const saved = await optionalPrivate(journal);
- if (saved && !equal(saved,selection)) throw Error('Different seat retained');
+ // The journal fixes who was selected. A later signed take advances the release.
+ if (saved && !equal(seatOnly(saved),seatOnly(selection))) throw Error('Different seat retained');
  const checkCurrent = async () => {
   if (!(expiresAt > Date.now()) || !equal(config,await privateJson(file))) throw Error('Adoption changed');
  };

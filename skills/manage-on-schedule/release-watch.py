@@ -362,7 +362,7 @@ def main():
                 happytohelp_take.request(company, subject, sha, args.reconcile_taken)
             else:
                 dispositions.record(*subject, sha, retry_at, datetime.now(timezone.utc),
-                                    refused=subject == happytohelp_take.RELEASE and retry_at is None)
+                                    refused=happytohelp_take.selected(subject) and retry_at is None)
             return 0
         with (passes / ".release-watch.lock").open("a") as lock:
             try:

@@ -62,7 +62,7 @@ export async function readAdoptedSeat(config, file, signal) {
    const row = await privateJson(join(folder, 'result.json'));
    if (await managerLock(config.folder, file) !== generation || !equal(await privateJson(file), config) ||
        !await context.unchanged()) throw Error();
-   return { ...adoptedSeat(row, context.native, start, Date.now()), confirmBusiness: context.confirmBusiness };
+   return { ...adoptedSeat(row, context.native, start, Date.now()), release: context.release, confirmBusiness: context.confirmBusiness };
   } finally {
    await rm(folder, { recursive: true, force: true });
   }

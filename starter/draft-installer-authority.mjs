@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { servingRelease } from './happytohelp-serving.mjs';
-import { compatibleDraftWork } from './native-draft.mjs';
+import { compatibleDraftWork, draftRelease } from './native-draft.mjs';
 import { call } from './processes.mjs';
 import { installerCustody } from './draft-installer-custody.mjs';
 import { installerBinding, matchingSeat, optionalPrivate } from './draft-installer.mjs';
@@ -17,6 +17,15 @@ export async function releaseTaken(directory, setup) {
      row.serving?.origin === setup.origin && row.serving.installationId === setup.installationId) return row.serving;
 }
 
+// The deployed version names the take; its row supplies the signed publisher commit.
+export async function takenRelease(directory, release, version) {
+ const row = (await optionalPrivate(join(directory, 'release-dispositions.json')))?.['happytohelp:' + repository + ':v' + version];
+ const selected = { version, sourceCommit: row?.commit };
+ if (!draftRelease(selected)) return;
+ const serving = await releaseTaken(directory, { ...release, ...selected });
+ return serving && { ...selected, serving };
+}
+
 export async function currentCustody(config, file, signal) {
  const setup = config.nativeDraftSetup, seat = config.specialists?.happytohelp;
  const release = config.happyToHelpRelease;
@@ -28,7 +37,7 @@ export async function currentCustody(config, file, signal) {
  if (!taken) throw Error('Unverified release');
  const handover = await call(config, 'read_handover', [], signal);
  if (handover?.stopped !== false) throw Error('Manager stopped');
- if (!isDeepStrictEqual(taken, await servingRelease(config, signal))) throw Error('Changed serving deployment');
+ if (!isDeepStrictEqual(taken, await servingRelease(config, signal, setup))) throw Error('Changed serving deployment');
  const { installation } = await call(config, 'installation.status',
   ['--args', JSON.stringify({installation_id: setup.installationId})], signal);
  return installerCustody(config, setup, handover, installation);
