@@ -60,7 +60,7 @@ def authenticate(company, tool, version, commit, expect, node, rer, scratch):
         policy = json.loads((company / "pass-policy.json").read_bytes())
         named = policy["tools"][tool]["publisher_putback"]
     except (OSError, ValueError, KeyError, TypeError):
-        named = None
+        policy, named = {}, None
     verifier = company_path(company, named, "the company names no publisher packet verifier for this tool")
     anchors = company_path(company, policy.get("publisher_anchors"), "the company holds no publisher anchors")
     packet = scratch / "packet"
@@ -70,6 +70,11 @@ def authenticate(company, tool, version, commit, expect, node, rer, scratch):
     bundle = packet / "bundle"
     if opened.returncode or not bundle.is_dir() or bundle.is_symlink():
         raise Held("the company retains no verified publisher packet for this serving release")
+    return check_bundle(bundle, anchors, expect, version, commit, node, rer, scratch), bundle
+
+
+def check_bundle(bundle, anchors, expect, version, commit, node, rer, scratch):
+    """The paired rer verifies the bundle against the anchors, and its statement names this release."""
     environment = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(scratch), "RER_NO_UPDATE_CHECK": "1"}
     receipt = subprocess.run(
         [node, str(rer), "release", "receipt", "--artifact", str(bundle), "--anchors", str(anchors)],
@@ -85,7 +90,7 @@ def authenticate(company, tool, version, commit, expect, node, rer, scratch):
     subject = {**expect, "version": version, "tag": "v" + version, "publicCommit": commit}
     if not isinstance(statement, dict) or any(statement.get(field) != value for field, value in subject.items()):
         raise Held("the publisher statement names a different release")
-    return {"statement": hashlib.sha256(payload).hexdigest(), "key": statement.get("keyId")}, bundle
+    return {"statement": hashlib.sha256(payload).hexdigest(), "key": statement.get("keyId")}
 
 
 def source_members(bundle, names):

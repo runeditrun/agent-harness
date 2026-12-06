@@ -17,6 +17,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import publisher_register
 import publisher_release
 from publisher_release import Held
 from release_state import COMMIT, Dispositions, save_state, TAG, UTC
@@ -218,6 +219,8 @@ def admit(company, settings, node):
             current = None
         if current != row["serving"]:
             raise Held("the Worker does not serve the taken deployment")
+        # The take is the serving readback: admit its publisher packet into the registry first.
+        print(stamp(), publisher_register.register(company, TOOL, version, sha, node, config.get("rer")))
         draft = draft_evidence(company, config, node, version, sha)
         write_row(dispositions, key, row, {**row, "draft": draft})
         print(stamp(), "draft work admitted", tag, sha, draft["contract"], draft["statement"], draft["basis"])

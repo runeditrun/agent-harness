@@ -191,8 +191,8 @@ The owner asks the company's agents for something in the Business. `read_handove
   verifier with the selected tool, version and commit. It must open the retained bytes and match them to the
   independently pinned publisher digest and serving identity. A missing or failed match holds this tool.
   With `--unpack DEST` it also leaves those verified files in the fresh private folder `DEST`.
-  Keep the verifier and its inputs under the company's protected paths. After a serving change refresh the
-  company's protected binding from the new serving readback and publisher handoff before the next roll.
+  Keep the verifier and its inputs under the company's protected paths. After a serving change, the take
+  registers the new serving release's packet itself ([Register the publisher packet](#register-the-publisher-packet)).
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
@@ -236,14 +236,40 @@ refusal of that tag.
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release TOOL TAG COMMIT
 ```
 
-For a HappyToHelp take, append `--taken` only after checking its signature
-and completing the company’s release gates and recording the successful serving checks in its runbook. Keep the manager’s existing
+For a take of any watched tool, append `--taken` only after checking its signature
+and completing the company’s release gates, reading back the new serving version and full commit, and recording the
+successful serving checks in its runbook. Keep the manager’s existing
 window, both publisher holds, Stop checks, prior tool dispositions, fresh same-D1 return point, owner
 access, import state, migration and delivery checks. A timed hold uses the hold command. Use the plain
-finish for a final refusal or superseded tag. An explicit refusal is durable. At pass end the runner
-rechecks that the publisher tag still names the commit and that the Worker serves it, and records the take.
-After a redeploy or put-back of a release already taken, repeat the same `--taken` finish for the
-release that now serves.
+finish for a final refusal or superseded tag. An explicit refusal is durable. For HappyToHelp, at pass end the runner
+rechecks that the publisher tag still names the commit and that the Worker serves it, and records the take. Spool’s
+take needs its verified release pass. Any other tool’s take is recorded at once, inside the manager pass, once the
+publisher tag still names the commit. After a redeploy or put-back of a release already taken, repeat the same
+`--taken` finish for the release that now serves.
+
+### Register the publisher packet
+
+The take registers the serving release’s publisher packet in the company’s protected registry, with no other step.
+For HappyToHelp the runner does it at pass end before draft admission. For every other tool the `--taken` command
+does it and prints the outcome. No one else edits the registry, and the guard refuses any direct write to it.
+
+The register command admits the packet only when the company’s own checks pass. It needs a take row for that
+exact version and commit, because that row is the serving readback. It reads the publisher’s handoff archive
+`<publisher_handoffs>/<tool>/<version>.tar.gz`, or for a return the packet already retained, into private scratch
+and opens it with the company’s store reader. The paired rer then verifies the bundle with `rer release receipt`
+against the company’s `publisher_anchors`, checking the signature, the key and every statement file. The statement
+must name the tool’s `publisher_project` and watched repository, and the take’s version, tag and commit. The
+archive is retained under its own SHA-256, which becomes the pin, and serving moves to that release. The company’s
+verifier must then pass. A forged, unsigned, mismatched or wrong-release packet, a missing handoff, or missing
+anchors changes nothing. The tool holds, because the guard’s pre-roll verification fails, and the output gives the
+reason. When a handoff arrives after the take, run the same check again in a later manager pass:
+
+```sh
+python3 -IB pack/skills/manage-on-schedule/publisher_register.py . TOOL TAG COMMIT
+```
+
+Each registration keeps the registry it replaced, byte for byte, in the verifier folder's `history/`. To put a
+registration back, restore that file under the pass lock. That is the operator’s put-back, not the manager’s.
 
 The take grants no draft authority. At the end of every ordinary manager pass the runner admits draft
 work for the take of the deployed release only on the [publisher’s signed evidence](#publisher-evidence)
@@ -306,7 +332,13 @@ is active until its final line starts with `end `. Keep these settings outside t
 
 `publisher_anchors` names the publisher key anchors the paired rer verifies release signatures against, as an
 absolute or company-relative path. Keep the file under the company's protected paths. Without it every door
-that needs [publisher evidence](#publisher-evidence) holds.
+that needs [publisher evidence](#publisher-evidence) holds, and so does every packet registration.
+
+`publisher_handoffs` names the folder where publishers' put-back archives arrive as `<tool>/<version>.tar.gz`.
+Registration verifies each archive itself, so the folder needs no trust. It can be the fleet's handoff store, a
+download, or a drop from the publisher. Each tool with a `publisher_putback` verifier names the statement's
+`publisher_project`. Its repository comes from `release-watch.json`. The verifier's folder holds the registry
+`publisher-packets.json` and the store reader `.tools/putback.py`, which defines `STORE` and `unpack`.
 
 Daily account publication defaults to held. The operator can set `"publish_daily_account": true` in
 `pass-policy.json` under `passes/.lock` after confirming the Business serves the account door, migration 216 is

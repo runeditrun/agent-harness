@@ -19,13 +19,13 @@ SIGNED_67 = "60805580328ab155dcee61891bfe6ceb3000df36"
 SUCCESSOR, EARLIER = "8" * 40, "6" * 40
 CONTRACT = {"id": "happytohelp.installer-drafts", "revision": 1, "installerJob": "support-drafts",
             "scope": "happytohelp.drafts.prepare", "resource": "happytohelp://draft-jobs/next"}
-# The company's verifier opens a packet only when it retains that release.
+# The company's verifier passes, and opens a packet, only when it retains that release.
 VERIFIER = """import shutil, sys
 from pathlib import Path
-tool, version, commit, flag, destination = sys.argv[1:]
+tool, version, commit, *unpack = sys.argv[1:]
 packet = Path(__file__).parent / 'packets' / version
-if tool != 'happytohelp' or flag != '--unpack' or (packet / 'commit').read_text() != commit: sys.exit(1)
-shutil.copytree(packet, destination)
+if tool != 'happytohelp' or unpack[:1] not in ([], ['--unpack']) or (packet / 'commit').read_text() != commit: sys.exit(1)
+if unpack: shutil.copytree(packet, unpack[1])
 """
 # One stand-in for node: the serving readback, and the paired rer's signature receipt.
 NODE = """#!{python}

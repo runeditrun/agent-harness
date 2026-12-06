@@ -15,6 +15,7 @@ import sys
 # The starter runs Python in isolated mode. Import only from the installed pack.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import happytohelp_take
+import publisher_register
 import release_notice
 from release_github import Held, ProofRuns, RateLimited
 from release_state import COMMIT, TAG, Dispositions, due, save_state
@@ -244,6 +245,16 @@ def finish_spool(company, target, tag, sha, dispositions):
     dispositions.record("spool", target["repository"], tag, sha, None, datetime.now(timezone.utc), taken=True)
 
 
+def finish_take(company, target, tag, sha, dispositions):
+    """Any other watched tool: the manager's serving readback, in its pass, of a tag the publisher still names."""
+    if not os.environ.get("MANAGER_RUNNER_PID") or not (company / "passes/.lock").is_dir():
+        raise ValueError("a take is recorded only inside the company's manager pass")
+    refs = f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"
+    if remote_tags(target["repository"], refs).get(tag) != sha:
+        raise ValueError("the publisher tag does not name this commit")
+    dispositions.record(target["tool"], target["repository"], tag, sha, None, datetime.now(timezone.utc), taken=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("company", type=Path)
@@ -257,7 +268,7 @@ def main():
                       help="record a manager's final release disposition")
     mode.add_argument("--release-ready", nargs=4, help=argparse.SUPPRESS)
     finish = parser.add_mutually_exclusive_group()
-    finish.add_argument("--taken", action="store_true", help="confirm the selected serving HappyToHelp or Spool take")
+    finish.add_argument("--taken", action="store_true", help="record the serving take of this release and register its publisher packet")
     finish.add_argument("--reconcile-taken", action="store_true", help="recheck an unclassified legacy final against current serving evidence")
     args = parser.parse_args()
     if (args.taken or args.reconcile_taken) and not args.finish_release:
@@ -282,8 +293,10 @@ def main():
             retry_at = args.hold_release[3] if args.hold_release else None
             target = release_target(targets, tool, tag, sha)
             subject = (tool, target["repository"].lower(), tag)
-            if args.taken and tool == "spool":
-                finish_spool(company, target, tag, sha, dispositions)
+            if args.taken and tool != "happytohelp":
+                # HappyToHelp's take finishes at pass end, where its draft admission registers the packet.
+                (finish_spool if tool == "spool" else finish_take)(company, target, tag, sha, dispositions)
+                publisher_register.after_take(company, tool, tag[1:], sha)
             elif args.taken or args.reconcile_taken:
                 happytohelp_take.request(company, subject, sha, args.reconcile_taken)
             else:
