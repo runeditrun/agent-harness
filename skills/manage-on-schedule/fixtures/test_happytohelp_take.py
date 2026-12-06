@@ -35,6 +35,12 @@ if sys.argv[1].endswith('happytohelp-serving.mjs'):
     serving = json.loads((Path.cwd() / 'serving.json').read_text())
     if serving.pop('release') != sys.argv[3:5]: sys.exit(1)
     print(json.dumps(serving))
+elif sys.argv[1].endswith('serving-deployment.mjs'):
+    # The registration's own readback of the deploy record the starter selects.
+    assert sys.argv[2] == str(Path.cwd() / 'production.json')
+    serving = json.loads((Path.cwd() / 'serving.json').read_text())
+    version, commit = serving.pop('release')
+    print(json.dumps({{**serving, 'version': version, 'sourceCommit': commit, 'declared': True, 'sourceTree': None}}))
 else:
     company = Path(sys.argv[1]).parent
     assert sys.argv[2:4] == ['release', 'receipt'] and sys.argv[7] == str(company / 'anchors.json')
@@ -49,7 +55,7 @@ cat "{company}/tags"
 
 def statement(version, commit):
     payload = json.dumps({"project": "just-every/happytohelp", "repository": "https://github.com/just-every/run-happytohelp",
-                          "version": version, "tag": "v" + version, "publicCommit": commit, "keyId": "key"}).encode()
+                          "version": version, "tag": "v" + version, "publicCommit": commit, "keyId": "key", "files": []}).encode()
     return json.dumps({"payload": base64.b64encode(payload).decode()}).encode()
 
 
@@ -57,9 +63,11 @@ class HappyToHelpTakeTest(unittest.TestCase):
     def setUp(self):
         scratch = tempfile.TemporaryDirectory(dir=FIXTURES)
         self.addCleanup(scratch.cleanup)
-        self.company = Path(scratch.name)
+        self.company = Path(scratch.name).resolve()
+        # This test is the runner: it holds the pass lock as the manager seat and starts the pass-end step.
         (self.company / "passes/.lock").mkdir(parents=True)
-        (self.company / "passes/.lock/manager").write_text("runner")
+        (self.company / "passes/.lock/manager").write_text(str(os.getpid()))
+        (self.company / "passes/.lock/runner").write_text(f"manager {os.getpid()}")
         (self.company / "bin").mkdir()
         for name, text in (("bin/node", NODE.format(python=sys.executable)), ("bin/git", GIT.format(company=self.company))):
             (self.company / name).write_text(text)
@@ -94,6 +102,9 @@ class HappyToHelpTakeTest(unittest.TestCase):
         bundle = self.company / "packets" / version / "bundle"
         bundle.mkdir(parents=True, exist_ok=True)
         (bundle.parent / "commit").write_text(commit)
+        # The company's registry names this packet as the serving release.
+        (self.company / "publisher-packets.json").write_text(json.dumps(
+            {"happytohelp": {"serving": {"version": version, "commit": commit}, "packets": {version: {"commit": commit}}}}))
         (bundle / "rer-release.dsse.json").write_bytes(envelope)
         with tarfile.open(bundle / "public-source.tar", "w") as archive:
             for name, value in (source or {}).items():
@@ -107,7 +118,7 @@ class HappyToHelpTakeTest(unittest.TestCase):
             json.dumps({"tag": "v" + version, "commit": commit, "prior": prior, "reconcile": False}))
 
     def end_pass(self):
-        environment = {"PATH": f"{self.company / 'bin'}:{os.environ['PATH']}", "MANAGER_RUNNER_PID": "runner"}
+        environment = {"PATH": f"{self.company / 'bin'}:{os.environ['PATH']}", "MANAGER_RUNNER_PID": str(os.getpid())}
         done = subprocess.run([sys.executable, "-IB", str(TAKE), str(self.settings), str(self.company / "bin/node")],
                               cwd=self.company, env=environment, capture_output=True, text=True)
         (self.company / "passes/.lock/happytohelp-take.json").unlink(missing_ok=True)

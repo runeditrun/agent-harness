@@ -187,6 +187,10 @@ class Guard:
                  self.company / "pack", self.company / "passes/.lock", self.company / "passes/today-asks.json",
                  Path(__file__).resolve().parent.parent.parent]
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
+        # The publisher signs only its bundle. Every other byte of a handoff is trusted as it
+        # arrived, so the drop and the anchors it is checked against stay out of the pass's reach.
+        paths += [self.company / Path(self.config[field]).expanduser() for field in ("publisher_handoffs", "publisher_anchors")
+                  if isinstance(self.config.get(field), str) and self.config[field]]
         shared_host = Path.home() / ".orchestrator"
         return (inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))

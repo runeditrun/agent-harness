@@ -39,7 +39,7 @@ if ! mkdir passes/.lock 2>/dev/null; then
   exit 0
 fi
 cleanup_lock() {
-  rm -f "$company/passes/.lock/manager" "$company/passes/.lock/happytohelp-take.json" \
+  rm -f "$company/passes/.lock/runner" "$company/passes/.lock/manager" "$company/passes/.lock/happytohelp-take.json" \
     "$company/passes/.lock/spool-manager" "$company/passes/.lock/spool-release.json"
   rmdir "$company/passes/.lock"
 }
@@ -67,6 +67,9 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ)
 seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
 pass_id="$seat-$stamp"
+# The lock names the runner that holds it and its seat. A take, and the registration of a
+# publisher packet, must carry this PID and descend from this runner.
+printf '%s %s' "$seat" "$$" > passes/.lock/runner
 # Only an ordinary manager can request a take. A wake for a different release
 # keeps its own disposition and cannot finalize HappyToHelp as a side effect.
 if [ "$seat" = manager ] && [ -n "$starter_settings" ]; then
@@ -170,6 +173,15 @@ if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ] &&
     grant_status=$("$starter_node" "$here/../../starter/native-draft-setup.mjs" "$starter_settings" 2>/dev/null) || grant_status="HappyToHelp grant setup unavailable"
     if [ -n "$grant_status" ]; then printf '%s\n' "$grant_status" >> "passes/$pass_id.log"; fi
   fi
+fi
+# Every manager pass ends with the runner reading each tool's deployment back and registering the
+# publisher packet of its serving take. A take, a return and a handoff that arrived late all
+# settle here with no model step. A held registration is logged with its reason (exit 79)
+# and never changes the pass's exit or its takes.
+if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
+  packets=0
+  python3 -IB "$here/publisher_register.py" "$starter_settings" "$starter_node" >> "passes/$pass_id.log" 2>&1 || packets=$?
+  [ "$packets" -eq 0 ] || echo "$(date -u +%FT%TZ) publisher packet registration exit $packets" >> "passes/$pass_id.log"
 fi
 if [ "$status" -eq 0 ] && [ -n "$starter_settings" ] && [ "$seat" = manager ]; then
   if [ "$trigger" != --release ] || [ "$5" = spool ]; then

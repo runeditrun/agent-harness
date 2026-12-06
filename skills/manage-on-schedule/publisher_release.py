@@ -90,7 +90,12 @@ def check_bundle(bundle, anchors, expect, version, commit, node, rer, scratch):
     subject = {**expect, "version": version, "tag": "v" + version, "publicCommit": commit}
     if not isinstance(statement, dict) or any(statement.get(field) != value for field, value in subject.items()):
         raise Held("the publisher statement names a different release")
-    return {"statement": hashlib.sha256(payload).hexdigest(), "key": statement.get("keyId")}
+    # rer checked each of these files, and refuses a bundle file the statement does not name.
+    files = statement.get("files")
+    if not isinstance(files, list) or not all(isinstance(item, dict) and isinstance(item.get("path"), str) for item in files):
+        raise Held("the publisher statement lists no signed files")
+    return {"statement": hashlib.sha256(payload).hexdigest(), "key": statement.get("keyId"),
+            "files": [item["path"] for item in files], "tree": statement.get("publicTree")}
 
 
 def source_members(bundle, names):

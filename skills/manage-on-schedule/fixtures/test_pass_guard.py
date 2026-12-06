@@ -132,23 +132,25 @@ class ScheduledAuthority(unittest.TestCase):
             book.write_text(f"Manager restore point example: v1.2.2 {commit}; bookmark; previous build")
             self.assertEqual(self.check(company, deploy), 2)
 
-    def test_publisher_registry_changes_only_through_the_register_command(self):
+    def test_the_publisher_registry_handoffs_and_anchors_are_closed_to_the_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory).resolve()
             (company / "passes").mkdir()
             keep = company / ".rer/publisher-putbacks"
             keep.mkdir(parents=True)
             registry = keep / "publisher-packets.json"
-            (company / "pass-policy.json").write_text(json.dumps({"protected_paths": [str(keep)]}))
+            (company / "pass-policy.json").write_text(json.dumps({
+                "protected_paths": [str(keep)], "publisher_handoffs": "drop", "publisher_anchors": "keys/publisher.json"}))
             for command in (f"cp /tmp/forged.json {registry}", f"echo {{}} > {registry}",
-                            f"mv {keep}/history/x.json {registry}", f"tee {keep}/work/put-back/uptime/0.5.59.tar.gz"):
+                            f"mv {keep}/history/x.json {registry}", f"tee {keep}/work/put-back/uptime/0.5.59.tar.gz",
+                            "cp /tmp/packet.tar.gz drop/uptime/0.5.59.tar.gz", "echo {} > keys/publisher.json"):
                 self.assertEqual(self.check(company, command, cwd=company), 2, command)
             self.assertEqual(self.check(company, "", cwd=company, tool="Write",
                                         tool_input={"file_path": str(registry), "content": "{}"}), 2)
             self.assertEqual(self.check(company, "", cwd=company, tool="Edit",
                                         tool_input={"file_path": ".rer/publisher-putbacks/publisher-packets.json"}), 2)
-            register = "python3 -IB pack/skills/manage-on-schedule/publisher_register.py . uptime v0.5.59 " + "9" * 40
-            self.assertEqual(self.check(company, register, cwd=company), 0)
+            take = "python3 -I pack/skills/manage-on-schedule/release-watch.py . --finish-release uptime v0.5.59 " + "9" * 40 + " --taken"
+            self.assertEqual(self.check(company, take, cwd=company), 0)
 
     @staticmethod
     def check(company, command, cwd=None, tool="Bash", tool_input=None):

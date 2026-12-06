@@ -191,8 +191,9 @@ The owner asks the company's agents for something in the Business. `read_handove
   verifier with the selected tool, version and commit. It must open the retained bytes and match them to the
   independently pinned publisher digest and serving identity. A missing or failed match holds this tool.
   With `--unpack DEST` it also leaves those verified files in the fresh private folder `DEST`.
-  Keep the verifier and its inputs under the company's protected paths. After a serving change, the take
-  registers the new serving release's packet itself ([Register the publisher packet](#register-the-publisher-packet)).
+  Keep the verifier and its inputs under the company's protected paths. After a serving change, record the
+  take; the runner then registers the serving release's packet itself
+  ([Register the publisher packet](#register-the-publisher-packet)).
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
@@ -243,33 +244,54 @@ window, both publisher holds, Stop checks, prior tool dispositions, fresh same-D
 access, import state, migration and delivery checks. A timed hold uses the hold command. Use the plain
 finish for a final refusal or superseded tag. An explicit refusal is durable. For HappyToHelp, at pass end the runner
 rechecks that the publisher tag still names the commit and that the Worker serves it, and records the take. Spool’s
-take needs its verified release pass. Any other tool’s take is recorded at once, inside the manager pass, once the
-publisher tag still names the commit. After a redeploy or put-back of a release already taken, repeat the same
-`--taken` finish for the release that now serves.
+take needs its verified release pass. Any other tool’s take is recorded at once, but only inside the manager’s own
+pass, while the publisher tag still names the commit, and only when the command reads the company’s deployment
+back serving that version and commit. It prints `take held:` with the reason and exits 1 when the deployment
+serves something else or cannot be read; nothing is recorded then. Finish that release with a hold or the plain
+finish and fix what the reason names. After a redeploy or put-back of a release already taken, the runner’s
+pass-end readback is enough for every tool except HappyToHelp, whose take is repeated with the same `--taken` finish.
 
 ### Register the publisher packet
 
-The take registers the serving release’s publisher packet in the company’s protected registry, with no other step.
-For HappyToHelp the runner does it at pass end before draft admission. For every other tool the `--taken` command
-does it and prints the outcome. No one else edits the registry, and the guard refuses any direct write to it.
+The registry names the release each tool serves now. The runner keeps it there itself: at the end of every
+manager pass it reads each tool’s deployment back and registers the publisher packet of the serving take. You run
+no register command, and no one edits the registry. The guard refuses any direct write to it, to the
+`publisher_handoffs` drop and to the `publisher_anchors`. For HappyToHelp the runner registers right after the
+take and before draft admission.
 
-The register command admits the packet only when the company’s own checks pass. It needs a take row for that
-exact version and commit, because that row is the serving readback. It reads the publisher’s handoff archive
-`<publisher_handoffs>/<tool>/<version>.tar.gz`, or for a return the packet already retained, into private scratch
-and opens it with the company’s store reader. The paired rer then verifies the bundle with `rer release receipt`
-against the company’s `publisher_anchors`, checking the signature, the key and every statement file. The statement
-must name the tool’s `publisher_project` and watched repository, and the take’s version, tag and commit. The
-archive is retained under its own SHA-256, which becomes the pin, and serving moves to that release. The company’s
-verifier must then pass. A forged, unsigned, mismatched or wrong-release packet, a missing handoff, or missing
-anchors changes nothing. The tool holds, because the guard’s pre-roll verification fails, and the output gives the
-reason. When a handoff arrives after the take, run the same check again in a later manager pass:
+A packet becomes the serving entry only when all of this holds:
 
-```sh
-python3 -IB pack/skills/manage-on-schedule/publisher_register.py . TOOL TAG COMMIT
-```
+- **It serves now.** The runner reads the tool’s settled deploy owner record and the Worker that answers at its
+  origin. The Worker must report that record’s deployment (version id, source revision and fingerprint) and
+  the release’s version and publisher commit. A Worker that embeds its publisher release (HappyToHelp) names that
+  commit itself. Any other Worker reports the revision it was deployed from, so it must be the publisher’s own
+  commit, and where the deploy record keeps the source tree it must equal the tree the publisher signed. A tag, a
+  take row or a retained packet is never evidence of what serves: the correctly signed packet and the take of a
+  release that no longer serves change nothing.
+- **The manager took it.** A final take row records that version and commit. For HappyToHelp it must also
+  record the deployment that serves now.
+- **The publisher signed it.** The handoff archive `<publisher_handoffs>/<tool>/<version>.tar.gz`, or for a return
+  the packet already retained, opens with the company’s store reader. The paired rer verifies its bundle with
+  `rer release receipt` against the company’s `publisher_anchors`. The statement names the tool’s
+  `publisher_project` and watched repository and this version, tag and commit.
 
-Each registration keeps the registry it replaced, byte for byte, in the verifier folder's `history/`. To put a
-registration back, restore that file under the pass lock. That is the operator’s put-back, not the manager’s.
+The archive is then retained under its own SHA-256, which becomes the pin, serving moves to that release and the
+company’s verifier must pass. The pass log says `publisher packet registered as serving` with the digest. Anything
+else leaves the registry, store and history as they were and logs `TOOL publisher packet held:` with the reason;
+the step then exits 79. A held registration never undoes a take or fails the pass. It holds the tool’s next roll,
+because the guard’s pre-roll verification fails until the registry names the serving release. The runner tries
+again at the end of every manager pass, so a handoff that arrives late, a return to a taken release and a
+registration that was interrupted settle with no further step. When the log says no take records the serving
+release, record that take with `--taken`.
+
+**What the signature covers.** The publisher signs the files its statement lists, all under `bundle/`: the source
+archive, the release receipt, the publication check and the site documents. It does not sign anything else an
+archive carries, such as an emitted Worker delivery, its artifact manifest or an inventory. The pin proves only that
+those members are the bytes that were handed off. Each registration keeps the registry it replaced, byte for
+byte, in the verifier folder’s `history/`, and beside it a `.coverage.json` that lists the signed files and every
+member outside the signature with its digest. Before a put-back deploys from a member outside the signature,
+check it against its own producer’s record. To put a registration back, restore the kept registry under the pass
+lock. That is the operator’s put-back, not the manager’s.
 
 The take grants no draft authority. At the end of every ordinary manager pass the runner admits draft
 work for the take of the deployed release only on the [publisher’s signed evidence](#publisher-evidence)
@@ -335,10 +357,17 @@ absolute or company-relative path. Keep the file under the company's protected p
 that needs [publisher evidence](#publisher-evidence) holds, and so does every packet registration.
 
 `publisher_handoffs` names the folder where publishers' put-back archives arrive as `<tool>/<version>.tar.gz`.
-Registration verifies each archive itself, so the folder needs no trust. It can be the fleet's handoff store, a
-download, or a drop from the publisher. Each tool with a `publisher_putback` verifier names the statement's
-`publisher_project`. Its repository comes from `release-watch.json`. The verifier's folder holds the registry
-`publisher-packets.json` and the store reader `.tools/putback.py`, which defines `STORE` and `unpack`.
+Registration verifies each archive's signed bundle itself. The members a publisher does not sign are trusted as
+they arrive, so keep the folder where only the publisher's handoff can write. The guard closes it to the pass.
+Each tool with a `publisher_putback` verifier names the statement's `publisher_project`. Its repository comes from
+`release-watch.json`. The verifier's folder holds the registry `publisher-packets.json` and the store reader
+`.tools/putback.py`, which defines `STORE` and `unpack`.
+
+Each of those tools also names `deploy_state`: its deploy owner record, the `.rer/deploy/<environment>.json` that
+`rer deploy` keeps in the tool's deploy checkout, as an absolute or company-relative path. HappyToHelp uses the
+record its `happyToHelpRelease` starter selection already names. The record must be private to the company's
+user in a folder only that user can change, settled (no pending upload or secret) and claimed. Keep it under the
+company's protected paths. Without it the tool's take and registration hold and say so.
 
 Daily account publication defaults to held. The operator can set `"publish_daily_account": true` in
 `pass-policy.json` under `passes/.lock` after confirming the Business serves the account door, migration 216 is

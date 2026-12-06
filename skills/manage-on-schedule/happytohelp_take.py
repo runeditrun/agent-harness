@@ -219,8 +219,12 @@ def admit(company, settings, node):
             current = None
         if current != row["serving"]:
             raise Held("the Worker does not serve the taken deployment")
-        # The take is the serving readback: admit its publisher packet into the registry first.
-        print(stamp(), publisher_register.register(company, TOOL, version, sha, node, config.get("rer")))
+        # The registry must name the release this take serves before its packet can admit anything.
+        try:
+            print(stamp(), publisher_register.register(company, TOOL, node, config, expect=(version, sha))[1])
+        except Held as error:
+            print(stamp(), f"{TOOL} publisher packet held: {error}")
+            raise Held("the serving release's publisher packet is not registered") from None
         draft = draft_evidence(company, config, node, version, sha)
         write_row(dispositions, key, row, {**row, "draft": draft})
         print(stamp(), "draft work admitted", tag, sha, draft["contract"], draft["statement"], draft["basis"])
