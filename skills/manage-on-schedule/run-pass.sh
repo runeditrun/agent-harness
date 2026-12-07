@@ -79,7 +79,8 @@ Daily account section of the scheduled skill says."
   fi
 fi
 if [ "$trigger" = --release ]; then
-  prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
+  prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, commit $8 with a green publisher run $9.
+The watch checked that run only, not the publisher signature.
 Check the serving version and the company's roll conditions. For a watched release, record its disposition with
 the command in the Releases section of the scheduled skill before you end the pass."
 elif [ "$trigger" = --wake ]; then

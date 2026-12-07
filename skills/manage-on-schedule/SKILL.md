@@ -127,7 +127,21 @@ The owner asks the company's agents for something in the Business. `read_handove
 - Take a newer release only when its publisher's checks passed (a seed's catalogue row: `releasePin.tag`,
   `releaseProvenance.revision`, `releaseProvenance.gates.verify.conclusion`); a security fix on the pass that finds it,
   the rest one tool at a time, held while health fails, an incident is open, or usage is past half a daily limit.
-- Check the exact tag, signature and publisher checks. For a roll, wait for active moves to finish, then write
+- Check the exact tag, the publisher signature and the publisher checks. Report each under the name of the check that
+  actually ran:
+  - **Publisher signature**: the release asset `rer-release.dsse.json`, signed with a publisher key in Run Edit Run's
+    `publisher-keys.json`. The public catalogue row in `https://runeditrun.com/data/seeds.json` carries the Site's
+    verification as `releaseSignature` (`state`, `keyId`, `statementSha256`). The Business handover omits that
+    field. Download the asset and match the SHA-256 of its decoded payload to `statementSha256`. Match the payload's
+    `publicCommit`, `publicTree` and `tagObject` to `git rev-parse HEAD 'HEAD^{tree}' refs/tags/<tag>` in the checkout
+    you deploy. If the company has its own verifier, run it and quote its verdict.
+  - **Git tag or commit signing** is a separate check: GitHub's `verification` field and `git verify-tag`. Seed
+    release tags carry no Git signature, so a Git result of `unsigned` says nothing about the release. Never report a
+    release as unsigned on that basis.
+  - Write "publisher signature verified by <check> against <anchor> for <commit>" only when this pass holds that
+    check's output. Otherwise write "publisher signature not checked in this pass". Call a release unsigned only when
+    it has no `rer-release.dsse.json` and its row's `releaseSignature.state` is not `signed`.
+- For a roll, wait for active moves to finish, then write
   `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
@@ -146,9 +160,9 @@ The owner asks the company's agents for something in the Business. `read_handove
 
 ### Record the release disposition
 
-From the company folder, use the watched tool id, stable tag and verified commit. Check the actual serving version
-first. When the release still needs to roll and a hold has a clear time, record that future time in UTC. Keep the reason
-and preconditions in the private runbook.
+From the company folder, use the watched tool id, stable tag and the commit the watcher delivered. Check the actual
+serving version first. When the release still needs to roll and a hold has a clear time, record that future time in
+UTC. Keep the reason and preconditions in the private runbook.
 
 ```sh
 python3 -I pack/skills/manage-on-schedule/release-watch.py . --hold-release TOOL TAG COMMIT CLEAR_UTC
