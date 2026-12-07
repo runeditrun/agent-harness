@@ -31,6 +31,19 @@ class ScheduledAuthority(unittest.TestCase):
                 self.assertEqual(self.check(company, command), 2, command)
             self.assertEqual(self.check(company, "curl -sS https://api.pingdom.com/checks"), 0)
 
+    def test_public_hold_feed_reads_fail_closed_while_writes_stay_on_approved_hosts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "pass-policy.json").write_text(json.dumps({"write_hosts": ["app.runeditrun.com"]}))
+            feed = "https://runeditrun.com/data/seeds.json"
+            for command in (f"curl -fsS --max-time 15 {feed} | jq '[.releaseHolds[]?|.repository]'",
+                            f"curl -X GET -fsS {feed}", f"curl -ksS {feed}"):
+                self.assertEqual(self.check(company, command), 0, command)
+            for command in (f"curl -fsS -F file=@x {feed}", f"curl -fsSd a=1 {feed}", f"curl -fsS -T x {feed}",
+                            f"curl -fsS -K cfg {feed}", f"curl -fsS --request post {feed}"):
+                self.assertEqual(self.check(company, command), 2, command)
+
     def test_scheduled_report_asks_only_today_decisions_three_new_a_day(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)

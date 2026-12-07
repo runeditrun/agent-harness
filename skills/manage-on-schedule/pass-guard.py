@@ -32,7 +32,8 @@ OWNER_ACTION = re.compile(
 )
 HTTP_MUTATION = re.compile(
     r"(?i)(?:^|\s)(?:-[A-Za-z]*X\s*|--(?:request|method)(?:=|\s+))['\"]?(?:POST|PUT|PATCH|DELETE|CONNECT|TRACE)\b"
-    r"|(?:^|\s)(?:-[a-zA-Z]*[dFTK]\S*|--(?:data[\w-]*|form[\w-]*|json|upload-file|config|(?:post|body)-(?:data|file))\b)"
+    # curl's write flags are case-sensitive: -d -F -T -K write, -D -f -t -k only read.
+    r"|(?:^|\s)(?:-[a-zA-Z]*(?-i:[dFTK])\S*|--(?:data[\w-]*|form[\w-]*|json|upload-file|config|(?:post|body)-(?:data|file))\b)"
 )
 SHELL_DELIMITERS = re.compile(r"[;&|\x60\n()]")
 SIGNAL = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?kill\s+([^;&|)`\n]+)")
