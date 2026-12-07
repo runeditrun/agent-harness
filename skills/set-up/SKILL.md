@@ -30,6 +30,11 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
 - Dry run first (`rer deploy --dry-run --environment production …`), then deploy through the grant behind a 12-second
   wait, since Cloudflare refuses D1 for the first seconds of a fresh key (`provider-http-401`, `token-scope-missing-d1`):
   `rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy …`. Every D1 command takes the same wait.
+- **Sealed company with loopback open** (`seal.loopback: true` in the company's starter settings): use the seed's
+  normal deploy command and its own build-time render. For HappyToHelp, that runs
+  `scripts/delivery/build-inbox-shell.mjs` with Miniflare to produce `dist/client/_shell.html`. If a company runbook
+  still records `hth-shell/preload.mjs` from a loopback-closed deploy, remove that preload from the command you run.
+  Keep the managed Cloudflare bridge when the hosting grant requires it.
 - **One grant command at a time**: two key exchanges at once race and one is refused. Refused while nothing changed:
   run it once more, alone; refused again, report Cloudflare's own words.
 - **Cut at its key's 15 minutes** (exit 143 or 137): run it again; rer resumes from `.rer/deploy/<env>.json`. Make only
