@@ -29,7 +29,8 @@ Nothing waits inside a session: a session that ends is started again from the re
    reach whoever fixes them. Prove each link with a test event at its source, seen at its far end, outside channels off.
 5. **Hand each tool to its specialist** (`roles/specialist.md`): pair what can be paired and connect its supported
    wakes. Check each first queue through [specialist dispatch](../skills/manage-on-schedule/SKILL.md#specialist-dispatch).
-   The starter handles the schedule.
+   The starter handles the schedule. A tool that is never claimed (no owner check) gets no policy from the Business:
+   you read `read_policy` and carry it to its specialist ([operate](../skills/operate/SKILL.md#business-access-readiness)).
 6. **Finish** with every tool's row. A tool reads open only once a person can use it and its required proofs pass
    (`skills/prove-it`). Do every step within your access. Ask once for a decision only the person can make.
 

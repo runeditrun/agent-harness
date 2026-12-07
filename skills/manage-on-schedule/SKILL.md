@@ -57,9 +57,9 @@ installed caller holds.
 2. On a tool event, supported availability change or due sweep, verify the serving installation, the assigned
    grant and the live job capability. For paired Lamp and Spool writes verify Business issuance, the actual native
    sponsor, paired executor and serving deployment. For a native-client job verify the tool grant in the manager's
-   private client. Recheck Business Stop, native Pause, expiry and the effective policy revision and classes.
-   Record the first failing step, safe refusal code and who can fix it. Keep held work pending and keep the other
-   tools moving. When eligible, the ordinary starter reads the existing queue on handover and takes the shared
+   private client. Recheck Business Stop, native Pause, expiry and the effective policy revision and classes (for an
+   unclaimed tool, read the policy with `read_policy`). Record the first failing step, safe refusal code and who can
+   fix it. Keep held work pending and keep the other tools moving. When eligible, the ordinary starter reads the existing queue on handover and takes the shared
    pass lock to dispatch the matching [seat](../../roles/specialist.md#scheduled-private-work).
 3. Give each seat its own role with only the safe context the runner supplies. Keep credentials, native identifiers
    and payloads within the authorized connector. For admitted drafts, issue acknowledgements and incident notes,
@@ -185,7 +185,8 @@ The owner asks the company's agents for something in the Business. `read_handove
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
   signed-out customer page. A roll or restore that changes the pinned release, address or owner leaves the old receipt
   stale: send `app.receipt` again ([set-up](../set-up/SKILL.md)) once the owner's way in reads back, then
-  `app.verify_owner` when `self_host.owner_check` is not `false`. On a standalone
+  `app.verify_owner` when `self_host.owner_check` is not `false`, otherwise read the tool's own profile back and
+  write what the roll changed. On a standalone
   tool, record how to restore both release and state.
 - When the tool's pass policy names a `publisher_putback` verifier, read the serving version and full source
   commit independently and start this pass's restore line with `v<version> <full commit>`. Keep the fresh state
