@@ -38,14 +38,16 @@ the tool held.
 ## Business access readiness
 
 Pairing links the installation. The installing agent's `app.receipt` connects it ([set-up](../set-up/SKILL.md)).
-Owner claim verifies the tool's native owner and is optional. Settings delivery has its own receipt.
-When a job needs `app.access` or the paired import, call `app.verify_owner` under setup authority and read the error
-or `settings.state` and `settings.code` alongside `app.owner.claimed`. An unclaimed `agent_managed` app is not the
-owner's task.
+Owner claim verifies the tool's native owner. It follows the receipt whenever the release has an owner check
+(`self_host.owner_check` in `installation.status` is not `false`), because the Business sends settings and agent
+policy only to a claimed app. Settings delivery has its own receipt. Call `app.verify_owner` under setup authority and
+read the error or `settings.state` and `settings.code` alongside `app.owner.claimed`. An unclaimed app whose release
+has no owner check is not the owner's task; it cannot use `app.access` or the paired import.
 
 - `no-linked-installation` calls for checking the Business and intended installation, then pairing if needed
   ([set-up](../set-up/SKILL.md)). `owner-not-claimed` calls for completing the tool's supported owner claim. If
-  `app.verify_owner` refuses the claim, follow its reason and the release's claim instructions.
+  `app.verify_owner` refuses the claim, follow its reason and the release's native owner claim path, and bring it to
+  the owner only when no one but the owner can do it.
 - `settings.state: pending` with `settings.code: import-door-off` on a claimed installation points to the tool's
   effective import setting. Follow the installed release's documented settings path with its required sponsor role
   and authorized session, only when company policy and the current run permit the change. Preserve an owner's

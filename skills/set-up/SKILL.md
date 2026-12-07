@@ -116,22 +116,25 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   '{"commit":"<checked-out source_revision>","version":"<release version>"}' --health
   '{"checked_at":"<last health check, ISO>","answered":true}' --owner
   '{"email":"<read_handover owner_email>","signed_in_at":"<ISO>"}'`. Success reads `connection: "agent_managed"`:
-  installed, running, managed through your access, not yet claimed. That is a finished state, not a task for the
-  owner. A 409 names the fix: `self_host_receipt_not_prepared` calls for `app.prepare_host` (or the owner preparing
-  a workers.dev address); `_origin_mismatch`, `_release_mismatch`, `_owner_mismatch` and `_unhealthy` each name
-  theirs. A 400 `self_host_receipt_invalid` names the `path`. Send it again after a new address, a re-pinned release
-  or an owner change, since the old receipt then stops reading as current.
-- **Claim is optional.** Call `app.verify_owner` only when the job needs `app.access` or the paired import. Read
-  the native owner claim and `settings.state` and `settings.code`, and follow the actual reason. For
-  `no-linked-installation`, check the intended pairing. For `owner-not-claimed` or a claim refusal, follow the
-  release's native owner claim path (most releases have none: manage the tool through your own access). If the
-  owner is claimed and settings are `pending` with `import-door-off`, use the installed release's documented sponsor
-  settings path only with its required role and authorized session and when company policy permits. The owner
-  handles their own sign-in and approval. See [operate](../operate/SKILL.md#business-access-readiness) for
-  tool-specific paths. Run `app.verify_owner` again after a settings change. Confirm settings are `delivered` before
-  calling `app.access` with only the scope the job needs. Record unresolved codes and continue setup that can
-  proceed. Enabling the door leaves adoption, undo and any live switch subject to their own sponsor and policy
-  checks.
+  installed, running, managed through your access, not yet claimed. A 409 names the fix:
+  `self_host_receipt_not_prepared` calls for `app.prepare_host` (or the owner preparing a workers.dev address);
+  `_origin_mismatch`, `_release_mismatch`, `_owner_mismatch` and `_unhealthy` each name theirs. A 400
+  `self_host_receipt_invalid` names the `path`. Send it again after a new address, a re-pinned release or an owner
+  change, since the old receipt then stops reading as current.
+- **Claim follows the receipt.** Read `self_host.owner_check` in `installation.status`. When it is not `false`, call
+  `app.verify_owner` right after the accepted receipt: until the owner is claimed the Business sends the tool no
+  settings (name, owner name, timezone) and no agent policy, so the manager's specialists work it without policy.
+  When it is `false`, the release has no owner check and the receipt alone is the finished state; it is not the
+  owner's task, and `app.access` and the paired import stay unavailable. Read the native owner claim and
+  `settings.state` and `settings.code`, and follow the actual reason. For `no-linked-installation`, check the
+  intended pairing. For `owner-not-claimed` or a claim refusal, follow the release's native owner claim path
+  yourself, and bring it to the owner only when no one but the owner can do it. If the owner is claimed and
+  settings are `pending` with `import-door-off`, use the installed release's documented sponsor settings path only
+  with its required role and authorized session and when company policy permits. The owner handles their own
+  sign-in and approval. See [operate](../operate/SKILL.md#business-access-readiness) for tool-specific paths. Run
+  `app.verify_owner` again after a settings change. Confirm settings are `delivered` before calling `app.access`
+  with only the scope the job needs. Record unresolved codes and continue setup that can proceed. Enabling the door
+  leaves adoption, undo and any live switch subject to their own sponsor and policy checks.
 - **Connect uptime to status and on-call** with the tools' supported deliveries. For Uptime and Lamp, set Uptime's
   `LAMP_INTAKE_ORIGIN` to the Lamp public page's HTTPS origin in the existing private deploy settings. Take a restore
   point and use the normal deploy command. The setting authorises the Lamp webhook destination. Create the source in
@@ -144,6 +147,7 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
 ## Done when
 
 The tool passes `skills/prove-it` at its live address, its available door is paired, its receipt is accepted
-(`agent_managed`; an unclaimed app is not the owner's task), and its runbook covers start,
-deploy, rollback, backups and sign-in. Report `open: true` only when a person can use the tool. For an error tracker,
+(`agent_managed`), its owner is claimed when the release has an owner check (`self_host.owner_check` not `false`),
+and its runbook covers start, deploy, rollback, backups and sign-in. Report `open: true` only when a person can
+use the tool. For an error tracker,
 set up the project and send its first tagged proof event yourself. Carry on with the source SDK when you have access.
