@@ -95,7 +95,11 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
 - **Domain proof**: set the company's domain from its site (`business.domain.set`) if needed. Publish the returned
   proof TXT using the granted DNS door, then call `business.domain.prove --method txt`. Use `--method cloudflare`
   for a zone in the connected account. Read `proof.proved` and retry `txt_not_found` while DNS propagates.
-- **Mail**: provision the tool's relay sender with `mail.sender` and install its returned settings privately. For
+- **Mail**: provision the tool's relay sender only through `python3 -I pack/skills/set-up/secret-to-file.py --env-file
+  <the tool's 0600 env file> -- rer business call mail.sender --tool <name> --address <https address>`. It writes the
+  answer's settings and `MAIL_API_KEY` into that file and prints the answer without the key; deploy with `--env-file`.
+  A bare `rer business call mail.sender` prints the key into your transcript, and piping it through a filter of your
+  own is how one leaked. Use the same helper for any other call whose answer has a `secret`. For
   confirmed subscriber mail, use the tool's subscriber relay after strong domain proof where it supports one. For
   general customer or staff mail, set `mail.domain` with a sender on the chosen name and Workers Paid. Use a fresh mail
   subdomain if the apex is in use. Preserve existing DMARC.
