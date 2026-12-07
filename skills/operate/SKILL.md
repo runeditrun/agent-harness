@@ -41,9 +41,11 @@ the tool held.
 
 ## Business access readiness
 
-Pairing links the installation. Owner claim verifies the tool's native owner. Settings delivery has its own receipt.
-When checking a linked installation's readiness, call `app.verify_owner` under setup authority and read the error or
-`settings.state` and `settings.code` alongside `app.owner.claimed`.
+Pairing links the installation. The installing agent's `app.receipt` connects it ([set-up](../set-up/SKILL.md)).
+Owner claim verifies the tool's native owner and is optional. Settings delivery has its own receipt.
+When a job needs `app.access` or the paired import, call `app.verify_owner` under setup authority and read the error
+or `settings.state` and `settings.code` alongside `app.owner.claimed`. An unclaimed `agent_managed` app is not the
+owner's task.
 
 - `no-linked-installation` calls for checking the Business and intended installation, then pairing if needed
   ([set-up](../set-up/SKILL.md)). `owner-not-claimed` calls for completing the tool's supported owner claim. If
