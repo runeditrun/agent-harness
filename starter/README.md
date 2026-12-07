@@ -33,7 +33,11 @@ On macOS a company whose agent must not see the rest of its computer runs the st
 running `main.mjs`. The starter, each setup session, pass and specialist, and everything they run inherit the seal:
 
 - They read and write the company folder, and connect to the network and to the company's own loopback ports
-  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent).
+  (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent). A company whose builds start a server on a
+  port the kernel picks (Miniflare's build-time render, which a HappyToHelp build runs) sets `"seal": {"loopback": true}`
+  as well: its processes then connect to this computer's own addresses on every port. That costs what the seal otherwise
+  closes: the company reaches every service this computer keeps on loopback. Without it, that render stops with
+  `connect EPERM 127.0.0.1:<port>`.
 - They read the agent's program, Node, the login keychain (Claude's sign-in) and the managed policy files of the Claude
   home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That home's
   account file, settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with

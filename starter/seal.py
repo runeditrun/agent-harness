@@ -6,8 +6,10 @@ usage: /usr/bin/python3 -I <harness>/starter/seal.py <starter settings>
 The company's user service runs this in place of `node <harness>/starter/main.mjs <settings>`. It runs outside the seal,
 checks the settings and every path they name, fills seal.sb for this company and replaces itself with sandbox-exec running
 main.mjs under that profile, with a fixed environment. The starter, each setup session, pass and specialist, and everything
-they start inherit the seal. The settings are the starter's own (README.md), plus an optional "seal": {"ports": "<low>-<high>"}:
-the company's loopback ports, the only ones its processes may connect to on this computer.
+they start inherit the seal. The settings are the starter's own (README.md), plus an optional "seal": {"ports": "<low>-<high>", "loopback": true}:
+the company's loopback ports, the only ones its processes may connect to on this computer; and loopback, for a company whose
+builds start a server on a port the kernel picks (Miniflare's build-time render does), which opens connecting to this
+computer's own addresses on every port, and nothing else (listening is already open in this seal).
 """
 import fcntl, hashlib, json, os, pwd, re, stat, sys
 
@@ -18,6 +20,9 @@ SAFE = re.compile(r'^/[A-Za-z0-9._/ +@-]*$')  # every path goes into a profile s
 # its account file (the account's address, every project the home has run) and the rest of the home stay closed.
 AGENT_FILES = ('policy-limits.json', 'policy-limits.json.signature.json', 'policy-limits.json.stamp.json',
                'remote-settings.json', 'remote-settings.json.signature.json', 'remote-settings.json.synced-at')
+# A build's server (Miniflare's, started for the render) listens on a port the kernel picks and connects to it. The sandbox
+# cannot filter a port range or port 0, so every loopback port opens; `localhost` is this computer's own addresses.
+LOOPBACK_RULES = '(allow network-outbound (remote ip "localhost:*"))'
 SSH = 'ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=/dev/null'
 
 
@@ -124,6 +129,9 @@ def main(argv):
     if not inside(os.path.realpath(rer), folder) and not inside(os.path.realpath(rer), HARNESS):
         refuse('rer must be the company\'s own')
     ports = (config.get('seal') or {}).get('ports')
+    loopback = (config.get('seal') or {}).get('loopback', False)
+    if not isinstance(loopback, bool):
+        refuse('seal.loopback is true or false')
     port_rules = []
     if ports is not None:
         m = re.fullmatch(r'([0-9]{4,5})-([0-9]{4,5})', str(ports))
@@ -195,6 +203,7 @@ def main(argv):
         '@HOME@': home, '@HOME_RE@': esc(home), '@ACCOUNT@': safe(account, 'the account home'), '@ACCOUNT_RE@': esc(account),
         '@KEYCHAINS@': safe(keychains, keychains), '@C@': folder, '@C_RE@': esc(folder), '@TMP@': tmp, '@TMP_RE@': esc(tmp),
         '@PORTS@': '\n'.join(port_rules) or '; (no loopback ports: the settings name none)',
+        '@LOOPBACK@': LOOPBACK_RULES if loopback else '; (loopback closed: seal.loopback is not set)',
         '@READ@': '\n  '.join(reads) or '(literal "/dev/null")',
         '@PARENTS@': '\n  '.join(f'(literal "{safe(p, p)}")' for p in stat_only),
         '@AGENT_READ@': '\n  '.join(agent_read), '@AGENT_HOME@': agent_home, '@SLUG@': slug,

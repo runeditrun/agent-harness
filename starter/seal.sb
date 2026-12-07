@@ -88,6 +88,12 @@
   (remote unix-socket (path-regex #"^@C_RE@/"))
   (remote unix-socket (path-regex #"^@TMP_RE@/")))
 @PORTS@
+; Only for a company whose settings say seal.loopback (seal.py fills this): a build's own server. Miniflare's render, which a
+; HappyToHelp build runs, listens on a port the kernel picks and connects to it, and no rule can name that port (the sandbox
+; takes no port 0 and no range). So connecting to this computer's own addresses opens on every port (listening already is).
+; `localhost` is this computer's own addresses; the rest of the network is as open or closed as above. The cost: the company
+; reaches every service this computer keeps on loopback.
+@LOOPBACK@
 (allow file-read*
   (subpath "@KEYCHAINS@")
   @READ@)
