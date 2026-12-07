@@ -122,6 +122,13 @@
   (local unix-socket (subpath "@C@"))
   (local unix-socket (subpath "@TMP@")))
 @PORTS@
+; Only for a company whose settings say seal.loopback (seal.py fills this): a build's own server. Miniflare's render, which a
+; HappyToHelp build runs, listens on a port the kernel picks and connects to it, and no rule can name that port (the sandbox
+; takes no port 0 and no range). So connecting to this computer's own addresses and listening are opened on every port.
+; The outside stays closed as above: `localhost` is this computer's own addresses (127.0.0.1, ::1 and its LAN address) and
+; only 443, 80 and 53 reach any other. The cost is the one this file names above: the company can reach every service this
+; computer keeps on loopback, and a listener of its own takes any port on any interface (measured, README.md).
+@LOOPBACK@
 (allow file-read*
   (subpath "@KEYCHAINS@")
   @READ@)

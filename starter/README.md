@@ -53,7 +53,13 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   company's own loopback ports (`"seal": {"ports": "<low>-<high>"}` in the settings; none when absent). Every other port,
   and this computer's own services by any of its addresses (an IPv4-mapped IPv6 address too), are closed. They listen only
   on those ports (a bind rule names a port, not an address, so on any interface): a server takes a port from that range,
-  never port 0.
+  never port 0. A company whose builds start a server on a port the kernel picks (Miniflare's build-time render, which a
+  HappyToHelp build runs) sets `"seal": {"loopback": true}` as well: its processes then connect to this computer's own
+  addresses on every port and listen on every port, and nothing else opens (every port but 443, 80 and 53 on any other
+  address stays closed). That costs what the seal otherwise closes, so it is for a company that builds web apps and nothing
+  else's: the company reaches every service this computer keeps on loopback, and a server of its own can take any port on
+  any interface (the sandbox takes no port 0, no range and no single address, measured: `localhost` listens on every
+  address). Without it, a render that listens on a port outside the company's own range stops with `listen EPERM`.
 - They read the agent's program, Node, the login keychain (Claude's sign-in) and the managed policy files of the Claude
   home the settings name (`env.CLAUDE_CONFIG_DIR`), and write only this company's conversation folder there. That home's
   account file, settings, hooks, instructions, skills, plugins and other conversations stay closed, so a session starts with
