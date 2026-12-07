@@ -29,7 +29,7 @@ current records. The wake pass works its events ahead of daily and release work 
    `read_handover`, the record, and local `handover.json` rules. Stop if the Business has stopped or access failed.
 2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
    job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue
-   (`skills/operate`).
+   (`skills/operate`); for a tool that is never claimed (no owner check), read `read_policy` first and work it under that.
 3. Act on new Today answers ([decide](../decide/SKILL.md#acting-on-answers)), then work confirmed failures, due releases,
    backups, usage, expiries and the company's requests. Check each job's preconditions in the record. Ask what only the
    company may decide as a Today decision.
@@ -133,7 +133,8 @@ The owner asks the company's agents for something in the Business. `read_handove
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
   signed-out customer page. A roll or restore that changes the pinned release, address or owner leaves the old receipt
   stale: send `app.receipt` again ([set-up](../set-up/SKILL.md)) once the owner's way in reads back, then
-  `app.verify_owner` when `self_host.owner_check` is not `false`. On a standalone
+  `app.verify_owner` when `self_host.owner_check` is not `false`, otherwise read the tool's own profile back and
+  write what the roll changed. On a standalone
   tool, record how to restore both release and state.
 - When the tool's pass policy names a `publisher_putback` verifier, read the serving version and full source
   commit independently and start this pass's restore line with `v<version> <full commit>`. Keep the fresh state

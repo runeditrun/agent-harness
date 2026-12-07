@@ -41,8 +41,11 @@ Pairing links the installation. The installing agent's `app.receipt` connects it
 Owner claim verifies the tool's native owner. It follows the receipt whenever the release has an owner check
 (`self_host.owner_check` in `installation.status` is not `false`), because the Business sends settings and agent
 policy only to a claimed app. Settings delivery has its own receipt. Call `app.verify_owner` under setup authority and
-read the error or `settings.state` and `settings.code` alongside `app.owner.claimed`. An unclaimed app whose release
-has no owner check is not the owner's task; it cannot use `app.access` or the paired import.
+read the error or `settings.state` and `settings.code` alongside `app.owner.claimed`. A tool whose release has no
+owner check is never claimed. That is not the owner's task, and it cannot use `app.access` or the paired
+import. Its profile is yours to write and read back ([set-up](../set-up/SKILL.md)), and the company's policy
+reaches it through you: read `read_policy` (the Business-wide credential; a task token is refused) and give each
+specialist the rules for that tool's acts with its assignment, to answer as the door would ([Acting](#acting)).
 
 - `no-linked-installation` calls for checking the Business and intended installation, then pairing if needed
   ([set-up](../set-up/SKILL.md)). `owner-not-claimed` calls for completing the tool's supported owner claim. If
@@ -70,7 +73,9 @@ to their own sponsor and policy checks.
 - **The company's policy answers every act** at the door: autonomous, review, approval or blocked. Autonomous: act.
   Review: it waits in the tool's review queue; go on. Approval: the tool holds it for its named approver; the company
   manager brings it with the day's decisions. Blocked: never routed round. A refusal because the company has not
-  answered that kind of act yet, or because agents are paused, is a decision (`skills/decide`), not a retry.
+  answered that kind of act yet, or because agents are paused, is a decision (`skills/decide`), not a retry. An
+  unclaimed tool has no door to answer (the Business sends it no policy): the manager's `read_policy` answers,
+  the same way.
 - **One act once**: retry with the same mutation key, so a timeout never becomes two replies or two incidents.
 - **An act the door lacks** (`notTools`): do it as the tool's staff would, on its signed-in pages as the agents'
   operator, under the same policy for that kind of act, if those pages and access exist. An unpaired tool or a
