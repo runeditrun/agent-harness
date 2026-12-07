@@ -131,7 +131,9 @@ The owner asks the company's agents for something in the Business. `read_handove
   `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
-  signed-out customer page. On a standalone tool, record how to restore both release and state.
+  signed-out customer page. A roll or restore that changes the pinned release, address or owner leaves the old receipt
+  stale: send `app.receipt` again ([set-up](../set-up/SKILL.md)) once the owner's way in reads back. On a standalone
+  tool, record how to restore both release and state.
 - When the tool's pass policy names a `publisher_putback` verifier, read the serving version and full source
   commit independently and start this pass's restore line with `v<version> <full commit>`. Keep the fresh state
   point and schema-compatible undo in the next two fields. Identify both migrations and deployments with
