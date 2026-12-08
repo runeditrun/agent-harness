@@ -63,7 +63,7 @@ Read the local handover.json rules if present. Follow the scheduled authority, d
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
-Check whether it can roll under the company record and report any durable hold there."
+Take it under Releases in the skill: roll a tool that serves, or set up again a chosen tool that is not open. Report any durable hold in the company record."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $5."
 fi

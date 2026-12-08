@@ -84,6 +84,12 @@ its policy, and the host owner's jobs outside the pass.
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
+- **A chosen tool that is not open** (its set-up stopped at a wall, so it never served) is this company's open job, not a
+  roll and not the person's. A newer release of that tool, or a fix to the wall the record names, is the cue to run its
+  `skills/set-up` again at that release on this pass, from the record's deploy steps, under the grant with
+  `MANAGER_ROLL=<tool id>` and the restore point `none (never served); <what the account holds>; <how to remove it>`.
+  Its own failing health is why it is due, not a hold. Then `skills/prove-it`, and report it open or the new wall in
+  its own words.
 
 ## Backups, usage, expiries
 
