@@ -2,7 +2,8 @@
 """Wake the company manager when a watched publisher's signed release proof is green.
 
 A release counts when the publisher's signed notice verifies against the company's publisher_anchors with the paired
-rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. Other runs at
+rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. A named run
+that GitHub no longer keeps (a definite 404, after its retention window) does not hold: the signed notice is the proof. Other runs at
 the same commit (a demo or site deploy, a scan) are not evidence about the release a company installs and are not read.
 """
 
@@ -103,6 +104,10 @@ def verified_release(company, target, tag, sha, runs):
         for proof in proofs:
             run_id = proof["runId"]
             run = runs.at(repository, run_id)
+            if run is None:
+                # The signed notice is the proof; GitHub deletes runs after its retention window.
+                log(f"{tool} {tag} signed proof run {run_id} is no longer kept by GitHub, the signed notice stands")
+                continue
             expected = {"id": run_id, "workflow_id": proof["workflowId"], "head_sha": sha,
                         "head_branch": proof["branch"], "event": proof["event"]}
             if (not isinstance(run, dict) or type(run.get("id")) is not int

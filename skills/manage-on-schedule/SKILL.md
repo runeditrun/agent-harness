@@ -117,7 +117,7 @@ is active until its final line starts with `end `. Keep these settings outside t
 `pass-policy.json`'s `publisher_anchors` names the company-relative publisher key anchors (rer's production anchors
 document) the watcher verifies notices against; the pass guard keeps that file out of a pass's writes. A publisher
 that wants more than its `verify` run counted (a tag check, journeys) names each extra run in its producer receipt's
-`gates` and in `release.json`'s `provenance.gates` before signing; every named run is required. A hosted workflow that already runs the pass directly
+`gates` and in `release.json`'s `provenance.gates` before signing; every named run is required. A named run that GitHub no longer keeps (a definite 404; Actions retention can be as short as three days) does not hold: the signed notice is the proof, and the watcher logs that the run is no longer kept. A named run that exists and is not a success, a rate limit, a 5xx or a timeout still holds and retries. A hosted workflow that already runs the pass directly
 uses the same guarded runner and is an alternative to a paired computer's starter.
 
 ## Done when

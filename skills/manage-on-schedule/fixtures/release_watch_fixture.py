@@ -124,7 +124,7 @@ fi
 """)
         git.chmod(0o755)
 
-    def run_watch(self, *runs, status=200, headers=None, error_message=b"", command=("codex",)):
+    def run_watch(self, *runs, status=200, headers=None, error_message=b"", command=("codex",), missing=()):
         responses = dict(runs)
 
         def reply(request, data=None, code=200, headers=None):
@@ -162,6 +162,8 @@ fi
             self.assertEqual(url.netloc, "api.github.com")
             self.assertTrue(url.path.startswith(prefix), url.path)
             run_id = int(url.path.removeprefix(prefix))
+            if run_id in missing:
+                return reply(request, code=404)
             if status != 200:
                 return reply(request, code=status, headers=headers)
             self.assertIn(run_id, responses)

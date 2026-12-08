@@ -36,11 +36,30 @@ class ReleaseWatchTest(WatchCompany):
                 self.assertFalse(self.calls)
                 self.assertFalse(self.model_log.exists())
 
-    def test_unavailable_or_mismatched_required_runs_hold_the_release(self):
+    def test_a_named_run_github_no_longer_keeps_does_not_hold_a_verified_release(self):
         code, output = self.run_watch(status=404)
         self.assertEqual(code, 0, output)
         self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+        self.assertIn("no longer kept by GitHub", output)
+        self.assertTrue(self.model_log.exists())
+
+        # A run that is gone beside one that is red or unfinished still holds.
+        self.notices[TAG] = self.assets["multiple"]
+        gone = {VERIFY_RUN["runId"]}
+        for status, conclusion in (("completed", "failure"), ("in_progress", None)):
+            with self.subTest(status=status):
+                self.model_log.unlink(missing_ok=True)
+                code, output = self.run_watch(self.verify(PACKAGE_RUN, status=status, conclusion=conclusion), missing=gone)
+                self.assertEqual(code, 0, output)
+                self.assertFalse(self.model_log.exists())
+
+    def test_a_server_error_on_a_named_run_holds_and_retries(self):
+        code, output = self.run_watch(status=503)
+        self.assertEqual(code, 1, output)
+        self.assertNotIn("no longer kept", output)
         self.assertFalse(self.model_log.exists())
+
+    def test_mismatched_required_runs_hold_the_release(self):
 
         for change in (
             {"id": PACKAGE_RUN["runId"]}, {"head_sha": OTHER_COMMIT}, {"head_branch": "main"},

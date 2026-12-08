@@ -18,6 +18,10 @@ class Held(ValueError):
     """A release is not ready for delivery."""
 
 
+class NotFound(Held):
+    """GitHub answered 404 for this URL."""
+
+
 class PublicRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Only a public release asset is expected to redirect, to GitHub's asset CDN.
@@ -80,7 +84,7 @@ def read(url, limit, previous=None):
             if error.code == 304 and previous is not None:
                 return None, previous["etag"]
             if error.code == 404:
-                raise Held("publisher release, asset or required run is missing") from None
+                raise NotFound("publisher release, asset or run is missing") from None
             reset = rate_limit_reset(error)
             if reset is not None:
                 raise RateLimited(reset) from None
@@ -94,10 +98,16 @@ class ProofRuns:
         self.cached = self.previous.copy()
 
     def at(self, repository, run_id):
+        """The run, or None when GitHub no longer keeps it (404)."""
         key = f"{repository.lower()}/{run_id}"
         previous = self.cached.get(key)
         url = f"https://api.github.com/repos/{repository}/actions/runs/{run_id}"
-        data, etag = read(url, 1024 * 1024, previous)
+        try:
+            data, etag = read(url, 1024 * 1024, previous)
+        except NotFound:
+            # GitHub deletes a run after its retention window. Only this definite 404 says so; any other error propagates.
+            self.cached.pop(key, None)
+            return None
         if data is None:
             return previous["run"]
         run = json.loads(data)
