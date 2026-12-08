@@ -45,8 +45,8 @@ export async function takeLock(config) {
 }
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
-function startGroup(config, bin, args, stdio = 'ignore') {
- const env = { ...childEnv(config), PATH: sealed.PATH ?? `${dirname(config.agent.bin)}:${config.env.PATH}` };
+function startGroup(config, bin, args, stdio = 'ignore', extraEnv = {}) {
+ const env = { ...childEnv(config), PATH: sealed.PATH ?? `${dirname(config.agent.bin)}:${config.env.PATH}`, ...extraEnv };
  const child = spawn(bin, args, { cwd: config.folder, env, stdio, detached: true });
  let stopping, exited = false;
  const completed = new Promise(resolve => {
@@ -105,7 +105,9 @@ export function runSpecialists(config, events) {
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist', JSON.stringify(payload)]);
 }
 
-// No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
+// No model and no credentials: public tags, the publisher's signed notice (checked by the company's own rer) and the runs it
+// names as its proof; only a green release starts a locked pass.
 export function watchReleases(config) {
- return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], ['ignore', 'inherit', 'ignore']);
+ return startGroup(config, 'python3', ['-I', join(skill(config), 'release-watch.py'), config.folder, config.agent.kind], ['ignore', 'inherit', 'ignore'],
+  { RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer });
 }
