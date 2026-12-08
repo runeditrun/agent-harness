@@ -8,16 +8,13 @@ After setup, each `new_work` or `owner_answer` signal starts a manager pass with
 
 A `release` signal starts the existing `release-watch.py` as soon as the runner is free and the company has `release-watch.json`. The same watcher runs every ten minutes without a signal. It reads public tags and the publisher's signed release notice without credentials or a model, verifies the notice with the company's own rer (the settings' `node` and `rer`, given to the watcher as `RER_STARTER_NODE` and `RER_STARTER_RER`) against the publisher anchors `pass-policy.json` names, and requires each GitHub run the notice names as its proof to have succeeded (a named run GitHub no longer keeps, a 404 after its retention window, does not hold: the signed notice is the proof). It sends each verified release to the locked runner once, and leaves a busy or pending release for a later tick. When GitHub rate-limits the watcher, it logs the reset time and checks again at the next tick.
 
-To watch paired tool events, put a private (0600) `tool-watch.json` in the company folder and restart its starter service. Its keys select `uptime` and `oncall`; each value names the `installation_id` from the Business, the installation's exact HTTPS `origin` with no trailing slash, and an ISO `after` timestamp for the start of watching. For example:
+The starter watches the company's tools that have an agent door it knows: Uptime, Oncall and Spool (listing `errors-workbench`). It finds them in `installations.list`, read every five minutes, so a tool added or paired later is watched without a file or a restart. Every minute, for each, it asks the Business for read access (`app.access` with the tool's read scope: `uptime:read`, `incidents:read`, `spool:evidence`), keeps the bearer for its life less a minute, and reads the door without a model:
 
-```json
-{
-  "uptime": { "installation_id": "uptime-installation-id", "origin": "https://uptime.example.com", "after": "2026-12-01T12:00:00Z" },
-  "oncall": { "installation_id": "oncall-installation-id", "origin": "https://oncall.example.com", "after": "2026-12-01T12:00:00Z" }
-}
-```
+- Uptime: an open confirmed incident on a failing check wakes the status editor (`check_down`).
+- Oncall: an incident nobody has acknowledged (`incident_opened`), and an open incident whose source has recovered (`incident_source_recovered`), wake the on-call responder.
+- Spool: an open issue (`issue_new`) or a regression (`issue_regressed`) wakes the triage engineer.
 
-Every minute the starter requests read-scoped access and reads the paired doors without a model. An open confirmed Uptime incident wakes the status editor. An active Oncall alert wakes the on-call responder. A read refusal leaves that source waiting for the next poll. The starter queues new native identifiers durably, retries when the shared pass lock is busy, and drops a queued wake after the specialist pass succeeds. It polls open records within the last 24 hours; the daily sweep covers older and already-closed records. The queue stores only seat, event type, identifiers and times.
+A refused read leaves that tool waiting for the next poll. A tool whose door is not paired (`seed_token_unavailable`) wakes one manager pass to pair it, once per tool until it reads. The starter queues new native identifiers durably, retries when the shared pass lock is busy, and drops a queued wake after the specialist pass succeeds. It polls records from the last 24 hours; the daily sweep covers older and already-closed records. The queue stores only seat, tool, event type, identifiers and times.
 
 Until setup has finished, the starter runs the company manager (`roles/company-manager.md`) for setup under the same lock. It checks public tool addresses every five minutes. Schedule progress survives service restarts in `starter-wakes.json`; once it exists, setup is done. A company set up before the starter gets `{}` written there (0600) before its first start.
 

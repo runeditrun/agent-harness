@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
 
-test('the starter routes paired outages and alerts to specialists once across a busy restart', { timeout: 65_000 }, async t => {
+test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, and the manager for an unpaired door', { timeout: 65_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-tools-'));
  const lock = join(root, 'passes', '.lock'), settings = join(root, 'starter.json');
  const prompts = join(root, 'prompts'), eventFile = join(root, 'starter-events.json');
@@ -23,9 +23,6 @@ test('the starter routes paired outages and alerts to specialists once across a 
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  await mkdir(lock, { recursive: true });
  await json('starter-wakes.json', nextWork(baseline, {}, null).next);
- await json('tool-watch.json', Object.fromEntries(['uptime', 'oncall'].map(seed => [seed, {
-  installation_id: `${seed}-id`, origin: `https://${seed}.example`, after: new Date(at - 1000).toISOString(),
- }])));
  await json('starter.json', {
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
   rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') },
@@ -34,23 +31,30 @@ test('the starter routes paired outages and alerts to specialists once across a 
  await writeFile(join(root, 'rer.mjs'), `
  const [, , , , tool, , args] = process.argv;
  if (tool === 'app.access') {
-  const { seed, installation_id, scopes } = JSON.parse(args);
-  if (scopes.join() !== { uptime: 'uptime:read', oncall: 'incidents:read' }[seed] || installation_id !== seed + '-id') process.exit(1);
-  console.log(JSON.stringify({ seed, installation_id, resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token' }));
- } else console.log(JSON.stringify(tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [] }));
+  const { seed, scopes } = JSON.parse(args);
+  if (seed === 'uptime') {
+   console.error('Business refused: This seed is not ready for agent access (seed_token_unavailable)');
+   process.exit(1);
+  }
+  if (scopes.join() !== { oncall: 'incidents:read', 'errors-workbench': 'spool:evidence' }[seed]) process.exit(1);
+  console.log(JSON.stringify({ seed, installation_id: seed + '-id', resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token', expires_in: 86400 }));
+ } else console.log(JSON.stringify(tool === 'read_handover' ? ${JSON.stringify(baseline)}
+  : { apps: ['uptime', 'oncall', 'errors-workbench', 'mango'].map(app => ({ app, address: 'https://' + app + '.example/' })) }));
  `);
  await writeFile(join(root, 'paired-doors.mjs'), `
  globalThis.fetch = async (url, init) => {
   const { method, params: { name, arguments: args } } = JSON.parse(init.body);
-  if (method !== 'tools/call' || url !== 'https://' + name.split('.')[0] + '.example/mcp' ||
+  const door = { oncall: 'oncall', spool: 'errors-workbench' }[name.split('.')[0]];
+  if (method !== 'tools/call' || url !== 'https://' + door + '.example/mcp' ||
       init.headers.Authorization !== 'Bearer edge-token' || init.redirect !== 'error') throw Error('wrong door');
-  const monitor = { id: 'monitor-1', enabled: true, current: { state: 'Failing' } };
-  const incident = { id: 'monitor-1:slot:trigger', startedAt: ${at}, endedAt: null, trigger: { title: 'private payload' } };
-  const alert = { id: 'alert-1', observations: [{ intent: 'trigger', acceptedAt: ${JSON.stringify(new Date(at).toISOString())} }] };
+  const iso = ${JSON.stringify(new Date(at).toISOString())};
+  const incident = { id: 'incident-1', service: 'service-1', state: 'declared', createdAt: iso, title: 'private payload' };
   const result = {
-   'uptime.monitors.list': { items: [monitor] },
-   'uptime.reports.read': { incidents: [incident, { ...incident, id: 'historical', startedAt: 0 }] },
-   'oncall.alerts.list': { data: args.cursor ? { alerts: [alert] } : { alerts: [], nextCursor: 'page-2' } },
+   'oncall.incidents.list': { data: [incident, { ...incident, id: 'incident-2', state: 'acknowledged', sourceRecovery: { at: iso } },
+    { ...incident, id: 'done', state: 'resolved' }, { ...incident, id: 'historical', createdAt: '2020-01-01T00:00:00.000Z' }] },
+   'spool.projects.list': { items: [{ id: 'web' }] },
+   'spool.issues.list': args.project === 'web' && { items: [{ id: 'issue-1', state: 'open', first_seen: ${at}, title: 'private payload' },
+    { id: 'issue-2', state: 'acknowledged', first_seen: ${at} }] },
   }[name];
   return Response.json({ result: { structuredContent: result } });
  };
@@ -66,16 +70,19 @@ test('the starter routes paired outages and alerts to specialists once across a 
  };
  start();
  await until(() => stat(join(root, 'passes', 'skipped.log')));
- assert.equal((await events()).pending.length, 2);
+ assert.equal((await events()).pending.length, 3);
  await assert.rejects(stat(prompts), { code: 'ENOENT' });
  starter.kill('SIGTERM');
  assert.equal(await exited, 0);
  await rmdir(lock);
  start();
- await until(async () => (await events()).pending.length === 0);
+ await until(async () => (await readFile(prompts, 'utf8')).includes('Run one scheduled manager pass'));
+ assert.equal((await events()).pending.length, 0);
  const prompt = await readFile(prompts, 'utf8');
- assert.match(prompt, /"seat":"status editor","kind":"check_down","id":"monitor-1:slot:trigger"/);
- assert.match(prompt, /"seat":"on-call responder","kind":"alert_raised","id":"alert-1"/);
- assert.doesNotMatch(prompt, /private payload|edge-token|historical/);
+ assert.match(prompt, /"seat":"on-call responder","tool":"oncall","kind":"incident_opened","id":"incident-1","subject":"service-1"/);
+ assert.match(prompt, /"kind":"incident_source_recovered","id":"incident-2"/);
+ assert.match(prompt, /"seat":"triage engineer","tool":"spool","kind":"issue_new","id":"issue-1","subject":"web"/);
+ assert.doesNotMatch(prompt, /private payload|edge-token|historical|"done"|issue-2/);
  assert.equal(prompt.split('Run one scheduled specialist pass').length, 2);
+ assert.match(prompt, /agent door is not paired, so its events cannot wake its specialist: uptime/);
 });

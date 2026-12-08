@@ -20,8 +20,13 @@ when the notice verifies against the company's `publisher_anchors` with the pair
 names as its proof (its signed `provenance.gates`) completed with success; other runs at the commit, such as a demo or
 site deploy, are not evidence about the release and are not read. A notice that cannot be verified holds the release,
 with the reason in the starter's log. It sends each green release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
-events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
-Any source without an event wake stays on the daily sweep.
+events wake the specialist through the tool's paired door: an Uptime check down, an Oncall incident opened or its
+source recovered, a new or regressed Spool issue. The starter finds these tools in `installations.list` by itself (see
+its [README](../../starter/README.md)). A chosen tool whose door is not paired (`app.access` answers
+`seed_token_unavailable`) wakes the manager once: pair it (`app.pair`; on Run Edit Run's hosting, redeploy the tool in
+its environment with the returned `trust_env_file` as an extra `--env-file`, then `app.verify_owner`), check that
+`app.access` now answers for the specialist's scopes, and record it. A pairing that is refused stays in the record and
+the daily pass tries it again. Any source without an event wake stays on the daily sweep.
 
 For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
 current records. The wake pass works its events ahead of daily and release work and reports its own Business session.

@@ -23,7 +23,7 @@ export function queueWakes(handover, events) {
  return updated;
 }
 
-export function nextWork(handover, health, previous, now = Date.now(), releasePending = false) {
+export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
@@ -47,6 +47,11 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  if (previous && intent !== previous.intent) reasons.push('The Business’s tool choices changed');
  if (previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
+ // Once per tool: a door that is still not paired on later polls does not wake again (the daily pass retries it).
+ const unpaired = Object.keys(doors).filter(app => doors[app] === 'seed_token_unavailable');
+ const newlyUnpaired = unpaired.filter(app => !list(previous?.unpaired).includes(app));
+ if (previous && newlyUnpaired.length) reasons.push(`A chosen tool’s agent door is not paired, so its events cannot wake its specialist: ${newlyUnpaired.join(', ')}`);
  if (daily && previous) reasons.push('Daily management pass');
- return { reasons, next: { wake, access, releases, intent, health, dailyAt: daily ? now : previous.dailyAt, paused: false } };
+ return { reasons, next: { wake, access, releases, intent, health, unpaired: [...new Set([...list(previous?.unpaired), ...unpaired])].filter(app => doors[app] !== 'readable').sort(),
+  dailyAt: daily ? now : previous.dailyAt, paused: false } };
 }

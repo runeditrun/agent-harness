@@ -23,7 +23,9 @@ export async function call(config, tool, args = [], signal) {
   return JSON.parse(stdout);
  } catch (error) {
   const ended = /pairing was revoked or expired|computer is not paired|computer was revoked on the server|credential is missing/i.test(error.stderr ?? '');
-  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended });
+  // The Business's refusal code, such as seed_token_unavailable for a tool whose door is not paired yet.
+  const refusal = /\(([a-z]+(?:_[a-z]+)+)\)/.exec(error.stderr ?? '')?.[1];
+  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, refusal });
  }
 }
 
@@ -101,7 +103,7 @@ export function runPass(config, reasons, event) {
 }
 
 export function runSpecialists(config, events) {
- const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
+ const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, config.agent.kind, '--user', '--specialist', JSON.stringify(payload)]);
 }
 

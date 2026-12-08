@@ -30,12 +30,8 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  const eventFile = join(dirname(file), 'starter-events.json');
- const sources = await toolSources(config.folder).catch(() => {
-  console.error('The Business starter could not load its tool watch settings.');
-  return [];
- });
- const available = new Map();
- let nextToolPoll = 0;
+ const available = new Map(), access = new Map();
+ let apps, nextApps = 0, nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
@@ -93,19 +89,25 @@ async function run(file) {
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+    if (Date.now() >= nextApps) {
+     try {
+      const listed = await business('installations.list');
+      if (Array.isArray(listed?.apps)) apps = listed.apps;
+     } catch (error) { if (error.ended) throw error; }
+     nextApps = Date.now() + healthMs;
+    }
+    const sources = toolSources(apps);
     if (!setup && sources.length && Date.now() >= nextToolPoll) {
      nextToolPoll = Date.now() + toolPollMs;
-     const results = await pollToolEvents(sources, business, stop.signal);
+     const results = await pollToolEvents(sources, business, access, stop.signal);
      if (stop.signal.aborted) break;
-     const admitted = [];
-     for (const [index, result] of results.entries()) {
-      if (result.reason?.ended) throw result.reason;
-      const seed = sources[index].seed, ok = result.status === 'fulfilled';
-      if (available.get(seed) !== ok) console.log(`The ${seed} tool watch is ${ok ? 'reading the paired door' : 'waiting for a readable paired door'}.`);
-      available.set(seed, ok);
-      if (ok) admitted.push(result.value);
+     for (const result of results) {
+      if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
+      const state = result.readable ? 'readable' : result.refusal;
+      if (available.get(result.app) !== state) console.log(`The ${result.app} tool watch is ${result.readable ? 'reading the paired door' : `waiting for a readable paired door (${result.refusal})`}.`);
+      available.set(result.app, state);
      }
-     const detected = queueToolEvents(events, admitted);
+     const detected = queueToolEvents(events, results.map(result => result.events));
      if (detected !== events) await saveEvents(detected);
     }
     if (worker?.done) {
@@ -124,10 +126,7 @@ async function run(file) {
     }
     if (!worker && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
-      try {
-       const { apps } = await business('installations.list');
-       if (Array.isArray(apps)) health = await watchTools(apps);
-      } catch (error) { if (error.ended) throw error; }
+      if (apps) health = await watchTools(apps);
       nextHealth = Date.now() + healthMs;
      }
      if (stop.signal.aborted) break;
@@ -135,7 +134,8 @@ async function run(file) {
      const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
-     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
+     // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
+     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available));
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);

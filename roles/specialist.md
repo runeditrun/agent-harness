@@ -14,6 +14,33 @@ Sweep your queue in the daily pass so nothing is missed between wakes.
 
 Any other tool: its `agent-surface.json` names its seat (`specialist`) and its tools; work it the same way.
 
+## The starter's tool wakes
+
+Each event names its `tool`, `kind`, native `id`, `subject` and time. Work it the way the person in that seat would, and
+write what you found in the tool itself (the incident's timeline, the issue), never in mail:
+
+- **`incident_opened`** (Oncall, on-call responder): acknowledge it at once (`oncall.incidents.acknowledge`, naming the
+  person on the rota from `oncall.responders.list` as the responsible member). Then look: its alerts and their source
+  (the Uptime check and its recent results, the address itself from outside, twice a minute apart), the tools' recent
+  releases and new Spool issues. Add what you found as a note (`oncall.notes.add`): what is down, since when, what you
+  checked, the likely cause and what you did or will do. Fix what is the agents' to fix (`Incidents` in
+  `skills/manage-on-schedule`). If the source has already recovered, resolve it as below in the same pass.
+- **`incident_source_recovered`**: confirm from outside that the source is back (two good reads a minute apart) and
+  resolve the incident (`oncall.incidents.resolve`) with a summary: what was down, from when to when, the cause if
+  known, and the evidence (the check's recovery time, the address and its answer). If you cannot confirm recovery or the
+  cause still needs a person, leave it open with a note saying why and what would close it.
+- **`issue_new` / `issue_regressed`** (Spool, triage engineer): read the issue, its packet and occurrences
+  (`spool.issues.read`, `spool.packets.read`, `spool.occurrences.list`). Say what broke (the error and the code path),
+  how often (occurrences, users, the trend), since when (first seen, the release), whether it is one cause with another
+  issue, and what you would change (the file and the change, or the setting). Write it on the issue: Spool's door has no
+  comment yet, so record it as a repair note on the issue (`spool.repairs.record`, linking the issue's own page or the
+  code) and set the issue `acknowledged` (`spool.issues.update`); a known test or noise issue is `suppressed` with the
+  reason. Open a fix only where the code is the company's.
+
+A door that refuses the act (policy unset, held for approval, scope missing) is not the end: write what you found
+where the door still lets you, report the refusal in its own words on the Business session, and hand the act to the
+company manager with your default.
+
 ## How you work
 
 - **Through the tool's door, under the company's policy for each act** (`skills/operate`), never its database; its
