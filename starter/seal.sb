@@ -159,3 +159,18 @@
   (literal "@C@")
   (literal "@TMP@")
   @FIXED@)
+
+; A container engine's socket is the owner's login: whoever connects can mount any folder of this computer into a container.
+; Nothing inside connects to one, wherever it is and by whatever name (a hard link in the company folder included: Seatbelt
+; names the path given): Docker Desktop's sockets (~/.docker/run, its app's and group container's, the network helper in
+; /var/run), any docker.sock, Colima, OrbStack, Lima, Rancher Desktop, Podman, containerd, and an engine's TCP ports.
+; rer's isolated build reaches an engine only through the company's door (engine-door.py, DOCKER_HOST), which seal.py
+; starts outside the seal and which runs nothing but that build. Last, so no re-opening above wins.
+(deny network-outbound
+  (remote unix-socket (path-regex #"/docker\.sock$"))
+  (remote unix-socket (path-regex #"/\.docker/"))
+  (remote unix-socket (path-regex #"/(group\.)?com\.docker\."))
+  (remote unix-socket (path-regex #"/\.(colima|orbstack|lima|rd|podman)/"))
+  (remote unix-socket (path-regex #"/(podman|containerd)[^/]*\.sock$"))
+  (remote ip "*:2375")
+  (remote ip "*:2376"))

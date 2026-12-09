@@ -14,5 +14,6 @@ jobs:
           for script in skills/manage-on-schedule/*.sh; do bash -n "$script"; done
           npm ci --prefix starter/fixtures --ignore-scripts
           node --test starter/*.test.mjs
+          python3 -m unittest discover -s starter -p 'test_*.py'
           python3 -m unittest discover -s skills/manage-on-schedule/fixtures -p 'test_*.py'
           python3 -m unittest discover -s skills/cut-over/fixtures -p 'test_*.py'
