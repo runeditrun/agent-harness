@@ -78,6 +78,10 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   Keep the managed Cloudflare bridge when the hosting grant requires it.
 - **Grant commands run side by side**: each takes its own key, so each tool's deploy goes ahead while the others run.
   Refused while nothing changed: run it once more; refused again, report Cloudflare's own words.
+- **A grant replaced while you work** (`business_grant_unavailable`): the owner pressed Connect again and the access
+  now has a new grant. Nothing more runs under the old one: write where the step stood in the record and end the
+  session; the starter restarts on the new pairing, and the next session reads the new grant from `hand_off` and
+  resumes (rer resumes a deploy from `.rer/deploy/<env>.json`).
 - **Cut at its key's 15 minutes** (exit 143 or 137): run it again; rer resumes from `.rer/deploy/<env>.json`. Make only
   the repair its message names (`owner-state-locked`: delete the lock once no process holds it;
   `uncertain-migration-claim`: compare the migration's SQL with the database). Never edit `d1_migrations` or write rows

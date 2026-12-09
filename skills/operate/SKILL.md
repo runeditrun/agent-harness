@@ -17,6 +17,11 @@ that is up but whose queue nobody works is not running the business.
   intended installation if needed. Request only the documented `scopes` for the calls this job needs. The result
   gives the resource and a five-minute bearer. Keep it in memory only, out of files, logs and messages, and renew
   it only if the job still needs access. For `seed_token_unavailable`, follow the returned reason below.
+- **Scopes are the seed's own names** (its `agent-surface.json`), never ones made up from what a tool does. With the
+  tool's import door off, the Business issues only these: HappyToHelp `happytohelp.conversations.list`,
+  `happytohelp.conversations.read`, `happytohelp.drafts.read`, `happytohelp.conversations.draft`; Spool
+  (`errors-workbench`) `spool:evidence`, `spool:propose`, `spool:issues`; Lamp `lamp:read`, `lamp:draft`; Uptime
+  `uptime:read`, `uptime:evidence`; Oncall `incidents:read`. Any other scope is refused `import-door-off` until the door is on.
 - **Other software**: its own API, with the key the company gave, under the same rules.
 
 ## Check a local tool
