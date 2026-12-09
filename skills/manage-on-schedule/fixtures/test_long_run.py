@@ -34,6 +34,14 @@ class LongRun(unittest.TestCase):
             self.assertIn("slow: stopped", self.run_here(company, "stop", "slow").stdout)
             self.assertIn("stopped", self.run_here(company, "status", "slow").stdout)
 
+    def test_a_run_whose_supervisor_is_gone_without_an_exit_is_lost(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            self.run_here(company, "start", "gone", "--", "sleep", "300")
+            os.killpg(int((company / "work/long-runs/gone/pid").read_text()), 9)
+            self.assertIn("gone: lost", self.run_here(company, "wait", "gone", "5").stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

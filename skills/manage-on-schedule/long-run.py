@@ -6,13 +6,14 @@
     python3 -I pack/skills/manage-on-schedule/long-run.py status [ID]                  says where each run (or one) is, without waiting
     python3 -I pack/skills/manage-on-schedule/long-run.py stop ID                      ends that run's own process group
 
-The command runs exactly as given (no shell), in the folder `start` is called from, with `start`'s environment, so
+The command runs exactly as given (no shell, under a small supervisor that holds the run's lock while it lives, since a sealed pass cannot run ps), in the folder `start` is called from, with `start`'s environment, so
 `MANAGER_ROLL=tool NODE_OPTIONS=... python3 -I .../long-run.py start ID -- rer business run --grant G -- rer deploy ...` is the guarded roll
 it looks like: the pass guard reads the command after `--`. The run lives under <company>/work/long-runs/ID/ and outlives the shell call,
 and the pass: `log` (the command's output, 0600), `argv`, `pid`, and `exit` once it ends. Nothing of the log is printed here: read it
 with the redacting `grep` the pass already uses. `wait` and `status` end with `running`, `exit N`, `stopped` or `lost` (the process is gone with
 no exit recorded), so a later pass can pick up a run an earlier one started. The company is the nearest folder above here holding `passes/`.
 """
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -24,7 +25,6 @@ import time
 
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,60}")
 LONGEST_WAIT = 570  # under a shell call's ten minutes
-RUNNER = 'R=$1; shift; "$@"; code=$?; echo "$code" > "$R/exit.tmp" && mv "$R/exit.tmp" "$R/exit"'
 
 
 def company_folder():
@@ -45,14 +45,25 @@ def run_folder(name, must_exist=True):
 
 
 def alive(folder):
-    """The run's shell is still its process: its pid exists and its command line names this run's folder."""
+    """The run's supervisor (and so its command) still holds the run's lock. A sealed pass cannot run ps, and a lock is not fooled by a reused pid."""
     try:
-        pid = int((folder / "pid").read_text())
-        os.kill(pid, 0)
-        line = subprocess.run(["ps", "-o", "args=", "-p", str(pid)], capture_output=True, text=True).stdout
+        with open(folder / "lock", "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return int((folder / "pid").read_text())
     except (OSError, ValueError):
-        return None
-    return pid if str(folder) in line else None
+        pass
+    return None
+
+
+def supervise(folder, argv):
+    """The detached process of a run: holds the lock while the command runs and records how it ended."""
+    with open(folder / "lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        code = subprocess.run(argv, stdin=subprocess.DEVNULL).returncode
+        (folder / "exit.tmp").write_text(f"{code if code >= 0 else 128 - code}\n")
+        os.replace(folder / "exit.tmp", folder / "exit")
 
 
 def state(folder):
@@ -82,9 +93,14 @@ def start(name, argv):
     (folder / "argv").write_text(json.dumps(argv))
     (folder / "started").write_text(str(time.time()))
     with open(folder / "log", "wb") as log:
-        child = subprocess.Popen(["/bin/sh", "-c", RUNNER, "sh", str(folder), *argv], stdin=subprocess.DEVNULL,
+        child = subprocess.Popen([sys.executable, "-I", __file__, "_supervise", str(folder), "--", *argv], stdin=subprocess.DEVNULL,
                                  stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     (folder / "pid").write_text(str(child.pid))
+    # The supervisor has the lock within moments; a run is never reported lost before it does.
+    for _ in range(50):
+        if alive(folder) or (folder / "exit").exists():
+            break
+        time.sleep(0.1)
     print(f"{name}: started, pid {child.pid}, log {folder / 'log'}")
 
 
@@ -114,6 +130,8 @@ def stop(name):
 
 
 def main(args):
+    if args[:1] == ["_supervise"] and len(args) >= 4 and args[2] == "--":
+        return supervise(Path(args[1]), args[3:])
     if args[:1] == ["start"] and len(args) >= 3 and args[2] == "--":
         return start(args[1], args[3:])
     if args[:1] == ["wait"] and len(args) in (2, 3):
