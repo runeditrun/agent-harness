@@ -56,7 +56,9 @@ async function oncallAlerts(call) {
 }
 
 // An alert, an incident nobody acknowledged and an open incident whose source recovered each wake the on-call responder.
-const oncallWatch = async call => [...await oncallAlerts(call), ...await oncallIncidents(call)];
+async function oncallWatch(call) {
+ return [...await oncallAlerts(call), ...await oncallIncidents(call)];
+}
 
 // An incident wakes its responder when it opens (nobody has acknowledged it) and again when its source recovers while it
 // is still open, so the responder resolves it with the evidence or says why it stays open.
