@@ -162,7 +162,9 @@ class Guard:
         compact = command.replace("\\\n", "")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
             return "scheduled passes do not send messages or mail"
-        reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
+        # A stream join such as 2>&1 is no command separator; take it out so its & does not end the report's arguments.
+        joined = re.sub(r"(?<=\s)\d*>&\d+(?=\s|$)", "", compact)
+        reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", joined)
         for report in reports:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):
                 continue

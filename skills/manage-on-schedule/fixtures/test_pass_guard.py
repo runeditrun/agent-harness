@@ -16,6 +16,10 @@ class ScheduledAuthority(unittest.TestCase):
             (company / "passes").mkdir()
             self.assertEqual(self.check(company, "rer business call mail.sends --tool Lamp"), 0)
             self.assertEqual(self.check(company, "rer business call session.report --help 2>/dev/null"), 0)
+            for read in ("2>&1", "2>&1 | head -40", "2>/dev/null | head -40"):
+                self.assertEqual(self.check(company, f"rer business call session.report --help {read}"), 0, read)
+            self.assertEqual(self.check(company, "rer business call session.report --state finished 2>&1 | head"), 2)
+            self.assertEqual(self.check(company, "rer business call session.report --help 2>&1 && rer business call session.report --state finished"), 2)
             self.assertEqual(self.check(company, "rer business call session.report --state working --words 'Updated five rows'"), 0)
             for command in (
                 "rer business call session.report --state finished",
