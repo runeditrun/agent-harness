@@ -112,6 +112,8 @@ export function runPass(config, reasons, event) {
  // A request goes in by id only: the agent reads the owner's words from the Business, under the scheduled authority.
  const item = event?.reason === 'owner_request'
   ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Read his words from the Business, do it, and answer him with request.reply`
+  : event?.reason === 'release_answer'
+  ? `A publisher answered held release ${event.releases.join(', ')} with a release-answer line in the record's manager-jobs.md. Read the answer and decide the hold now`
   : event && `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
  const input = item ? [...reasons, item] : reasons;
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });

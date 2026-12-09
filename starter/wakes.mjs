@@ -54,6 +54,27 @@ export function queueRequests(handover, events) {
  return same ? events : { ...events, requests, pending };
 }
 
+// A publisher answers a held release with a `<!-- release-answer {...} -->` line in the record's manager-jobs.md. Each answer
+// whose release is held at its revision in passes/release-dispositions.json queues one pass, once: its identity (release,
+// revision, prerequisite, receipt) stays in seen, so a repeated read, a repeated line or a restart adds nothing.
+export function queueReleaseAnswers(intake, holds, events) {
+ const seen = { ...events.seen }, releases = new Set();
+ for (const [, text] of intake.matchAll(/^<!-- release-answer (\{[^\r\n]+\}) -->\r?$/gm)) {
+  let answer;
+  try { answer = JSON.parse(text); } catch { continue; }
+  const { release, revision, prerequisite, receipt } = answer ?? {};
+  const hold = typeof release === 'string' && Object.hasOwn(holds, release) ? holds[release] : null;
+  if (typeof hold?.retry_at !== 'string' || hold.commit !== revision || typeof prerequisite !== 'string' || typeof receipt !== 'string') continue;
+  const id = 'release_answer:' + fingerprint([release, revision, prerequisite, receipt.trim()]);
+  if (Object.hasOwn(seen, id)) continue;
+  seen[id] = Date.now();
+  releases.add(release);
+ }
+ return releases.size
+  ? { ...events, seen, pending: [...events.pending, { reason: 'release_answer', releases: [...releases], at: new Date().toISOString() }] }
+  : events;
+}
+
 export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'

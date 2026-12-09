@@ -166,3 +166,74 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.equal(await exited, 0);
  assert.equal(await passInput(), oldInput);
 });
+
+test('a publisher answer to a held release queues one pass, once across repeats and a restart', { timeout: 30_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-answer-'));
+ const folder = join(root, 'company'), bin = join(root, 'bin');
+ const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ const calls = join(folder, 'calls'), prompts = join(folder, 'prompts'), jobs = join(folder, 'operations', 'manager-jobs.md');
+ const lock = join(folder, 'passes', '.lock'), eventFile = join(root, 'starter-events.json');
+ let service, exited;
+ t.after(async () => {
+  service?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(bin, { recursive: true });
+ await mkdir(lock, { recursive: true });
+ await mkdir(join(folder, 'operations'));
+ const release = 'lamp:example/run-lamp:v1.2.3', revision = 'a'.repeat(40), retry_at = '2099-01-01T00:00:00Z';
+ await writeFile(join(folder, 'passes', 'release-dispositions.json'), JSON.stringify({
+  [release]: { commit: revision, retry_at }, 'lamp:example/run-lamp:v1.2.2': { commit: 'b'.repeat(40), retry_at: null },
+ }));
+ const line = values => '<!-- release-answer ' + JSON.stringify({ release, revision, prerequisite: 'existing-install', receipt: 'work/a.md', ...values }) + ' -->\n';
+ // An answer to a finished release and one naming another revision wake nothing.
+ await writeFile(jobs, '# Manager jobs\n' + line({ release: 'lamp:example/run-lamp:v1.2.2', revision: 'b'.repeat(40) }) + line({ revision: 'c'.repeat(40) }));
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
+ await writeFile(join(folder, 'handover.json'), JSON.stringify(baseline));
+ await writeFile(join(root, 'starter-wakes.json'), JSON.stringify(nextWork(baseline, {}, null).next));
+ await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
+const [, , area, command, tool, ...args] = process.argv;
+if (area !== 'business' || command !== 'call' || args.join() !== '--json') process.exit(1);
+appendFileSync('calls', tool + '\\n');
+process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
+`);
+ await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(settings, JSON.stringify({
+  folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
+ }), { mode: 0o600 });
+ const start = () => {
+  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  exited = new Promise(resolve => service.once('close', resolve));
+ };
+ const queue = async () => JSON.parse(await readFile(eventFile, 'utf8'));
+ const polls = async () => (await readFile(calls, 'utf8')).split('\n').filter(tool => tool === 'read_handover').length;
+ const afterPolls = async count => { const from = await polls(); await until(async () => await polls() >= from + count, t.signal); };
+
+ start();
+ await until(() => stat(calls), t.signal);
+ await afterPolls(3);
+ await assert.rejects(stat(eventFile), { code: 'ENOENT' });
+ await writeFile(jobs, line(), { flag: 'a' });
+ await until(async () => (await queue()).pending.length, t.signal);
+ const [row] = (await queue()).pending;
+ assert.deepEqual([row.reason, row.releases], ['release_answer', [release]]);
+ // The same line again, and a restart, add nothing.
+ await writeFile(jobs, line(), { flag: 'a' });
+ await afterPolls(3);
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ start();
+ await afterPolls(3);
+ assert.deepEqual((await queue()).pending, [row]);
+ await rmdir(lock);
+ await until(async () => !(await queue()).pending.length, t.signal);
+ await afterPolls(3);
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ const input = await readFile(prompts, 'utf8');
+ assert.equal(input.split('Run one scheduled manager pass').length - 1, 1);
+ assert.ok(input.includes(`A publisher answered held release ${release} with a release-answer line`));
+});

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
-import { nextWork, queueRequests, queueWakes } from './wakes.mjs';
+import { nextWork, queueReleaseAnswers, queueRequests, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
@@ -29,9 +29,13 @@ async function save(path, value) {
   await rename(staged, path);
  } finally { await rm(staged, { force: true }); }
 }
-async function read(path) {
- try { return JSON.parse(await readFile(path, 'utf8')); }
+async function readText(path) {
+ try { return await readFile(path, 'utf8'); }
  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+async function read(path) {
+ const text = await readText(path);
+ return text === null ? null : JSON.parse(text);
 }
 
 // The starter reports only started and working: a finished or stopped report can mail the owner, and those are the agent's.
@@ -111,7 +115,12 @@ async function run(file) {
      }
      continue;
     }
-    const queued = queueRequests(handover, queueWakes(handover, events));
+    // A publisher's answer to a held release reaches the manager through the record it reads (wakes.mjs).
+    const holds = await read(join(config.folder, 'passes', 'release-dispositions.json'));
+    const record = join(config.folder, existsSync(join(config.folder, 'record')) ? 'record' : 'operations');
+    const intake = holds && await readText(join(record, 'manager-jobs.md'));
+    const requested = queueRequests(handover, queueWakes(handover, events));
+    const queued = intake ? queueReleaseAnswers(intake, holds, requested) : requested;
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
