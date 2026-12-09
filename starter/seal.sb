@@ -164,8 +164,7 @@
 ; Nothing inside connects to one, wherever it is and by whatever name (a hard link in the company folder included: Seatbelt
 ; names the path given): Docker Desktop's sockets (~/.docker/run, its app's and group container's, the network helper in
 ; /var/run), any docker.sock, Colima, OrbStack, Lima, Rancher Desktop, Podman, containerd, and an engine's TCP ports.
-; rer's isolated build reaches an engine only through the company's door (engine-door.py, DOCKER_HOST), which seal.py
-; starts outside the seal and which runs nothing but that build. Last, so no re-opening above wins.
+; Last, so no re-opening above wins.
 (deny network-outbound
   (remote unix-socket (path-regex #"/docker\.sock$"))
   (remote unix-socket (path-regex #"/\.docker/"))

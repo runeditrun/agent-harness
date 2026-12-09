@@ -11,7 +11,7 @@ the company's loopback ports, the only ones its processes may connect to on this
 and loopback, for a company whose builds start a server on a port the kernel picks (Miniflare's build-time render does), which
 opens this computer's own addresses for connecting and listening, every port, and nothing else.
 """
-import fcntl, hashlib, json, os, pwd, re, stat, subprocess, sys
+import fcntl, hashlib, json, os, pwd, re, stat, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 HARNESS = os.path.dirname(HERE)
@@ -26,8 +26,6 @@ AGENT_FILES = ('policy-limits.json', 'policy-limits.json.signature.json', 'polic
 LOOPBACK_RULES = '''(allow network-outbound (remote ip "localhost:*"))
 (allow network-bind (local ip "localhost:*"))'''
 SSH = 'ssh -F /dev/null -o IdentitiesOnly=yes -o IdentityFile=/dev/null'
-# The container engine's own CLI (rer runs `docker`), linked into .seal/bin when it lives outside every home.
-DOCKER_CLI = ('/usr/local/bin/docker', '/opt/homebrew/bin/docker')
 
 
 def refuse(why):
@@ -248,9 +246,6 @@ def main(argv):
     bin_fd = private_dir('bin', seal_fd)
     point_link(agent_bin, os.path.basename(agent_bin), bin_fd)
     point_link(os.path.join(HERE, 'bin', 'mktemp'), 'mktemp', bin_fd)
-    docker = next((os.path.realpath(p) for p in DOCKER_CLI if os.access(p, os.X_OK)), None)
-    if docker and not any(inside(docker, h) for h in (home, account)):
-        point_link(docker, 'docker', bin_fd)
     # The children's HOME: the company's own, so the tools that keep files in ~ (npm's cache, wrangler, gh and the rest)
     # work and keep them in the company. Its Library/Keychains is a link to this user's keychain folder, the one place the
     # agent's sign-in is found by (the Security framework looks in $HOME/Library/Keychains).
@@ -334,14 +329,6 @@ def main(argv):
     }
     if isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9.\[\]_-]{1,80}', model):
         sealed_env['ANTHROPIC_MODEL'] = model
-    # The container engine: the seal refuses its sockets, and this door, outside the seal and anchored to this PID (which
-    # execve keeps for the starter), forwards nothing but rer's isolated build (engine-door.py). Its lines go to the
-    # service's output; it ends, removing what it made, with the starter.
-    door = os.path.join(tmp, 'engine-door.sock')
-    engines = [os.path.join(account, '.docker', 'run', 'docker.sock'), '/var/run/docker.sock']
-    subprocess.Popen(['/usr/bin/python3', '-I', os.path.join(HERE, 'engine-door.py'), '--listen', door, '--anchor', str(os.getpid()),
-                      *[a for e in engines for a in ('--upstream', e)]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, close_fds=True)
-    sealed_env['DOCKER_HOST'] = 'unix://' + door
     os.chdir(folder)
     os.execve('/usr/bin/sandbox-exec', ['sandbox-exec', '-p', profile, node, os.path.join(HERE, 'main.mjs'), settings], sealed_env)
 

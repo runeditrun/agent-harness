@@ -76,17 +76,7 @@ running `main.mjs`. The starter, each setup session, pass and specialist, and ev
   refuse, and `seal.py` builds the company's `.seal/` scaffold without following a link a sealed process put there.
 - No process inside reaches a container engine: the seal refuses every engine socket by its path (Docker Desktop's, its
   network helper's, any `docker.sock`, Colima, OrbStack, Lima, Rancher Desktop, Podman, containerd) and an engine's TCP
-  ports (2375, 2376), because whoever talks to an engine can mount any folder of the computer. rer's isolated deploy
-  needs one, so `seal.py` starts `engine-door.py` outside the seal, anchored to the starter's PID, on
-  `engine-door.sock` in the short temp folder, and every child gets it as `DOCKER_HOST` (the docker CLI through
-  `.seal/bin`). The door writes each request to the engine itself and forwards only rer's isolated build: the ping, a
-  reduced `info`, `rer-deploy-<uuid>` volumes and containers whose whole creation body equals rer's registry or build
-  stage (the pinned image, rer's scripts by SHA-256, no bind mounts, devices, capabilities or environment, read-only
-  root, limits, a network only for the registry stage), attach, start, wait and removal of its own containers, and the
-  pinned image's pull. Anything else is a 403 naming why, logged to the service's output. With no engine running it
-  closes the connection, so rer reports that it needs a running Docker Engine. When the starter ends the door removes
-  what it made. A rer whose isolated build sends another shape is refused until `PINNED` names it (today rer 0.2.209's
-  scripts, which later rer keeps); rer's site build with a host tarball cache (a bind mount) is refused.
+  ports (2375, 2376), because whoever talks to an engine can mount any folder of the computer.
 - The starter's environment is fixed: no variable of the service's parent passes in. Each child gets its settings'
   `env` plus the seal's own: `HOME` is the company's `.seal/home` (tools that keep files in `~` work and keep them in the
   company; its `Library/Keychains` links to this user's keychain folder, where Claude's sign-in is found), `TMPDIR` is a
