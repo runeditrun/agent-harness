@@ -1,12 +1,15 @@
 ---
 name: manage-on-schedule
-description: A scheduled pass over the company's tools - what the starter wakes, how releases roll, and what a pass leaves behind.
+description: A scheduled pass over the company's tools - what the starter wakes, the company's work, how releases roll, and what a pass leaves behind.
 ---
 
 # manage-on-schedule
 
 The company's starter wakes one pass at a time. A guard checks each command; when it refuses, its words say what to do.
 Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
+
+**The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
+today's is not in the record: each open tool's agent door, the week's work its seat names.
 
 **Releases.** The starter delivers a tool's release once its signed notice verifies; check one yourself with
 `python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME TAG`. Before a deploy, write
@@ -26,3 +29,5 @@ move, `work/rer-update.result` says why. Never install a second copy.
 
 **Before you end**, write the day's account to `passes/<pass id>.account.json`:
 `{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence, no ids or links>", "evidence": "<record path>"}]}`.
+Until today's company work is in the record, one item says what it left in each tool and where that waits, or what
+blocks it.
