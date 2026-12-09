@@ -95,7 +95,11 @@ async function readTool(source, business, cache, signal) {
     Accept: 'application/json, text/event-stream', Origin: door.origin, 'MCP-Protocol-Version': '2025-11-25' },
    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
-  if (!response.ok) { cache.delete(source.app); throw Error('The tool door refused the read.'); }
+  if (!response.ok) {
+   cache.delete(source.app);
+   // A paired door that turns the company's own bearer away (no company policy has reached it yet) is the manager's to fix.
+   throw Object.assign(Error('The tool door refused the read.'), { refusal: response.status === 401 ? 'door_refused' : 'unreadable' });
+  }
   const { result } = await response.json();
   if (!result?.structuredContent || result.isError) { cache.delete(source.app); throw Error('The tool door refused the read.'); }
   return result.structuredContent;

@@ -26,7 +26,15 @@ its [README](../../starter/README.md)). A chosen tool whose door is not paired (
 `seed_token_unavailable`) wakes the manager once: pair it (`app.pair`; on Run Edit Run's hosting, redeploy the tool in
 its environment with the returned `trust_env_file` as an extra `--env-file`, then `app.verify_owner`), check that
 `app.access` now answers for the specialist's scopes, and record it. A pairing that is refused stays in the record and
-the daily pass tries it again. Any source without an event wake stays on the daily sweep.
+the daily pass tries it again. A paired door that refuses the company's bearer (401) wakes the manager once too: a tool
+admits no Business bearer until a company policy has reached it, so read `read_policy`. When it is `null` (a company
+whose computer Run Edit Run's set-up host approved has no policy in force until the owner accepts one), propose the
+default his Agent policy page already describes, once, as a Today decision (`skills/decide`; the guide's
+`policy_revision` need, `based_on` null, a stable `request_id`) with exactly this document:
+`{"schema":"rer-agent-policy/1","catalogue":"rer-agent-classes/1","spend":{"none":true},"rules":[{"id":"company-tools","class":"*","do":"autonomous"},{"id":"payment","class":"money","do":"approval","approver":["role:owner"],"wait":"P1D"},{"id":"provider-consent","class":"gated","do":"blocked"}]}`.
+When `decision_answers` shows his Yes and `read_policy` the confirmed revision, call `app.verify_owner` for each paired
+tool so the policy reaches it, and check a read through its door. Any source without an event wake stays on the daily
+sweep.
 
 For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
 current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
@@ -59,7 +67,8 @@ its policy, and the host owner's jobs outside the pass.
   counts or digests, and keep credentials, contents and sign-in links out of output, reports and repos. Follow the
   company's custody rules for authorised cleanup by exact path.
 - Keep project, Worker, D1 and package ids. Stop only the pass's own temporary processes by verified exact PID.
-- Report on the Business with `started` or `working` only. Omit `sign_in` and `need` and carry forward
+- Report on the Business with `started` or `working` only. Omit `sign_in` and `need` (except the one first-policy
+  proposal under "Your wake", which no tool door can work without) and carry forward
   `sign_in_door`. End locally. Record material changes, outstanding decisions and accidental sends in
   `manager-daily.md` for the company's digest, with the date, counts and plain language.
 
