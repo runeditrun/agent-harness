@@ -34,6 +34,8 @@ async function run(file) {
  let apps, nextApps = 0, nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
+ // A start (a new harness, a reboot) retries each closed tool door once: what was fixed since may open it.
+ if (previous?.closedDoors) previous = { ...previous, closedDoors: [] };
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
  const finish = () => stop.abort();

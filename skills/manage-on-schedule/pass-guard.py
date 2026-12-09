@@ -139,6 +139,25 @@ class Guard:
         return (inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
+    def policy_need(self, report, cwd):
+        """The one need a scheduled pass may raise: the company's first policy as a Today decision (SKILL.md "Your wake").
+        It must come from a file at a literal path, so the guard reads exactly what is sent."""
+        if not re.search(r"--need\b", report):
+            return None
+        refused = "a scheduled report carries no need but the first-policy proposal, sent as --need \"$(cat <literal path>)\""
+        found = re.fullmatch(r".*--need[= ]+(?:\"\$\(cat ([^\s$`)\"']+)\)\"|@([^\s$`\"']+))(?:\s.*)?", report.strip(), re.S)
+        if not found or len(re.findall(r"--need\b", report)) != 1:
+            return refused
+        try:
+            need = json.loads((Path(cwd) / Path(os.path.expanduser(found[1] or found[2]))).read_text())
+        except (OSError, ValueError):
+            return refused
+        binding = need.get("policy_revision") if isinstance(need, dict) else None
+        if need.get("kind") != "decision" or need.get("class") != "policy_revision" or not isinstance(binding, dict) \
+                or binding.get("based_on") is not None:
+            return refused
+        return None
+
     def command(self, command, cwd):
         compact = command.replace("\\\n", "")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
@@ -148,7 +167,11 @@ class Guard:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]+)?\s*", report):
                 continue
             states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
-            if states not in (["started"], ["working"]) or re.search(r"--(?:need|sign[-_]in|args|input)\b", report):
+            need = self.policy_need(report, cwd)
+            if need:
+                return need
+            if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args|input)\b", report) \
+                    or ("--need" in report and states != ["working"]):
                 return "use a started or working Business report without sign-in or a need"
         if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(compact):
             return "submit the scheduled report through rer business call so its state can be checked"

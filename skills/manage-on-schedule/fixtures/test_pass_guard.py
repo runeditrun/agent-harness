@@ -29,6 +29,15 @@ class ScheduledAuthority(unittest.TestCase):
             ):
                 self.assertEqual(self.check(company, command), 2, command)
             self.assertEqual(self.check(company, "curl -sS https://api.pingdom.com/checks"), 0)
+            # The one need a scheduled pass may raise: the first policy, read by the guard from a literal file.
+            policy = {"kind": "decision", "class": "policy_revision", "policy_revision": {"based_on": None, "document": {}}}
+            (company / "policy-need.json").write_text(json.dumps(policy))
+            (company / "other-need.json").write_text(json.dumps({**policy, "class": "cutover"}))
+            first = 'rer business call session.report --state working --need "$(cat policy-need.json)"'
+            self.assertEqual(self.check(company, first), 0)
+            self.assertEqual(self.check(company, first.replace("policy-need", "other-need")), 2)
+            self.assertEqual(self.check(company, first.replace("working", "finished")), 2)
+            self.assertEqual(self.check(company, 'rer business call session.report --state working --need "$(cat $W/need.json)"'), 2)
 
     def test_roll_requires_tool_restore_point_and_idle_move(self):
         with tempfile.TemporaryDirectory() as directory:

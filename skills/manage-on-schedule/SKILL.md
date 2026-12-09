@@ -30,7 +30,9 @@ the daily pass tries it again. A paired door that refuses the company's bearer (
 admits no Business bearer until a company policy has reached it, so read `read_policy`. When it is `null` (a company
 whose computer Run Edit Run's set-up host approved has no policy in force until the owner accepts one), propose the
 default his Agent policy page already describes, once, as a Today decision (`skills/decide`; the guide's
-`policy_revision` need, `based_on` null, a stable `request_id`) with exactly this document:
+`policy_revision` need, `based_on` null, a stable `request_id`, `words` and `because` under 240 characters, sent from a
+file at a literal path as `--need "$(cat work/<pass id>/policy-need.json)"`, which the command guard reads) with exactly
+this document:
 `{"schema":"rer-agent-policy/1","catalogue":"rer-agent-classes/1","spend":{"none":true},"rules":[{"id":"company-tools","class":"*","do":"autonomous"},{"id":"payment","class":"money","do":"approval","approver":["role:owner"],"wait":"P1D"},{"id":"provider-consent","class":"gated","do":"blocked"}]}`.
 When `decision_answers` shows his Yes and `read_policy` the confirmed revision, call `app.verify_owner` for each paired
 tool so the policy reaches it, and check a read through its door. Any source without an event wake stays on the daily
