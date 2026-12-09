@@ -68,6 +68,9 @@ exit 0
  assert.ok(first.some(line => / --specialist .*"id":"incident"/.test(line)));
  assert.ok(first.some(line => / --wake Business handover wake: .*owner_answer/.test(line)));
  for (const lock of locks) assert.ok((await stat(lock)).isDirectory());
+ // The starter keeps checking while both run.
+ const running = polls('running');
+ await until(async () => polls('running') >= running + 2);
 
  business.mode = 'stopped';
  await until(async () => polls('stopped') >= 3);
@@ -100,6 +103,8 @@ exit 0
  assert.deepEqual(await exited, [0, null]);
  assert.deepEqual(business.refusals, ['/api/business/mcp', '/api/business/executors/token']);
  assert.match(output, /Business disconnected this computer/);
+ // Every check completed while a pass and a specialist ran beside it.
+ assert.doesNotMatch(output, /could not complete a check/);
  assert.deepEqual(await workers(), runs);
  for (const line of runs) assert.throws(() => process.kill(Number(line.split(' ')[0]), 0), { code: 'ESRCH' });
  for (const lock of locks) await assert.rejects(stat(lock), { code: 'ENOENT' });

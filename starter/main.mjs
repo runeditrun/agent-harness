@@ -185,7 +185,7 @@ async function run(file) {
      if (kind === 'setup') continue;
     }
     // Between passes, apply a newer rer the manager asked for. Each request is tried once; a rewritten one is new.
-    const asked = !worker && !beside && await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
+    const asked = worker || beside ? null : await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
     if (asked?.isFile() && asked.mtimeMs !== events.seen.rer_request) {
      const unlock = await takeLock(config);
      if (unlock) {
