@@ -29,7 +29,8 @@ instructions. Stop a process by its PID, never by name.
 ## Report and remember
 
 Report with `rer business call session.report` as you go, in the owner's words: what is now true. The company's memory
-is its record (`record/`, git): a runbook per tool in `tools/<tool>.md`, a log, and his standing answers. Read it
-first; before you end, write it and commit the files you changed, by path (others may be writing beside you).
+is its record (`record/`, git): a runbook per tool in `tools/<tool>.md` saying how the tool runs now (rewrite what is
+no longer true; history goes in the log), a log, and his standing answers. Read it first; before you end, write it and
+commit the files you changed, by path (others may be writing beside you).
 
 Roles are in `roles/`, skills in `skills/`.
