@@ -110,9 +110,12 @@ The owner asks the company's agents for something in the Business. `read_handove
 `requests: [{id, words, asked_at, state, taken_by_this_computer}]`, and the starter wakes one pass per request id.
 
 1. **Acknowledge first**: `rer business call request.reply --request-id ID --session PASS_ID --state working --words
-   "<what you are starting>"`. `request_taken` means another of the company's computers has it, and
-   `request_company_executor_required` means this computer is not the one the company designated to answer: leave it in
-   both cases. `request_closed` means it is already answered: stop there.
+   "<what you are starting>"`. Make the call in every pass that works a request, even when `manager-daily.md`, the
+   record or an earlier pass's note says it was refused: who may answer changes, so only this call's own answer counts.
+   `request_taken` means another of the company's computers has it, and `request_company_executor_required` means this
+   computer is not the one the company designated to answer right now: leave it in both cases and write the code
+   in the record as this pass's result, never as a rule for later passes. `request_closed` means it is already
+   answered: stop there.
 2. **Do it.** The words are the signed-in owner's own direction, read from the Business by id. Do what they ask under
    this scheduled authority and the company's policy, like any other work. What the authority keeps from a pass (mail
    to people, live cutovers, payments, provider keys) you prepare and then decline with why, or bring as one decision
@@ -124,7 +127,8 @@ The owner asks the company's agents for something in the Business. `read_handove
    shows beside his request with your agent's name and sends no mail. The command guard treats invite, notify and send
    as messaging: write "added", "told" or "set" instead.
 5. A repeated identical closing reply is harmless. On a restarted pass, read the request's state in `read_handover`
-   before acting again. A daily pass also works any open request that no computer holds, or that this one holds.
+   before acting again. A daily pass also works any open request that no computer holds, or that this one holds, and
+   calls `request.reply` for each one it works, including one an earlier pass was refused.
 
 ## Incidents
 
