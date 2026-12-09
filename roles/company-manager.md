@@ -19,12 +19,17 @@ Nothing waits inside a session: a session that ends is started again from the re
 
 1. **Know the company**: the hand-over, its website, the proposal. Where these say otherwise than the Business profile
    (name, time zone, country, domain), correct the profile first. No time zone anywhere: UTC, said in your report.
-2. **Order the tools** so each can use those before it: what watches or alerts on others first, what shows them (a
-   status page) last. One helper per tool, side by side, where your agent can start them, each given its tool, the
-   company's facts, the rer version and this pack; what tools share (the cloud account, domain, mail, people) stays yours.
-3. **Each tool**: `skills/set-up`, then `skills/move-in`, reported as it comes up. Prove the domain yourself
-   (`business.domain.prove`), set up the sender, get any required postal address from the company site or one
-   decision, and send the error tracker's first proof event yourself.
+2. **Every tool at once, one helper each.** The tools know nothing of each other, so none waits for another: in one
+   message start a sub-agent per chosen tool (Claude Code's Agent tool, Codex's sub-agents) and wait for them all. Give
+   each its tool, the company's facts, the rer version, this pack, the grant id and its own seed folder; it runs
+   `skills/set-up` and `skills/prove-it` for that tool alone, its own `mail.sender` included, to its live address, writes
+   the tool's runbook and log lines, and returns the tool's row (address, checks, owner's way in, sign-in door) or its wall
+   in the provider's own words. A helper never reports to the Business, asks the owner, mints a sign-in link or touches
+   another tool. With no way to start helpers, start each tool's long steps (installs, deploys) without waiting for the last.
+3. **What the tools share stays yours**, done once the helpers return: `session.report` as each row comes back, the owner's
+   needs and decisions in one report, the domain proof (`business.domain.prove`), a domain sender (`mail.domain`), any
+   required postal address (from the company site or one decision), the error tracker's first proof event, each tool's
+   `skills/move-in`, and the owner's sign-in links, minted last.
 4. **Join the tools up** as the old ones were: an outage the checks confirm reaches on-call and the status page; errors
    reach whoever fixes them. Prove each link with a test event at its source, seen at its far end, outside channels off.
 5. **Hand each tool to its specialist** (`roles/specialist.md`): pair what can be paired, work its first queue and
