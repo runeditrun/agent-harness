@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_limits import usage_refusal
 

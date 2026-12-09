@@ -19,6 +19,7 @@ import subprocess
 import sys
 
 # The starter runs Python in isolated mode. Import only from the installed pack.
+sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_notice
 from release_github import Held, ProofRuns, RateLimited

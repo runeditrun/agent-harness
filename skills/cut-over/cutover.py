@@ -26,6 +26,7 @@ from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
+sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cf import Cloudflare, Refused, digest  # noqa: E402
 from plan import load, make_plan, now, request_id, route_steps, seal, seconds, the_authority
