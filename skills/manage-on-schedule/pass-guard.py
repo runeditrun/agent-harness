@@ -139,17 +139,6 @@ class Guard:
                 return "use an absolute, existing deploy env file"
             if re.search(r"(?m)^\s*(?:export\s+)?(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\s*=", path.read_text()):
                 return "keep Twilio and SendGrid bindings out of the deploy env file"
-        if "publisher_putback" in entry:
-            verifier = entry["publisher_putback"]
-            if not isinstance(verifier, str) or not verifier:
-                return "configure the company's publisher packet verifier"
-            identity = re.fullmatch(r"v?(\d+\.\d+\.\d+)\s+([a-f0-9]{40})(?:[ ,].*)?", entries[-1][0].strip())
-            if not identity:
-                return "start this pass's running version with its release and full source commit"
-            check = subprocess.run([sys.executable, "-IB", str(self.company / verifier), tool, *identity.groups()],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            if check.returncode:
-                return "the company's verified publisher packet is unavailable for this tool and serving release"
         return None
 
     def mail_sender(self, tail, cwd):

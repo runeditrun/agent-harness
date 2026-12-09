@@ -182,38 +182,6 @@ class ScheduledAuthority(unittest.TestCase):
             env.write_text("SENDGRID_API_KEY=not-a-real-key\n")
             self.assertEqual(self.check(company, f"{deploy} --env-file {env}"), 2)
 
-    def test_publisher_packet_required_before_migration_and_deployment(self):
-        with tempfile.TemporaryDirectory() as directory:
-            company = Path(directory)
-            (company / "passes").mkdir()
-            (company / "record/tools").mkdir(parents=True)
-            commit = "a" * 40
-            (company / "pass-policy.json").write_text(json.dumps({
-                "tools": {"sample": {"publisher_putback": "verify.py"}}
-            }))
-            book = company / "record/tools/sample.md"
-            book.write_text(f"Manager restore point example: v1.2.3 {commit}; bookmark; redeploy old worker")
-            deploy = "MANAGER_ROLL=sample rer deploy"
-            migrate = "MANAGER_ROLL=sample pnpm exec wrangler d1 migrations apply sample --remote"
-            self.assertEqual(self.check(company, deploy), 2)
-            # A company's private verifier owns its archive format and expected publisher digest.
-            import hashlib
-            expected = hashlib.sha256(b"released packet").hexdigest()
-            (company / "verify.py").write_text(
-                "import hashlib, sys\nfrom pathlib import Path\n"
-                f"if sys.argv[1:] != ['sample', '1.2.3', {commit!r}]: sys.exit(1)\n"
-                f"sys.exit(hashlib.sha256(Path(__file__).with_name('packet').read_bytes()).hexdigest() != {expected!r})\n"
-            )
-            for command in (migrate, deploy):
-                (company / "packet").unlink(missing_ok=True)
-                self.assertEqual(self.check(company, command), 2)
-                (company / "packet").write_bytes(b"different packet")
-                self.assertEqual(self.check(company, command), 2)
-                (company / "packet").write_bytes(b"released packet")
-                self.assertEqual(self.check(company, command), 0)
-            book.write_text(f"Manager restore point example: v1.2.2 {commit}; bookmark; previous build")
-            self.assertEqual(self.check(company, deploy), 2)
-
     @staticmethod
     def check(company, command, cwd=None):
         result = subprocess.run(
