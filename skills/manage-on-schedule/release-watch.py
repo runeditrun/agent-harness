@@ -256,7 +256,7 @@ def main():
     mode.add_argument("--check-config", action="store_true")
     mode.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
     mode.add_argument("--hold-release", nargs=4, metavar=("TOOL", "TAG", "COMMIT", "CLEAR_UTC"),
-                      help="record a manager hold until a future UTC time")
+                      help="record a hold's recheck time, for evidence outside the company's reach")
     mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
                       help="record a manager's final release disposition")
     mode.add_argument("--verify-release", nargs=2, metavar=("REPOSITORY", "TAG"),
