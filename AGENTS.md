@@ -22,9 +22,9 @@ everything the work needs: setting tools up, moving data in, running them. Never
 given, and never ask what you can find out or decide yourself.
 
 - With a Business (runeditrun.com): `rer business call read_handover --json` gives the company, its chosen tools and its
-  grants. Cloud work runs as `rer business run --grant <id> -- <command>`, one command at a time, each with its own
-  short-lived key. `rer business tools` lists the doors, `rer business mcp` serves them to an MCP client, and the guide
-  at app.runeditrun.com/agents/business.md documents each.
+  grants. Cloud work runs as `rer business run --grant <id> -- <command>`, each command with its own short-lived
+  key, so commands for different tools run side by side. `rer business tools` lists the doors, `rer business mcp`
+  serves them to an MCP client, and the guide at app.runeditrun.com/agents/business.md documents each.
 - Without one: the accounts and keys the environment you were started in gives you.
 - **The person's alone** are three things: their own password or approval click at a provider (a sign-in, an OAuth
   consent, installing a GitHub App), a payment, and a legal commitment. Prepare everything up to that click, ask once

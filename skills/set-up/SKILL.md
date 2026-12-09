@@ -76,8 +76,8 @@ description: Choose, adapt and put a company's tool live in its own cloud accoun
   `scripts/delivery/build-inbox-shell.mjs` with Miniflare to produce `dist/client/_shell.html`. If a company runbook
   still records `hth-shell/preload.mjs` from a loopback-closed deploy, remove that preload from the command you run.
   Keep the managed Cloudflare bridge when the hosting grant requires it.
-- **One grant command at a time**: two key exchanges at once race and one is refused. Refused while nothing changed:
-  run it once more, alone; refused again, report Cloudflare's own words.
+- **Grant commands run side by side**: each takes its own key, so each tool's deploy goes ahead while the others run.
+  Refused while nothing changed: run it once more; refused again, report Cloudflare's own words.
 - **Cut at its key's 15 minutes** (exit 143 or 137): run it again; rer resumes from `.rer/deploy/<env>.json`. Make only
   the repair its message names (`owner-state-locked`: delete the lock once no process holds it;
   `uncertain-migration-claim`: compare the migration's SQL with the database). Never edit `d1_migrations` or write rows
