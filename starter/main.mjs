@@ -3,14 +3,14 @@ import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, watchReleases } from './processes.mjs';
+import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
-import { nextWork, queueReleaseAnswers, queueRequests, queueWakes } from './wakes.mjs';
+import { nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
-const busy = 75, exhausted = 76;
+const busy = 75, exhausted = 76, restart = 77;
 
 async function poolReadyAt(config) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
@@ -95,7 +95,13 @@ async function run(file) {
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
   else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) retryAt = Date.now() + retryMs;
  };
+ const noteRer = async () => {
+  const manifest = await read(join(dirname(config.rer), '..', 'package.json'));
+  const noted = queueRerVersion(manifest?.version, events);
+  if (noted !== events) await saveEvents(noted);
+ };
  try {
+  await noteRer();
   for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
    await delay(wait, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
    if (stop.signal.aborted) break;
@@ -167,6 +173,19 @@ async function run(file) {
      worker = undefined;
      // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
      if (kind === 'setup') continue;
+    }
+    // Between passes, apply a newer rer the manager asked for. Each request is tried once; a rewritten one is new.
+    const asked = !worker && !beside && await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
+    if (asked?.isFile() && asked.mtimeMs !== events.seen.rer_request) {
+     const unlock = await takeLock(config);
+     if (unlock) {
+      await unlock();
+      await saveEvents({ ...events, seen: { ...events.seen, rer_request: asked.mtimeMs } });
+      // A sealed starter cannot write sandbox/rer: it ends here and the service starts it again through seal.py.
+      if (process.env.STARTER_SEALED) { process.exitCode = restart; return; }
+      await updateRer(config).completed;
+      await noteRer();
+     }
     }
     if ((!worker || !beside) && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {

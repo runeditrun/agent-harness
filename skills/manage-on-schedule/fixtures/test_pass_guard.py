@@ -59,6 +59,33 @@ class ScheduledAuthority(unittest.TestCase):
             # Words in a record about mail, and a grep pattern that is not an address, are not a send.
             self.assertEqual(self.check(company, "grep -v -E 'https://[^ ]*(link)' log | head; echo 'Stump has no sign-in mail yet' >> work/note.md"), 0)
 
+    def test_text_only_written_or_searched_passes_and_text_a_shell_runs_is_judged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "record/tools").mkdir(parents=True)
+            (company / "pass-policy.json").write_text(json.dumps({"tools": {"tool-a": {}}, "write_hosts": ["app.runeditrun.com"]}))
+            prose = "it's one command:\nrer deploy\nrer business call session.report --state finished\nsendgrid\n"
+            for command in (
+                f"cat > record/tools/tool-a.md <<'EOF'\n{prose}EOF",
+                "chk(){ curl -s https://tool.example/health | tr -d '\\n'; }; chk",
+                "grep -rho 'rer business call session.report[^\"]*' passes/*.log | head -3",
+                "echo 'run rer deploy after the sendgrid move' >> record/tools/tool-a.md",
+            ):
+                self.assertEqual(self.check(company, command), 0, command)
+            for command in (
+                f"bash <<'EOF'\n{prose}EOF",
+                f"cat <<'EOF' | sh\n{prose}EOF",
+                f"cat > x.sh <<'EOF'\n{prose}EOF\nbash x.sh",
+                "cat > note.md <<EOF\n$(rer deploy)\nEOF",
+                "echo 'rer deploy' | (bash)",
+                "bash <<<'rer deploy'",
+                "bash <<'EOF'\n# the company's step\nrer deploy\nEOF\necho 'done'",
+                "sh -c 'rer deploy'",
+                "cat >> note.md <<'EOF'\nthe company's own\nEOF\nrer deploy\necho 'done'",
+            ):
+                self.assertEqual(self.check(company, command), 2, command)
+
     def test_a_deploy_started_through_long_run_is_judged_as_the_deploy(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)

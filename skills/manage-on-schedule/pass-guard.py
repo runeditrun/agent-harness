@@ -16,6 +16,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from policy_revision import valid_binding
 from release_commands import release_mutations
+from shell_text import executed, sending_flags
 
 
 MAIL = re.compile(
@@ -238,7 +239,9 @@ class Guard:
                 or any(inside(path, p.resolve()) for p in paths))
 
     def command(self, command, cwd):
-        compact = command.replace("\\\n", "")
+        # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
+        compact = executed(command.replace("\\\n", ""))
+        sending = sending_flags(compact)
         scanned = compact
         for match in MAIL_SENDER.finditer(compact):
             if rule := self.mail_sender(match[1], cwd):
@@ -255,7 +258,7 @@ class Guard:
                 return "use a started or working Business report without sign-in"
             if re.search(r"--need\b", report) and (rule := self.decision(report, cwd)):
                 return rule
-        if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(compact):
+        if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(sending):
             return "submit the scheduled report through rer business call so its state can be checked"
         if re.search(r"\brer\s+business\s+mcp\b", compact):
             return "use named rer business calls so the mail guard can check the tool"
@@ -274,7 +277,7 @@ class Guard:
         ):
             return "leave the company's untouched live tool alone"
         old_service = any(matches_domain(host, VENDOR_DOMAINS | set(self.config.get("read_only_hosts", []))) for host in domains)
-        http_write = bool(HTTP_MUTATION.search(compact))
+        http_write = bool(HTTP_MUTATION.search(sending))
         if old_service and http_write:
             return "old tools are GET or HEAD only"
         if OWNER_ACTION.search(compact) and (not urls or http_write):

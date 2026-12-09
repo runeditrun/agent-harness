@@ -12,4 +12,7 @@ company folder, this harness, `node`, `rer`, the Business origin, the agent conn
 each with its home and model, tried in order when one is out of quota) and the `env` every child gets. On macOS,
 `python3 -I starter/seal.py <settings.json>` starts it sealed: it sees only its company's folder.
 
+The company keeps one rer, in `sandbox/rer`, which no pass writes: a manager puts a newer version number in
+`work/rer-update` and the starter installs it between passes (`rer_update.py`; a sealed starter restarts to do it).
+
 Tests: `npm ci --prefix starter/fixtures --ignore-scripts && node --test starter/*.test.mjs`.

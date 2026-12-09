@@ -75,6 +75,15 @@ export function queueReleaseAnswers(intake, holds, events) {
   : events;
 }
 
+// The manager asks for a newer rer in work/rer-update; rer_update.py installs it outside the seal. Only the installed
+// version, which no sealed pass can write, wakes a pass.
+export function queueRerVersion(version, events) {
+ if (!version || events.rer === version) return events;
+ const pending = events.rer === undefined ? events.pending
+  : [...events.pending, { reason: 'rer_updated', version, at: new Date().toISOString() }];
+ return { ...events, rer: version, pending };
+}
+
 export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'

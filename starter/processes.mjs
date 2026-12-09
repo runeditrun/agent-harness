@@ -114,6 +114,8 @@ export function runPass(config, reasons, event) {
   ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Read his words from the Business, do it, and answer him with request.reply`
   : event?.reason === 'release_answer'
   ? `A publisher answered held release ${event.releases.join(', ')} with a release-answer line in the record's manager-jobs.md. Read the answer and decide the hold now`
+  : event?.reason === 'rer_updated'
+  ? `The company's rer, the \`rer\` on your PATH, is now ${event.version}. Finish what waited on it, point the runbooks at plain \`rer\` and remove any other copy of rer in the company folder`
   : event && `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
  const input = item ? [...reasons, item] : reasons;
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });
@@ -122,6 +124,11 @@ export function runPass(config, reasons, event) {
 export function runSpecialists(config, events) {
  const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
+}
+
+// An unsealed starter applies the request itself; a sealed one restarts, and seal.py does (rer_update.py).
+export function updateRer(config) {
+ return startGroup(config, 'python3', ['-I', '-B', join(config.harness, 'starter', 'rer_update.py'), config.settingsFile], { stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
 // No model and no credentials: public tags, the publisher's signed notice (checked by the company's own rer) and the runs it

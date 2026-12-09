@@ -11,7 +11,7 @@ the company's loopback ports, the only ones its processes may connect to on this
 and loopback, for a company whose builds start a server on a port the kernel picks (Miniflare's build-time render does), which
 opens this computer's own addresses for connecting and listening, every port, and nothing else.
 """
-import fcntl, hashlib, json, os, pwd, re, stat, sys
+import fcntl, hashlib, json, os, pwd, re, stat, subprocess, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 HARNESS = os.path.dirname(HERE)
@@ -329,6 +329,8 @@ def main(argv):
     }
     if isinstance(model, str) and re.fullmatch(r'[A-Za-z0-9.\[\]_-]{1,80}', model):
         sealed_env['ANTHROPIC_MODEL'] = model
+    # Still outside the seal: apply a newer rer the manager asked for (rer_update.py). A failure never stops the start.
+    subprocess.run([sys.executable, '-I', '-B', os.path.join(HERE, 'rer_update.py'), settings], stdin=subprocess.DEVNULL)
     os.chdir(folder)
     os.execve('/usr/bin/sandbox-exec', ['sandbox-exec', '-p', profile, node, os.path.join(HERE, 'main.mjs'), settings], sealed_env)
 

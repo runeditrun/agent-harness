@@ -19,5 +19,10 @@ holds it with what the evidence showed. `--hold-release TOOL TAG COMMIT <UTC>` s
 company's reach (a publisher's answer, a running build), never a way to wait. The owner's go is for a tool's switch and
 what his policy in the Business names, not for each update of a tool running beside the old one.
 
+**rer.** The company has one copy, `sandbox/rer`: the `rer` on your PATH. This computer runs it outside your pass, so
+you cannot write it. To move to a newer release, write only its version to `work/rer-update` (`echo 1.2.3 > work/rer-update`)
+and end the pass: the starter installs that release from npm between passes and wakes one when it has moved. If it did not
+move, `work/rer-update.result` says why. Never install a second copy.
+
 **Before you end**, write the day's account to `passes/<pass id>.account.json`:
 `{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence, no ids or links>", "evidence": "<record path>"}]}`.
