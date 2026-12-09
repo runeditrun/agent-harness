@@ -28,7 +28,9 @@ export async function call(config, tool, args = [], signal) {
   // code in parentheses that rer prints for a refused call.
   const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`;
   const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(output)?.[1] ?? /\(([a-z]+(?:_[a-z]+)+)\)/.exec(error.stderr ?? '')?.[1];
-  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code });
+  // How the call ended, for the starter's log: rer's exit status, a timeout, or an answer that was not JSON.
+  const exit = error.killed ? 'timed out' : Number.isInteger(error.code) ? `exit ${error.code}` : error.code ?? 'answer not JSON';
+  throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code, tool, exit });
  }
 }
 

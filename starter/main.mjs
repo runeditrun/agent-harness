@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
@@ -35,7 +35,17 @@ async function readText(path) {
 }
 async function read(path) {
  const text = await readText(path);
- return text === null ? null : JSON.parse(text);
+ if (text === null) return null;
+ try { return JSON.parse(text); } catch { throw Object.assign(Error('A starter file is not JSON.'), { path, code: 'not JSON' }); }
+}
+// Why a check failed, with no secret: the Business call and its refusal code or exit, the file and its error code, or the
+// error's kind and the starter line it came from. Never an error's message, which can carry a reply or a path's contents.
+function failure(error) {
+ if (!(error instanceof Object)) return typeof error;
+ if (error.tool) return `Business call ${error.tool}: ${error.code ?? error.exit}`;
+ if (error.path) return `${basename(error.path)}: ${error.code ?? error.name}`;
+ const at = /\/([\w.-]+\.mjs):(\d+)/.exec(error.stack ?? '');
+ return `${typeof error.code === 'string' ? error.code : error.name ?? 'unknown'}${at ? ` at ${at[1]}:${at[2]}` : ''}`;
 }
 
 // The starter reports only started and working: a finished or stopped report can mail the owner, and those are the agent's.
@@ -238,7 +248,7 @@ async function run(file) {
     if (error.ended) { console.log('Business disconnected this computer.'); return; }
     if (stop.signal.aborted) break;
     if (!readHandover) pollDelay = Math.min(retryMs, pollDelay * 2);
-    console.error('The Business starter could not complete a check. It will retry.');
+    console.error(`${new Date().toISOString()} The Business starter (${process.pid}) could not complete a check (${failure(error)}). It will retry.`);
    }
   }
  } finally {
