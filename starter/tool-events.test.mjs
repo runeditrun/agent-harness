@@ -8,9 +8,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
 
-test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, and the manager for an unpaired door', { timeout: 65_000 }, async t => {
+test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, beside a running manager pass, and the manager for an unpaired door', { timeout: 65_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-tools-'));
- const lock = join(root, 'passes', '.lock'), settings = join(root, 'starter.json');
+ const lock = join(root, 'passes', '.lock'), specialistLock = join(root, 'passes', '.specialist-lock'), settings = join(root, 'starter.json');
  const prompts = join(root, 'prompts'), eventFile = join(root, 'starter-events.json');
  const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
  const at = Date.now() - 1_000;
@@ -22,6 +22,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  });
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  await mkdir(lock, { recursive: true });
+ await mkdir(specialistLock);
  await json('starter-wakes.json', nextWork(baseline, {}, null).next);
  await json('starter.json', {
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
@@ -66,7 +67,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  };
  const events = async () => JSON.parse(await readFile(eventFile, 'utf8'));
  const start = () => {
-  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), '--import', fileURLToPath(new URL('fixtures/short-poll.mjs', import.meta.url)), fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
   exited = new Promise(resolve => starter.once('close', resolve));
  };
  start();
@@ -80,10 +81,15 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  await assert.rejects(stat(prompts), { code: 'ENOENT' });
  starter.kill('SIGTERM');
  assert.equal(await exited, 0);
- await rmdir(lock);
+ // A manager pass still holds passes/.lock: the specialist starts beside it, and the manager's own wake waits for it.
+ await rmdir(specialistLock);
  start();
+ await until(async () => (await readFile(prompts, 'utf8')).includes('Run one scheduled specialist pass'));
+ await until(async () => (await events()).pending.length === 0);
+ await stat(lock);
+ assert.doesNotMatch(await readFile(prompts, 'utf8'), /Run one scheduled manager pass/);
+ await rmdir(lock);
  await until(async () => (await readFile(prompts, 'utf8')).includes('Run one scheduled manager pass'));
- assert.equal((await events()).pending.length, 0);
  const prompt = await readFile(prompts, 'utf8');
  assert.match(prompt, /"seat":"on-call responder","tool":"oncall","kind":"incident_opened","id":"incident-1","subject":"service-1"/);
  assert.match(prompt, /"kind":"incident_source_recovered","id":"incident-2"/);

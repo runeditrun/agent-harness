@@ -37,12 +37,13 @@ When `decision_answers` shows his Yes and `read_policy` the confirmed revision, 
 tool so the policy reaches it, and check a read through its door. Any source without an event wake stays on the daily
 sweep.
 
-For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
-current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
+For a tool wake, take the specialist lock (`passes/.specialist-lock`) and run the named
+[specialist](../../roles/specialist.md) against the current records. It runs beside a manager pass, never behind it: an
+incident does not wait out a daily check. It reports its own Business session and leaves daily and release work to the manager.
 
 ## A pass
 
-1. The runner holds `passes/.lock` for the pass. A busy starter or release wake retries. Read
+1. The runner holds `passes/.lock` for the pass (a specialist pass may run beside it). A busy starter or release wake retries. Read
    `read_handover`, the record, and local `handover.json` rules. Stop if the Business has stopped or access failed.
 2. Report `started`. Read health and the customer page signed out, the version against the runbook, each tool's last
    job, held deliveries and queue. Keep working other tools while you recheck a failure. Sweep each specialist queue

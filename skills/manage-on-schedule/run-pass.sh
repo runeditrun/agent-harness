@@ -30,14 +30,17 @@ cd "$company"
 umask 077
 mkdir -p passes work
 # The starter's wakes, its release watcher and a pass started by hand reach this lock before starting a model; a woken pass
-# exits 75 when busy so the starter tries again.
-if ! mkdir passes/.lock 2>/dev/null; then
-  [ -d passes/.lock ] || refuse "cannot acquire the pass lock"
-  echo "$(date -u +%FT%TZ) a pass is already running" >> passes/skipped.log
+# exits 75 when busy so the starter tries again. A tool event's specialist takes its own lock, so an incident starts beside a
+# routine manager pass instead of waiting it out; one specialist pass runs at a time.
+lock=passes/.lock
+[ "$trigger" != --specialist ] || lock=passes/.specialist-lock
+if ! mkdir "$lock" 2>/dev/null; then
+  [ -d "$lock" ] || refuse "cannot acquire the pass lock"
+  echo "$(date -u +%FT%TZ) a ${trigger#--}${trigger:+ }pass is already running" >> passes/skipped.log
   [ -z "$trigger" ] || exit 75
   exit 0
 fi
-trap 'rmdir "$company/passes/.lock"' EXIT
+trap 'rmdir "$company/$lock"' EXIT
 if [ "$trigger" = --release ]; then
   python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
     [ "$?" -eq 77 ] && exit 77
@@ -98,8 +101,8 @@ else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
 fi
-# The day's account takes the runner's own line and the agent's checked lines, still under the pass lock; its outcome never
-# changes the pass's exit, which the starter reads.
+# The day's account takes the runner's own line and the agent's checked lines, still under this pass's lock (daily-account.py
+# locks the ledger against a pass beside it); its outcome never changes the pass's exit, which the starter reads.
 cause=scheduled
 case "$trigger" in
   --release) cause=release ;;

@@ -1,8 +1,11 @@
 """Run one locked setup or scheduled pass on an available agent connection.
 
-The caller holds passes/.lock across all attempts. Only a provider's refusal
-before work starts permits replaying the brief on another connection.
+The caller holds its pass lock across all attempts. Only a provider's refusal
+before work starts permits replaying the brief on another connection. A
+specialist pass can run beside a manager pass, so a recorded reset is merged
+into the file's current contents under its own lock.
 """
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -35,14 +38,25 @@ def connections(config):
         yield agent, kind, home, model
 
 
-def save_limits(path, limits):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:
-        try:
-            json.dump(limits, out)
-            out.flush()
-            os.replace(out.name, path)
-        finally:
-            Path(out.name).unlink(missing_ok=True)
+def read_limits(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return {}
+
+
+def save_limit(path, key, reset, now):
+    with path.with_name(path.name + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        limits = {k: until for k, until in read_limits(path).items() if until > now}
+        limits[key] = reset
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as out:
+            try:
+                json.dump(limits, out)
+                out.flush()
+                os.replace(out.name, path)
+            finally:
+                Path(out.name).unlink(missing_ok=True)
 
 
 def setup_command(kind, binary, model):
@@ -67,10 +81,7 @@ def attempt_log(prefix, kind, setup):
 def run(settings, prefix, command):
     config = json.loads(settings.read_text())
     path = Path(config["folder"]) / "passes" / ".agent-limits.json"
-    try:
-        limits = json.loads(path.read_text())
-    except FileNotFoundError:
-        limits = {}
+    limits = read_limits(path)
     prompt = sys.stdin.buffer.read()
     for agent, kind, home, model in connections(config):
         key = kind + ":" + home
@@ -98,10 +109,8 @@ def run(settings, prefix, command):
             refusal = usage_refusal(kind, Path(log.name), now)
         if refusal is None:
             return result.returncode
-        limits = {k: until for k, until in limits.items() if until > now}
         reset, before_work = refusal
-        limits[key] = reset
-        save_limits(path, limits)
+        save_limit(path, key, reset, now)
         if not before_work:
             return result.returncode
     return EXHAUSTED

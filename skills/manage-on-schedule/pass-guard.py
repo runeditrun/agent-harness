@@ -1,6 +1,7 @@
 """PreToolUse guard for a scheduled manager. Denials log the rule, never tool input."""
 
 from datetime import datetime, timezone
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -173,19 +174,23 @@ class Guard:
         if not isinstance(held, list) or {need["class"], need["request_id"]} & set(held):
             return "the company holds this decision; keep it in the record until the hold is lifted"
         ledger = self.company / "passes/today-asks.json"
-        asked = json.loads(ledger.read_text()) if ledger.exists() else {}
         key, day = need["class"] + " " + need["request_id"], datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        if key not in asked:
-            if sum(1 for first in asked.values() if first == day) >= DECISIONS_PER_DAY:
-                return f"at most {DECISIONS_PER_DAY} new Today decisions a day; keep the rest in the record for tomorrow"
-            asked[key] = day
-            ledger.write_text(json.dumps(asked, indent=1, sort_keys=True) + "\n")
+        # A specialist pass can run beside a manager pass: the day's count is read and written under one lock.
+        with (self.company / "passes/today-asks.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            asked = json.loads(ledger.read_text()) if ledger.exists() else {}
+            if key not in asked:
+                if sum(1 for first in asked.values() if first == day) >= DECISIONS_PER_DAY:
+                    return f"at most {DECISIONS_PER_DAY} new Today decisions a day; keep the rest in the record for tomorrow"
+                asked[key] = day
+                ledger.write_text(json.dumps(asked, indent=1, sort_keys=True) + "\n")
         return None
 
     def protected(self, value, cwd):
         path = (cwd / Path(os.path.expanduser(os.path.expandvars(value)))).resolve()
         paths = [self.settings, self.company / "pass.env", self.company / "release-watch.json",
-                 self.company / "pack", self.company / "passes/.lock", self.company / "passes/today-asks.json",
+                 self.company / "pack", self.company / "passes/.lock", self.company / "passes/.specialist-lock",
+                 self.company / "passes/today-asks.json", self.company / "passes/today-asks.lock",
                  Path(__file__).resolve().parent.parent.parent]
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
         anchors = self.config.get("publisher_anchors")

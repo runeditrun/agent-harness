@@ -1,6 +1,7 @@
 """The company's daily account: what its manager did, what came of it, what waits and the evidence, one dated account a day.
 
-run-pass.sh runs this after each pass's agent ends, still holding passes/.lock, without a model:
+run-pass.sh runs this after each pass's agent ends, still holding its pass lock, without a model. A specialist pass runs
+beside a manager pass, so the ledger is read and written under passes/account/.ledger.lock:
 
     python3 -I daily-account.py COMPANY PASS_ID CAUSE AGENT_EXIT
 
@@ -15,6 +16,7 @@ The log records counts and refusal codes, never the words.
 """
 
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
 import json
 import os
@@ -243,12 +245,14 @@ def main(argv):
 
     lines = [item("evidence", runner_line(pass_id, cause, status, started), pass_id, pass_id, at, own=pass_id)]
     lines += agent_lines(company, pass_id, at, log)
-    added = merge(folder / f"{day}.json", day, lines, log)
-    log({"date": day, "added": added})
-    if publication_admitted(company):
-        publish(company, folder, now, log)
-    else:
-        log({"publication": "held"})
+    with (folder / ".ledger.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        added = merge(folder / f"{day}.json", day, lines, log)
+        log({"date": day, "added": added})
+        if publication_admitted(company):
+            publish(company, folder, now, log)
+        else:
+            log({"publication": "held"})
     return 0
 
 

@@ -50,7 +50,9 @@ async function run(file) {
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  // A start (a new harness, a reboot) retries each closed tool door once: what was fixed since may open it.
  if (previous?.closedDoors) previous = { ...previous, closedDoors: [] };
- let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
+ // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
+ // event starts while a routine manager pass runs instead of queuing behind it.
+ let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -65,21 +67,29 @@ async function run(file) {
   if (handled.size) await saveEvents({ ...events, pending: events.pending.filter(row => !handled.has(row)) });
  };
  const stopWorker = async (paused = false) => {
-  if (!worker) return;
   // Only acknowledge a wake that succeeded before cancellation, even if a worker handles TERM and exits zero.
-  const finishedEvent = worker.done && worker.code === 0 && (worker.event || worker.toolEvents);
-  worker.stop();
-  await worker.completed;
-  if (finishedEvent) {
-   try { await finishPass(worker, paused); }
-   catch { console.error('The Business starter could not save its completed wake.'); return; }
+  const running = [beside, worker].filter(Boolean).map(active => ({ active, finished: active.done && active.code === 0 && (active.event || active.toolEvents) }));
+  for (const { active } of running) active.stop();
+  // Both end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
+  for (const { active, finished } of running) {
+   await active.completed;
+   if (finished) {
+    try { await finishPass(active, paused); }
+    catch { console.error('The Business starter could not save its completed wake.'); return; }
+   }
+   if (active === beside) beside = undefined; else worker = undefined;
   }
-  worker = undefined;
  };
  const begin = (kind, work, fields = {}) => {
-  worker = { ...work, ...fields, kind, done: false, code: -1 };
-  const active = worker;
+  const active = { ...work, ...fields, kind, done: false, code: -1 };
   work.completed.then(code => { active.code = code; active.done = true; });
+  return active;
+ };
+ const settle = async active => {
+  const { kind, code, event } = active;
+  if (code === 0) await finishPass(active);
+  else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
+  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) retryAt = Date.now() + retryMs;
  };
  try {
   for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
@@ -133,25 +143,23 @@ async function run(file) {
      const detected = queueToolEvents(events, results.map(result => result.events));
      if (detected !== events) await saveEvents(detected);
     }
+    if (beside?.done) {
+     await settle(beside);
+     beside = undefined;
+    }
     if (worker?.done) {
-     const { kind, session, code, next, event } = worker;
+     const { kind, session, code, next } = worker;
      if (kind === 'setup') {
       const reported = terminal.has(sessions.find(row => row.session === session)?.state);
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
       if (reported && code === 0) await saveProgress(next);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
-     } else if (code === 0) {
-      await finishPass(worker);
-     } else if (code === exhausted && kind === 'release') {
-      nextRelease = Math.min(nextRelease, await poolReadyAt(config));
-     } else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
-      retryAt = Date.now() + retryMs;
-     }
+     } else await settle(worker);
      worker = undefined;
      // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
      if (kind === 'setup') continue;
     }
-    if (!worker && Date.now() >= retryAt) {
+    if ((!worker || !beside) && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
       if (apps) health = await watchTools(apps);
       nextHealth = Date.now() + healthMs;
@@ -163,14 +171,16 @@ async function run(file) {
      if (untilReady > 0) {
       pollDelay = Math.min(pollDelay, untilReady);
       // Keep polling public release metadata on schedule while every agent is cooling down.
-      if (!setup && watchConfigured && Date.now() >= nextRelease) {
+      if (!worker && !setup && watchConfigured && Date.now() >= nextRelease) {
        nextRelease = Math.min(Date.now() + releaseMs, readyAt);
-       begin('release', watchReleases(config, true));
+       worker = begin('release', watchReleases(config, true));
       }
       continue;
      }
-     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
+     if (!setup && !beside && toolEvents.length) beside = begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
+     if (worker) continue;
+     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
      const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available));
@@ -181,20 +191,18 @@ async function run(file) {
        const session = 'setup-' + randomUUID();
        try { await report(session, 'started', 'Your background agent is starting setup.'); } catch (error) { await unlock(); throw error; }
        if (stop.signal.aborted) { await unlock(); break; }
-       begin('setup', startSetup(config, session, reasons, unlock), { session, next });
+       worker = begin('setup', startSetup(config, session, reasons, unlock), { session, next });
       }
-     } else if (toolEvents.length) {
-      begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
-      begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
+      worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
      } else if (event || reasons.length) {
-      begin('pass', runPass(config, reasons, event), { event, next });
+      worker = begin('pass', runPass(config, reasons, event), { event, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (Date.now() >= nextRelease && watchConfigured) {
        nextRelease = Date.now() + releaseMs;
-       begin('release', watchReleases(config));
+       worker = begin('release', watchReleases(config));
       }
      }
     }
