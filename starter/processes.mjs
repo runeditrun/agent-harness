@@ -24,8 +24,10 @@ export async function call(config, tool, args = [], signal) {
   return JSON.parse(stdout);
  } catch (error) {
   const ended = /pairing was revoked or expired|computer is not paired|computer was revoked on the server|credential is missing/i.test(error.stderr ?? '');
-  // Only the Business refusal code is kept (never its message), so a watch can say why it waits.
-  const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(`${error.stdout ?? ''}\n${error.stderr ?? ''}`)?.[1];
+  // Only the Business refusal code is kept (never its message), so a watch can say why it waits: the JSON code, or the
+  // code in parentheses that rer prints for a refused call.
+  const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`;
+  const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(output)?.[1] ?? /\(([a-z]+(?:_[a-z]+)+)\)/.exec(error.stderr ?? '')?.[1];
   throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code });
  }
 }
@@ -49,9 +51,9 @@ export async function takeLock(config) {
 
 // Runs one process group with the agent's sign-in environment. completed resolves to its exit code (-1 on a signal or spawn error).
 // A prompt goes in on stdin, never in argv: every process of this user can read another's arguments.
-function startGroup(config, bin, args, { stdio = 'ignore', input } = {}) {
+function startGroup(config, bin, args, { stdio = 'ignore', input, extraEnv = {} } = {}) {
  const primary = primaryAgent(config);
- const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile };
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, ...extraEnv };
  if (!sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
@@ -116,13 +118,14 @@ export function runPass(config, reasons, event) {
 }
 
 export function runSpecialists(config, events) {
- const payload = events.map(({ seat, kind, id, subject, at }) => ({ seat, kind, id, subject, at }));
+ const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
 }
 
-// No model and no credentials: public tags and the publisher's runs; only a green release starts a locked pass.
+// No model and no credentials: public tags, the publisher's signed notice (checked by the company's own rer) and the runs it
+// names as its proof; only a green release starts a locked pass.
 export function watchReleases(config, deferPasses = false) {
  const args = ['-I', join(skill(config), 'release-watch.py'), config.folder, primaryAgent(config).kind];
  if (deferPasses) args.push('--defer-passes');
- return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'] });
+ return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'], extraEnv: { RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer } });
 }

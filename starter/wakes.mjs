@@ -4,6 +4,11 @@ const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
+// A tool door the starter cannot read for a reason the company manager fixes, and the wake reason it gives.
+const closedStates = {
+ seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events cannot wake its specialist',
+ door_refused: 'A paired tool’s agent door refuses the company’s access, so its events cannot wake its specialist',
+};
 const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function queueWake(events, reason, at, cursor = reason) {
@@ -49,7 +54,7 @@ export function queueRequests(handover, events) {
  return same ? events : { ...events, requests, pending };
 }
 
-export function nextWork(handover, health, previous, now = Date.now(), releasePending = false) {
+export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
@@ -73,6 +78,15 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  if (previous && intent !== previous.intent) reasons.push('The Business’s tool choices changed');
  if (previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
+ // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily pass retries it).
+ const closed = Object.keys(doors).filter(app => closedStates[doors[app]]).map(app => `${app}:${doors[app]}`);
+ const newlyClosed = closed.filter(door => !list(previous?.closedDoors).includes(door));
+ for (const [state, words] of Object.entries(closedStates)) {
+  const apps = newlyClosed.filter(door => door.endsWith(':' + state)).map(door => door.slice(0, -state.length - 1));
+  if (previous && apps.length) reasons.push(`${words}: ${apps.join(', ')}`);
+ }
  if (daily && previous) reasons.push('Daily management pass');
- return { reasons, next: { wake, access, releases, intent, health, dailyAt: daily ? now : previous.dailyAt, paused: false } };
+ return { reasons, next: { wake, access, releases, intent, health,
+  closedDoors: [...new Set([...list(previous?.closedDoors), ...closed])].filter(door => doors[door.split(':')[0]] !== 'readable').sort(),
+  dailyAt: daily ? now : previous.dailyAt, paused: false } };
 }

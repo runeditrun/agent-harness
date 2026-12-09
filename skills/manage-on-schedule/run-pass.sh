@@ -80,8 +80,9 @@ Daily account section of the scheduled skill says."
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
-Check the serving version and the company's roll conditions. For a watched release, record its disposition with
-the command in the Releases section of the scheduled skill before you end the pass."
+Check the serving version and the company's roll conditions. For a tool that serves, roll it if the conditions hold and record the
+release's disposition with the command in the Releases section of the scheduled skill before you end the pass. A chosen tool
+that is not open is set up again under Releases in the skill. Report any durable hold in the company record."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
   case $starter_wake in *owner_answer*)

@@ -188,6 +188,9 @@ class Guard:
                  self.company / "pack", self.company / "passes/.lock", self.company / "passes/today-asks.json",
                  Path(__file__).resolve().parent.parent.parent]
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
+        anchors = self.config.get("publisher_anchors")
+        if isinstance(anchors, str) and anchors:
+            paths.append(self.company / anchors)
         shared_host = Path.home() / ".orchestrator"
         return (inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))

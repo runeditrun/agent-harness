@@ -15,10 +15,27 @@ a model, waking a pass for a daily check, changes in health, access or tool choi
 Stop interrupts the pass. While the company's computer is off, work resumes when the computer comes back.
 
 When `release-watch.json` is present, the starter runs `release-watch.py` every ten minutes or on a release wake.
-It reads public tags and the exact commit's publisher workflow without credentials or a model. It sends green
-releases to the same runner and rechecks timed holds when due. A busy pass or rate limit waits for the next check.
-Tool events can wake the specialist through a paired door. Configure the sources in the [starter](../../starter/README.md).
-Any source without an event wake stays on the daily sweep.
+It reads public tags and the publisher's signed release notice without credentials or a model. A release is green
+when the notice verifies against the company's `publisher_anchors` with the paired rer and every GitHub run the notice
+names as its proof (its signed `provenance.gates`) completed with success; other runs at the commit, such as a demo or
+site deploy, are not evidence about the release and are not read. A notice that cannot be verified holds the release,
+with the reason in the starter's log. It sends each green release to the same runner and keeps its delivery state. A busy pass or rate limit waits for the next check. Tool
+events wake the specialist through the tool's paired door: an Uptime check down, an Oncall incident opened or its
+source recovered, a new or regressed Spool issue. The starter finds these tools in `installations.list` by itself (see
+its [README](../../starter/README.md)). A chosen tool whose door is not paired (`app.access` answers
+`seed_token_unavailable`) wakes the manager once: pair it (`app.pair`; on Run Edit Run's hosting, redeploy the tool in
+its environment with the returned `trust_env_file` as an extra `--env-file`, then `app.verify_owner`), check that
+`app.access` now answers for the specialist's scopes, and record it. A pairing that is refused stays in the record and
+the daily pass tries it again. A paired door that refuses the company's bearer (401) wakes the manager once too: a tool
+admits no Business bearer until a company policy has reached it, so read `read_policy`. When it is `null` (a company
+whose computer Run Edit Run's set-up host approved has no policy in force until the owner accepts one), propose the
+default his Agent policy page already describes, once, as a Today decision (`skills/decide`; the guide's
+`policy_revision` need, `based_on` null, a stable `request_id`, `words` and `because` under 240 characters, following the [owner-bound proposal procedure](../decide/SKILL.md#proposing-an-operating-policy)) with exactly
+this document:
+`{"schema":"rer-agent-policy/1","catalogue":"rer-agent-classes/1","spend":{"none":true},"rules":[{"id":"company-tools","class":"*","do":"autonomous"},{"id":"payment","class":"money","do":"approval","approver":["role:owner"],"wait":"P1D"},{"id":"provider-consent","class":"gated","do":"blocked"}]}`.
+When `decision_answers` shows his Yes and `read_policy` the confirmed revision, call `app.verify_owner` for each paired
+tool so the policy reaches it, and check a read through its door. Any source without an event wake stays on the daily
+sweep.
 
 For a tool wake, take the shared pass lock and run the named [specialist](../../roles/specialist.md) against the
 current records. The wake pass works its events ahead of daily and release work and reports its own Business session.
@@ -143,6 +160,12 @@ The owner asks the company's agents for something in the Business. `read_handove
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.
+- **A chosen tool that is not open** (its set-up stopped at a wall, so it never served) is this company's open job, not a
+  roll and not the person's. A newer release of that tool, or a fix to the wall the record names, is the cue to run its
+  `skills/set-up` again at that release on this pass, from the record's deploy steps, under the grant with
+  `MANAGER_ROLL=<tool id>` and the restore point `none (never served); <what the account holds>; <how to remove it>`.
+  Its own failing health is why it is due, not a hold. Then `skills/prove-it`, and report it open or the new wall in
+  its own words.
 
 ### Record the release disposition
 
@@ -195,8 +218,12 @@ Daily account publication defaults to held. The operator can set `"publish_daily
 applied and this computer is its designated company executor. Removing the flag or setting it to `false` under the
 same lock holds publication with local collection still active. Hold it before putting back an older Business release.
 
-`release-watch.json` names the tool id, public GitHub `repository` as `owner/name`, publisher `workflow` filename,
-verification `event` and the installed stable tag as `after`. A hosted workflow that already runs the pass directly
+`release-watch.json` names the tool id, public GitHub `repository` as `owner/name` and the installed stable tag as
+`after` (older files also carry `workflow` and `event`, which are ignored: the signed notice names the proof runs).
+`pass-policy.json`'s `publisher_anchors` names the company-relative publisher key anchors (rer's production anchors
+document) the watcher verifies notices against; the pass guard keeps that file out of a pass's writes. A publisher
+that wants more than its `verify` run counted (a tag check, journeys) names each extra run in its producer receipt's
+`gates` and in `release.json`'s `provenance.gates` before signing; every named run is required. A named run that GitHub no longer keeps (a definite 404; Actions retention can be as short as three days) does not hold: the signed notice is the proof, and the watcher logs that the run is no longer kept. A named run that exists and is not a success, a rate limit, a 5xx or a timeout still holds and retries. A hosted workflow that already runs the pass directly
 uses the same guarded runner and is an alternative to a paired computer's starter.
 
 ## Done when

@@ -44,14 +44,12 @@ async function run(file) {
  // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
  const watchFile = join(dirname(file), 'starter-watch.json');
  const receipt = { pid: process.pid, started_at: new Date().toISOString(), watches: {} };
- const sources = await toolSources(config.folder).catch(() => {
-  console.error('The Business starter could not load its tool watch settings.');
-  return [];
- });
- const available = new Map();
- let nextToolPoll = 0;
+ const available = new Map(), access = new Map();
+ let apps, nextApps = 0, nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
+ // A start (a new harness, a reboot) retries each closed tool door once: what was fixed since may open it.
+ if (previous?.closedDoors) previous = { ...previous, closedDoors: [] };
  let worker, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
  const stop = new AbortController();
  const finish = () => stop.abort();
@@ -107,24 +105,32 @@ async function run(file) {
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+    if (Date.now() >= nextApps) {
+     try {
+      const listed = await business('installations.list');
+      if (Array.isArray(listed?.apps)) apps = listed.apps;
+     } catch (error) { if (error.ended) throw error; }
+     nextApps = Date.now() + healthMs;
+    }
+    const sources = toolSources(apps);
     if (!setup && sources.length && Date.now() >= nextToolPoll) {
      nextToolPoll = Date.now() + toolPollMs;
-     const results = await pollToolEvents(sources, business, stop.signal);
+     const results = await pollToolEvents(sources, business, access, stop.signal);
      if (stop.signal.aborted) break;
-     const admitted = [], at = new Date().toISOString();
-     for (const [index, result] of results.entries()) {
-      if (result.reason?.ended) throw result.reason;
-      const seed = sources[index].seed, ok = result.status === 'fulfilled', reason = ok ? null : result.reason?.reason ?? 'unknown';
-      const watch = receipt.watches[seed] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
-      Object.assign(watch, { polls: watch.polls + 1 }, ok ? { fulfilled: watch.fulfilled + 1, fulfilled_at: at } : { failed_at: at, reason });
-      if (available.get(seed) !== ok) {
-       console.log(`${at} The ${seed} tool watch (starter ${process.pid}) is ${ok ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
+     const at = new Date().toISOString();
+     for (const result of results) {
+      if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
+      const { tool, readable, code } = result, reason = readable ? null : result.reason;
+      const watch = receipt.watches[tool] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
+      Object.assign(watch, { polls: watch.polls + 1 }, readable ? { fulfilled: watch.fulfilled + 1, fulfilled_at: at } : { failed_at: at, reason });
+      const state = readable ? 'readable' : code ?? reason;
+      if (available.get(result.app) !== state) {
+       console.log(`${at} The ${tool} tool watch (starter ${process.pid}) is ${readable ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
       }
-      available.set(seed, ok);
-      if (ok) admitted.push(result.value);
+      available.set(result.app, state);
      }
      await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
-     const detected = queueToolEvents(events, admitted);
+     const detected = queueToolEvents(events, results.map(result => result.events));
      if (detected !== events) await saveEvents(detected);
     }
     if (worker?.done) {
@@ -147,10 +153,7 @@ async function run(file) {
     }
     if (!worker && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
-      try {
-       const { apps } = await business('installations.list');
-       if (Array.isArray(apps)) health = await watchTools(apps);
-      } catch (error) { if (error.ended) throw error; }
+      if (apps) health = await watchTools(apps);
       nextHealth = Date.now() + healthMs;
      }
      if (stop.signal.aborted) break;
@@ -169,7 +172,8 @@ async function run(file) {
      const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
-     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending);
+     // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
+     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available));
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
