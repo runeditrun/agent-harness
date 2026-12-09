@@ -198,6 +198,16 @@ class ReleaseWatchTest(WatchCompany):
         self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"], VERIFY_RUN["runId"]])
         self.assertEqual(self.model_log.read_text().splitlines(), args)
 
+    def test_a_manager_can_check_one_release_itself_without_a_watch_entry(self):
+        (self.company / "release-watch.json").unlink()
+        code, output = self.run_watch(self.verify(), command=("--verify-release", REPOSITORY, TAG))
+        self.assertEqual(code, 0, output)
+        self.assertIn("green", output)
+        self.assertFalse(self.model_log.exists())
+        code, output = self.run_watch(self.verify(conclusion="failure"), command=("--verify-release", REPOSITORY, TAG))
+        self.assertEqual(code, 1, output)
+        self.assertIn("held", output)
+
     def test_a_company_without_publisher_anchors_holds_and_says_why(self):
         for policy, why in ((None, "no pass-policy.json"), ({}, "names no publisher_anchors"),
                             ({"publisher_anchors": "gone.json"}, "gone.json are missing")):

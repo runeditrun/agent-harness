@@ -36,6 +36,8 @@ this document:
 When `decision_answers` shows his Yes and `read_policy` the confirmed revision, call `app.verify_owner` for each paired
 tool so the policy reaches it, and check a read through its door. Any source without an event wake stays on the daily
 sweep.
+A tool the manager installs joins release watch by itself: the company's host adds each tool the Business lists as installed to `release-watch.json` (with the running tag as its
+baseline) within minutes of the pass's report, and a pass never edits that file.
 
 For a tool wake, take the specialist lock (`passes/.specialist-lock`) and run the named
 [specialist](../../roles/specialist.md) against the current records. It runs beside a manager pass, never behind it: an
@@ -65,6 +67,11 @@ its policy, and the host owner's jobs outside the pass.
 
 - Send no mail or messages to real people. Leave invitations, outside delivery proofs, SendGrid and Twilio alone,
   including their bindings during a roll. Keep the company's existing down-alert heartbeat.
+  The one mail door a pass may use is the relay sender of a tool it is installing, so the owner's sign-in mail works the day the tool opens:
+  `rer business call mail.sender --tool NAME --address URL --env-file FILE`, with the tool's own https address and a literal absolute file in the company's `work/`
+  (rer checks the destination and writes the settings and key there; nothing is sent). Put that file's settings in the deploy's `--env-file`. Any other form,
+  and `mail.sender.revoke`, is refused; `"mail_sender": false` in `pass-policy.json` withholds even this one, and then the runbook says the sender waits for a set-up session.
+  The guard reads the text of shell commands, so write records that name these calls with the Write or Edit tool, not a heredoc.
 - Change a live name (DNS, Worker routes, custom domains) only through `skills/cut-over/cutover.py apply` or
   `restore` for a plan the owner answered yes on Today; never call those APIs directly. Read old tools with GET or HEAD. Leave
   hosts the company marks untouched alone, including reads.
@@ -151,7 +158,9 @@ The owner asks the company's agents for something in the Business. `read_handove
 - Take a newer release only when its publisher's checks passed (a seed's catalogue row: `releasePin.tag`,
   `releaseProvenance.revision`, `releaseProvenance.gates.verify.conclusion`); a security fix on the pass that finds it,
   the rest one tool at a time, held while health fails, an incident is open, or usage is past half a daily limit.
-- Check the exact tag, signature and publisher checks. For a roll, wait for active moves to finish, then write
+- Check the exact tag, signature and publisher checks (a release the watcher did not deliver, such as a newly chosen tool's:
+  `python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME vX.Y.Z`; it exits 0 when the signed notice and its proof runs are green and
+  logs why not otherwise; the starter gives the pass the paired rer it needs). For a roll, wait for active moves to finish, then write
   `Manager restore point <pass id>: <running version>; <state restore point>; <undo>` in the runbook. Merge keeping
   `DIVERGENCE.md` changes, run touched tests and dry run. Recheck the move and deploy under the grant with
   `MANAGER_ROLL=<tool id>` and the existing safe settings. Read back the new commit, the owner's way in and the
@@ -164,6 +173,11 @@ The owner asks the company's agents for something in the Business. `read_handove
   independently pinned publisher digest and serving identity. A missing or failed match holds this tool.
   Keep the verifier and its inputs under the company's protected paths. After a serving change refresh the
   company's protected binding from the new serving readback and publisher handoff before the next roll.
+- **A deploy longer than one shell call** (a shell call ends at ten minutes; a tool with many migrations takes longer, and a call that ends mid-deploy kills it) starts
+  through `long-run.py`, which the guard reads as the deploy it starts: `MANAGER_ROLL=<tool id> ... python3 -I pack/skills/manage-on-schedule/long-run.py start <run id> -- rer business run --grant G -- rer deploy ...`
+  returns at once; `... long-run.py wait <run id> 540` waits up to nine minutes and ends with `running`, `exit N`, `stopped` or `lost`, so repeat it until it ends;
+  `status` lists runs and `stop <run id>` ends one's own group. The run's `log` is under `work/long-runs/<run id>/`; read it with the same redacting `grep` as any deploy log, then read
+  the tool back as usual. A pass that ends first writes the run id in the runbook; the next pass finds it with `status`.
 - Roll back by deploying the recorded commit from the checkout holding `.rer/deploy`, never `wrangler rollback`. An
   applied migration stays applied: roll back only to code that reads the current schema, else fix forward; never rename
   a migration applied live.

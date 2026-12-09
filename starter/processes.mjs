@@ -53,7 +53,8 @@ export async function takeLock(config) {
 // A prompt goes in on stdin, never in argv: every process of this user can read another's arguments.
 function startGroup(config, bin, args, { stdio = 'ignore', input, extraEnv = {} } = {}) {
  const primary = primaryAgent(config);
- const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, ...extraEnv };
+ // Every child gets the paired node and rer: the watcher verifies a signed release notice with them, and so can a pass that checks a release itself.
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer, ...extraEnv };
  if (!sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  if (sealed.STARTER_SEALED && config.seal?.ports) env.RER_HARNESS_SETTINGS = config.settingsFile;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
@@ -127,5 +128,5 @@ export function runSpecialists(config, events) {
 export function watchReleases(config, deferPasses = false) {
  const args = ['-I', join(skill(config), 'release-watch.py'), config.folder, primaryAgent(config).kind];
  if (deferPasses) args.push('--defer-passes');
- return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'], extraEnv: { RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer } });
+ return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'] });
 }

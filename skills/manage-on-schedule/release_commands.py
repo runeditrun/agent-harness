@@ -149,6 +149,13 @@ def inspect_invocation(words, http_mutation, context=(), tool=None):
     if executable.endswith(".sh"):
         yield from inspect_invocation(args, http_mutation, (*context, executable), tool)
         return
+    if name.startswith("python"):
+        # long-run.py starts its command on its own and returns: judge what it starts as if it ran here.
+        script = next((i for i, arg in enumerate(args) if not arg.startswith("-")), None)
+        if script is not None and Path(args[script]).name == "long-run.py" and args[script + 1:script + 2] == ["start"] and "--" in args:
+            split = args.index("--") + 1
+            yield from inspect_invocation(args[split:], http_mutation, (*context, *words[:len(words) - len(args) + split]), tool)
+        return
     if name == "rer":
         args = leading_options(args, {"--cwd"})
         prefix = words[:len(words) - len(args)]

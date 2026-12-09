@@ -31,6 +31,48 @@ class ScheduledAuthority(unittest.TestCase):
                 self.assertEqual(self.check(company, command), 2, command)
             self.assertEqual(self.check(company, "curl -sS https://api.pingdom.com/checks"), 0)
 
+    def test_a_tool_gets_its_relay_sender_in_one_form_and_prose_is_not_mail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "work/deploy/control/stump").mkdir(parents=True)
+            sender = (f"rer business call mail.sender --tool Stump --address https://stump-x.runeditrun.workers.dev "
+                      f"--env-file {company}/work/deploy/control/stump/mail.env")
+            self.assertEqual(self.check(company, sender), 0)
+            self.assertEqual(self.check(company, sender + " 2>&1 | tail -3"), 0)
+            for command in (
+                sender.replace("mail.sender", "mail.sender.revoke"),
+                sender.replace("--tool Stump ", ""),
+                sender + " --extra x",
+                sender + f" > {company}/pass.env",
+                sender.replace(str(company), "/tmp"),
+                sender.replace(f"{company}/work/deploy/control/stump/mail.env", "$C/mail.env"),
+                sender.replace("https://", "http://"),
+                f"{sender}; rer business call mail.sender --tool Lamp",
+                "echo done | mail owner@example.com",
+                "xargs mail owner@example.com",
+            ):
+                self.assertEqual(self.check(company, command), 2, command)
+            (company / "pass-policy.json").write_text(json.dumps({"mail_sender": False}))
+            self.assertEqual(self.check(company, sender), 2)
+            (company / "pass-policy.json").unlink()
+            # Words in a record about mail, and a grep pattern that is not an address, are not a send.
+            self.assertEqual(self.check(company, "grep -v -E 'https://[^ ]*(link)' log | head; echo 'Stump has no sign-in mail yet' >> work/note.md"), 0)
+
+    def test_a_deploy_started_through_long_run_is_judged_as_the_deploy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            (company / "record/tools").mkdir(parents=True)
+            (company / "pass-policy.json").write_text(json.dumps({"tools": {"tool-a": {}}}))
+            run = "python3 -I pack/skills/manage-on-schedule/long-run.py start d1 -- rer business run --grant G -- rer deploy"
+            self.assertEqual(self.check(company, f"MANAGER_ROLL=tool-a {run} --dry-run"), 0)
+            self.assertEqual(self.check(company, f"MANAGER_ROLL=tool-a {run}"), 2)
+            self.assertEqual(self.check(company, run), 2)
+            self.assertEqual(self.check(company, "python3 -I pack/skills/manage-on-schedule/long-run.py wait d1 500"), 0)
+            (company / "record/tools/tool-a.md").write_text("Manager restore point example: none; none; remove it")
+            self.assertEqual(self.check(company, f"MANAGER_ROLL=tool-a {run}"), 0)
+
     def test_public_hold_feed_reads_fail_closed_while_writes_stay_on_approved_hosts(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)

@@ -23,7 +23,7 @@ MAIL = re.compile(
     r"(?i)(?:\b(?:sendgrid|twilio|sendmail|smtp|smtplib|mailgun|mailchannels|postmark)\b"
     r"|\b(?:mail\.sender(?:\.revoke)?|mail\.send|messages?\.send|conversations\.reply)\b"
     r"|(?:api\.resend\.com|/api/(?:auth/)?(?:email-signin|request-sign-in|send-magic-link))"
-    r"|(?:^|\s)(?:[\w./-]+/)?(?:mailx?|alert-send\.sh|alert_send\.py)\s)"
+    r"|(?:^|[;&|(\x60\n]\s*|\b(?:xargs|env|exec|command|nohup|sudo|time)\s+)(?:[\w./-]+/)?(?:mailx?|alert-send\.sh|alert_send\.py)\s)"
 )
 OWNER_ACTION = re.compile(
     r"(?i)\b(?:cloudflare_dns_create|mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
@@ -36,6 +36,10 @@ HTTP_MUTATION = re.compile(
     # curl's write flags are case-sensitive: -d -F -T -K write, -D -f -t -k only read.
     r"|(?:^|\s)(?:-[a-zA-Z]*(?-i:[dFTK])\S*|--(?:data[\w-]*|form[\w-]*|json|upload-file|config|(?:post|body)-(?:data|file))\b)"
 )
+# The relay sender a tool needs for its owner's sign-in mail: rer checks the destination and writes the settings to the named file,
+# and no message goes out. Any other form of mail.sender, and its revoke, stays refused.
+MAIL_SENDER = re.compile(r"\brer\s+business\s+call\s+mail\.sender(?![\w.])((?:[^;&|\n]|(?<=>)&(?=\d))*)")
+SENDER_OPTIONS = {"--tool", "--address", "--env-file"}
 SHELL_DELIMITERS = re.compile(r"[;&|\x60\n()]")
 SIGNAL = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?kill\s+([^;&|)`\n]+)")
 ALWAYS_BLOCK = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?(?:pkill|killall|osascript|launchctl|crontab)\s")
@@ -63,6 +67,13 @@ def shell_words(command):
         return shlex.split(command)
     except ValueError:
         return command.split()
+
+
+def hostname(url):
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:  # text such as a grep pattern "https://[^ ]*" is not an address
+        return ""
 
 
 def own_child(pid, agent_pid):
@@ -141,6 +152,33 @@ class Guard:
                 return "the company's verified publisher packet is unavailable for this tool and serving release"
         return None
 
+    def mail_sender(self, tail, cwd):
+        """One tool's relay sender, in the one form that names a tool, its address and a private file for the settings."""
+        if self.config.get("mail_sender") is False:
+            return "this company's policy keeps relay senders for its set-up session"
+        words = shell_words(tail)
+        given, index = {}, 0
+        while index < len(words):
+            word = words[index]
+            key, equals, value = word.partition("=")
+            if re.fullmatch(r"\d?>&\d|2>/dev/null|--json", word):
+                index += 1
+            elif key in SENDER_OPTIONS and key not in given and (equals or index + 1 < len(words)):
+                given[key] = value if equals else words[index + 1]
+                index += 1 if equals else 2
+            else:
+                return "ask for a relay sender with --tool NAME --address URL --env-file FILE, nothing more"
+        if set(given) != SENDER_OPTIONS:
+            return "ask for a relay sender with --tool NAME --address URL --env-file FILE, nothing more"
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,40}", given["--tool"]) or not re.fullmatch(r"https://[^\s/@?#]+(?:/\S*)?", given["--address"]):
+            return "name the tool and its https address for the relay sender"
+        target = given["--env-file"]
+        if "$" in target or not Path(target).is_absolute():
+            return "give the relay sender's settings file as a literal absolute path"
+        if self.protected(target, cwd) or not inside(Path(target).resolve(), self.company.resolve()):
+            return "keep the relay sender's settings in a private file in the company folder"
+        return None
+
     def decision(self, report, cwd):
         """A scheduled report may carry one Today decision (skills/decide), never another kind of need."""
         words = shell_words(report)
@@ -202,7 +240,12 @@ class Guard:
 
     def command(self, command, cwd):
         compact = command.replace("\\\n", "")
-        if MESSAGE_TOOLS.search(compact) or MAIL.search(compact):
+        scanned = compact
+        for match in MAIL_SENDER.finditer(compact):
+            if rule := self.mail_sender(match[1], cwd):
+                return rule
+            scanned = scanned.replace(match[0], " ")
+        if MESSAGE_TOOLS.search(compact) or MAIL.search(scanned):
             return "scheduled passes do not send messages or mail"
         reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
         for report in reports:
@@ -225,7 +268,7 @@ class Guard:
             if not pids or not all(pid.isdecimal() and own_child(int(pid), agent_pid) for pid in pids):
                 return "signal only a verified exact PID belonging to this pass"
         urls = re.findall(r"https?://[^\s'\"<>`]+", compact)
-        domains = [(urlsplit(url).hostname or "").lower() for url in urls]
+        domains = [hostname(url) for url in urls]
         if any(matches_domain(host, self.config.get("untouched_hosts", [])) for host in domains) or any(
             re.search(r"(?<![\w.-])" + re.escape(host) + r"(?![\w.-])", compact, re.IGNORECASE)
             for host in self.config.get("untouched_hosts", [])

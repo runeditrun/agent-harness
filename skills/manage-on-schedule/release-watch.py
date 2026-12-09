@@ -218,6 +218,26 @@ def poll(company, agent, targets, state, defer_passes=False):
     return EXHAUSTED if waiting else int(failed)
 
 
+def verify_release(company, repository, tag):
+    """For a manager that meets a release the watcher did not deliver (a newly chosen tool): 0 when green, 1 with the reason logged."""
+    if not REPOSITORY.fullmatch(repository) or not TAG.fullmatch(tag):
+        raise ValueError("give a public owner/name repository and a stable vMAJOR.MINOR.PATCH tag")
+    try:
+        tags, peeled = remote_refs(repository, (f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"))
+    except subprocess.SubprocessError as error:
+        raise ValueError(f"could not read the publisher's tags ({type(error).__name__})") from None
+    if tag not in tags:
+        raise ValueError("the publisher has no such tag")
+    sha = peeled.get(tag, tags[tag])
+    runs = ProofRuns(company / "passes" / ".release-proof-manual.json")
+    try:
+        release = verified_release(company, {"tool": repository, "repository": repository}, tag, sha, runs)
+    except RateLimited as error:
+        raise ValueError(f"GitHub rate limit until {error}") from None
+    runs.save()
+    return 0 if release else 1
+
+
 def release_target(targets, tool, tag, sha):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
@@ -238,6 +258,8 @@ def main():
                       help="record a manager hold until a future UTC time")
     mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
                       help="record a manager's final release disposition")
+    mode.add_argument("--verify-release", nargs=2, metavar=("REPOSITORY", "TAG"),
+                      help="check one published release the way the watcher does (signed notice and its proof runs) and say why not")
     mode.add_argument("--release-ready", nargs=4, help=argparse.SUPPRESS)
     args = parser.parse_args()
     company = args.company.resolve()
@@ -249,6 +271,10 @@ def main():
             disposition = dispositions.read().get(Dispositions.key(tool, repository, tag))
             # Another manager pass may have settled or extended the hold before the runner got its lock.
             return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
+        if args.verify_release:
+            os.umask(0o077)
+            passes.mkdir(exist_ok=True)
+            return verify_release(company, *args.verify_release)
         targets = targets_at(company)
         if args.check_config:
             return 0
