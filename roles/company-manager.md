@@ -12,7 +12,7 @@ what woke you, then what is due: a tool down, a newer release, a tool not yet op
 set it up again), backups, usage, and the company's work below while today's is not in the record. Act on each Today
 answer once. Answer his requests where he asked (`request.reply`). Give the specialists' hand-ups an answer.
 
-**The company's work**: through each open tool's agent door (its `agent-surface.json` names the seat; `app.access`),
+**The company's work**: through each running tool's agent door (its `agent-surface.json` names the seat; `app.access`),
 do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the
 public waits in the tool as a draft for the owner. A door that refuses is yours to open; what a door lacks goes to its
 publisher as a `--fault`.

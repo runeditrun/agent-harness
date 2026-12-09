@@ -9,7 +9,7 @@ The company's starter wakes one pass at a time. A guard checks each command; whe
 Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
 
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
-today's is not in the record: each open tool's agent door, the week's work its seat names.
+today's is not in the record: each running tool's agent door, the week's work its seat names.
 
 **Releases.** The starter delivers a tool's release once its signed notice verifies; check one yourself with
 `python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME TAG`. Before a deploy, write
