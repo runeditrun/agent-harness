@@ -21,5 +21,9 @@ The tool live under the company's name, usable by its customers, ready for its s
 - Pair the tool so agents can work it: `app.pair`, add its `trust_env_file` values to the tool's env file and redeploy as
   before (not `--version-only`: that is for custom domains, and workers.dev tools refuse it), then `app.verify_owner` in
   the company's own Cloudflare (on Run Edit Run's hosting the platform claims the owner itself).
+- HappyToHelp mails customers once it is open and reported: `rer business call mail.mailbox --address <its workers.dev
+  address> --json > <private file>` (never to the screen). Add its settings and both secrets to the tool's env file and
+  deploy again, running the `--set-secret` step rer names. It is on when `GET <RER_MAIL_CONTROL_URL>/<RER_MAILBOX_ID>`,
+  with `MAIL_API_KEY` as bearer, answers `routeActive: true`.
 - It is open when, signed out, a customer finds the company's own page and can use it, and the owner can sign in.
   Its runbook says how to deploy, roll back and sign in.
