@@ -40,6 +40,8 @@ sweep.
 For a tool wake, take the specialist lock (`passes/.specialist-lock`) and run the named
 [specialist](../../roles/specialist.md) against the current records. It runs beside a manager pass, never behind it: an
 incident does not wait out a daily check. It reports its own Business session and leaves daily and release work to the manager.
+Because two passes can share the record, each commits only the record files it changed, by path (never `git add -A`), and
+waits a few seconds and tries again when git says another process holds the index lock.
 
 ## A pass
 
@@ -52,7 +54,7 @@ incident does not wait out a daily check. It reports its own Business session an
    backups, usage, expiries and the company's requests. Check each job's preconditions in the record. Ask what only the
    company may decide as a Today decision.
 4. Use `working` for the final Business summary with checked tool rows, running versions and short notes. Commit the
-   private record of the outcome. A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
+   private record of the outcome (your files, by path: a specialist pass may be committing beside you). A quiet pass takes one log line. Stop only your own temporary checks by exact PID.
 5. Write this pass's lines of the [daily account](#daily-account).
 
 ## Scheduled authority
