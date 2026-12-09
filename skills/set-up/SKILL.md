@@ -1,143 +1,18 @@
 ---
 name: set-up
-description: Choose, adapt and put a company's tool live in its own cloud account (or on a server it gave), filled with the company so its customers can use it, its people in, its mail working, and paired with the Business so agents can run it.
+description: Put one of the company's chosen tools live at its own address, with the company in it, its owner able to sign in, and its door paired with the Business.
 ---
 
 # set-up
 
-**Goal**: the tool live at its own address, under the company's name, usable by its customers, ready for its specialist.
-**Why**: the person did not connect agents to be handed a form; a tool that opens empty is not set up.
+The tool live under the company's name, usable by its customers, ready for its specialist.
 
-## Choose and adapt
-
-- **Choose**: a tool the person named, as named. Words with no tool: match them to the catalogue (`read_handover`'s
-  `catalogue`, or the public `run-<id>` repositories, which list more seeds) or to maintained software, and try its core
-  job on a test record first. Software that is not a seed goes in by its documented production install.
-- **rer**: one version for the session, the newest published at least 10 minutes ago (npm lists a version before it can
-  install). Inside a seed's checkout its own pinned rer runs; never edit a seed's `@runeditrun/rer` pin by hand.
-- **Clone a seed at its catalogue release** into `./<seed>` in the company folder, never under `.rer/` (its dev server
-  can refuse its own source there), and check `git rev-parse HEAD` equals the catalogue's revision before changing it.
-- **Put the company in** through the first door that holds each fact: the seed's set-up answers (`rer setup --answers
-  <0600 file>`) and deploy settings; the tool's own command, import or API; or a company migration in its own folder or
-  numbered far above the seed's, applied by the deploy. Name, time zone, offer, people, hours, brand, the company's
-  website for any check or embed, and the switch that opens it to customers. Never invent a price; say so.
-- **A code change**: the least change through the software's extension points, one intent per commit, written in
-  `DIVERGENCE.md` so a release can be taken without losing it, with a page for anything the owner must see or change.
-  Run the tests of what you touched and walk the change; leave the whole suite (`rer verify`, near an hour) to CI.
-
-## Start a local tool
-
-- Read this company's assigned `CO_PORTS` (`seal.ports` in the starter settings). Give every listener its own
-  free port from that range and bind it to `127.0.0.1`. Include the proxy, upstream and admin listeners, plus
-  any listeners opened by child processes. Port 0 is excluded. If a component cannot use an assigned port,
-  report the bind failure and keep that tool held.
-- In a sealed starter session, run assigned-port-capable seeds from the company folder with
-  `python3 -I pack/starter/tool-start.py ./<seed> setup --answers <0600 file>`. Resolve file arguments from
-  the seed checkout, as for rer run there. Use the same command with `dev` or `preview` to start the tool.
-  The helper keeps seven consecutive ports for this checkout and passes the first to rer. If the seed declares
-  extra helper listeners, put `--helpers COUNT` before the checkout on its first call. The host launcher
-  and seed's pinned rer both need assigned-port support. For the Cloudflare stack, the seed also needs its
-  version-matched Miniflare patch in the pnpm lockfile. Keep the managed tool held until those are installed.
-- In that same session, reserve each port or contiguous range for a manual listener before starting it:
-  `python3 -I pack/starter/tool-start.py reserve LOW[-HIGH]` (for example, `reserve 63260`). The installer
-  can declare existing reservations. Record the chosen ports so the next shift reuses them.
-- For standalone Vite, use `vite --host 127.0.0.1 --port P --strictPort`, replacing `P` with its assigned port.
-- For Caddy 2.10.2 in front of Vite 8.2.2, set the admin address explicitly (Caddy defaults to `localhost:2019`).
-  This Caddyfile uses example allocations only. Substitute three distinct ports from the current company's range
-  and start Vite on the upstream port. Start the proxy with `caddy run --config Caddyfile --adapter caddyfile`.
-
-  ```caddyfile
-  {
-      admin 127.0.0.1:63264
-      auto_https off
-  }
-  http://127.0.0.1:63263 {
-      bind 127.0.0.1
-      reverse_proxy 127.0.0.1:63260
-  }
-  ```
-
-- For Uptime Kuma 2.5.11, start `node server/server.js` with `UPTIME_KUMA_HOST=127.0.0.1` and
-  `UPTIME_KUMA_PORT` set to its assigned port (default 3001). Its own health check is
-  `node extra/healthcheck.js` with the same host and port.
-- Record the start command, listener assignments and user URL in the runbook. Report a local tool
-  `open: true` only after both of your own checks pass: the tool's own health check (the seed's `/health`,
-  or the tool's, such as Kuma's) and the actual app route, through the proxy if users enter through it, with
-  the expected page or API response for the user's task. Until both pass, keep it held. Inkwell served CSS
-  with HTTP 200 while its app failed to start.
-
-## Put it live
-
-- Dry run first (`rer deploy --dry-run --environment production …`), then deploy through the grant behind a 12-second
-  wait, since Cloudflare refuses D1 for the first seconds of a fresh key (`provider-http-401`, `token-scope-missing-d1`):
-  `rer business run --grant "$G" -- sh -c 'sleep 12; exec "$@"' sh rer deploy …`. Every D1 command takes the same wait.
-- **Sealed company with loopback open** (`seal.loopback: true` in the company's starter settings): use the seed's
-  normal deploy command and its own build-time render. For HappyToHelp, that runs
-  `scripts/delivery/build-inbox-shell.mjs` with Miniflare to produce `dist/client/_shell.html`. If a company runbook
-  still records `hth-shell/preload.mjs` from a loopback-closed deploy, remove that preload from the command you run.
-  Keep the managed Cloudflare bridge when the hosting grant requires it.
-- **Grant commands run side by side**: each takes its own key, so each tool's deploy goes ahead while the others run.
-  Refused while nothing changed: run it once more; refused again, report Cloudflare's own words.
-- **A grant replaced while you work** (`business_grant_unavailable`): the owner pressed Connect again and the access
-  now has a new grant. Nothing more runs under the old one: write where the step stood in the record and end the
-  session; the starter restarts on the new pairing, and the next session reads the new grant from `hand_off` and
-  resumes (rer resumes a deploy from `.rer/deploy/<env>.json`).
-- **Cut at its key's 15 minutes** (exit 143 or 137): run it again; rer resumes from `.rer/deploy/<env>.json`. Make only
-  the repair its message names (`owner-state-locked`: delete the lock once no process holds it;
-  `uncertain-migration-claim`: compare the migration's SQL with the database). Never edit `d1_migrations` or write rows
-  into a deployed database by hand.
-- **No `CLOUDFLARE_*` or `CF_*` line** in any file a command reads; the grant sets both. Set the account's workers.dev
-  subdomain under the grant before the first deploy (`workers-subdomain-missing`).
-- **Never change a Worker outside rer**: `wrangler rollback`, a setting changed by dashboard or API, or `rer deploy
-  --set-secret` with two or more names (it drops the CPU limit) make rer refuse the Worker (`owned-resource-replaced`),
-  and the owner's way in goes with it. Settings belong in the seed's deploy configuration.
-- **A free plan's daily limits are the account's**: past D1's free rows every tool in the account fails until 00:00 UTC
-  (`code: 7500`). Read the account's usage (`wrangler d1 info`, `d1 insights`) before and after each deploy and pick each
-  cron so the account stays under half of each limit. Workers Free gives a request 10 ms of CPU ("Error 1102" past it).
-- **Read it back**: `rer smoke` (seeds pinned to rer 0.2.180 or later) or `/health` naming the deployed commit, then the
-  crons and mail settings the software declares, read from the account; a miss is set again and said.
-
-## Address, mail, people, pairing
-
-- **Addresses**: start on workers.dev. A new name on the company's domain is yours (`rer business domain attach`, or
-  `cloudflare_dns_create`); moving a name customers already use is a switch (`skills/move-in`).
-- **Domain proof**: set the company's domain from its site (`business.domain.set`) if needed. Publish the returned
-  proof TXT using the granted DNS door, then call `business.domain.prove --method txt`. Use `--method cloudflare`
-  for a zone in the connected account. Read `proof.proved` and retry `txt_not_found` while DNS propagates.
-- **Mail**: provision the tool's relay sender with `mail.sender` and install its returned settings privately. For
-  confirmed subscriber mail, use the tool's subscriber relay after strong domain proof where it supports one. For
-  general customer or staff mail, set `mail.domain` with a sender on the chosen name and Workers Paid. Use a fresh mail
-  subdomain if the apex is in use. Preserve existing DMARC.
-- **Postal address**: when a tool needs it, use the address published on the company's site and fill the tool's
-  first-run answers yourself. If the site gives none and the address is required, bring one decision with the other
-  answers ready.
-- **People**: the owner, the staff with the least role each needs (they accept their own invitations), and an operator
-  account for agents. Mint the owner's way in last, into a 0600 file, and report `sign_in_door: true` where the tool has
-  one, so the person can make a fresh link themselves. Changing a tool's owner email: change the email the Business
-  signs for it in the same step, or every signed door refuses (`invalid_grant`).
-- **Pair** each supported seed with the Business. Call `app.pair`, deploy the returned trust settings through the
-  supported deploy path, then call `app.verify_owner`. If the installed version lacks the door, keep setup moving
-  and record what the specialist can use today.
-- **Verify the agent door.** Read the native owner claim and `settings.state` and `settings.code` from
-  `app.verify_owner`. Follow the actual reason. For `no-linked-installation`, check the intended pairing. For
-  `owner-not-claimed` or a claim refusal, follow the release's native owner claim path. If the owner is claimed and
-  settings are `pending` with `import-door-off`, use the installed release's documented sponsor settings path
-  only with its required role and authorized session and when company policy permits. The owner handles their
-  own sign-in and approval. See [operate](../operate/SKILL.md#business-access-readiness) for tool-specific paths.
-  Run `app.verify_owner` again after a settings change. Confirm settings are `delivered` before calling `app.access`
-  with only the scope the job needs. Record unresolved codes and continue setup that can proceed. Enabling the
-  door leaves adoption, undo and any live switch subject to their own sponsor and policy checks.
-- **Connect uptime to status and on-call** with the tools' supported deliveries. For Uptime and Lamp, set Uptime's
-  `LAMP_INTAKE_ORIGIN` to the Lamp public page's HTTPS origin in the existing private deploy settings. Take a restore
-  point and use the normal deploy command. The setting authorises the Lamp webhook destination. Create the source in
-  Lamp's Connected tools and keep the full delivery URL private. Read Uptime's effective routes and Lamp's source
-  rules before enabling the destination. An all-destinations route also selects a newly enabled webhook. A mapped
-  Lamp intake can notify operators, and a publish rule can notify subscribers. Use draft-only rules and verify the
-  delivery recipients for the exact route before connecting it. Enable the starter's paired tool watch separately.
-- **The company's own copy of the code**: `github.access.ask`; installing the GitHub App is the person's click.
-
-## Done when
-
-The tool passes `skills/prove-it` at its live address, its available door is paired, and its runbook covers start,
-deploy, rollback, backups and sign-in. Report `open: true` only when a person can use the tool. For an error tracker,
-set up the project and send its first tagged proof event yourself. Carry on with the source SDK when you have access.
+- Clone a seed at its catalogue release into `./<seed>` in the company folder. Put the company in (name, time zone,
+  offer, people, hours) through the seed's set-up answers, the tool's own import or a migration of its own. Keep any
+  code change in `DIVERGENCE.md` so the next release merges.
+- Deploy with rer under the grant: `rer business run --grant <id> -- rer deploy --environment production`.
+  Change a deployed Worker only through rer, and never rename its ids.
+- Before the first deploy, `rer business call mail.sender` gives the tool's mail settings; deploy with them.
+- Pair the tool so agents can work it: `app.pair`, deploy its returned settings, then `app.verify_owner`.
+- It is open when, signed out, a customer finds the company's own page and can use it, and the owner can sign in.
+  Its runbook says how to deploy, roll back and sign in.

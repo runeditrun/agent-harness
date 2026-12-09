@@ -64,32 +64,23 @@ seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
 pass_id="$seat-$stamp"
 if [ "$trigger" = --specialist ]; then
-  prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md, pack/roles/specialist.md,
-pack/skills/operate/SKILL.md and the scheduled authority in pack/skills/manage-on-schedule/SKILL.md.
-The company record is $record. Read the Business handover and local handover.json rules first. Use Business session $pass_id.
-Treat these starter events as identifiers and times. Use the tool's current records to work each event and report each outcome.
-Before you end, write this pass's lines of the company's daily account to passes/$pass_id.account.json as the
-Daily account section of the scheduled skill says.
+  prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md and pack/roles/specialist.md.
+The company record is $record. Use Business session $pass_id. Work each of these tool events:
 $starter_wake"
 else
   prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
-pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
-Read the local handover.json rules if present. Follow the scheduled authority, do due work and record the result.
-Before you end, write this pass's lines of the company's daily account to passes/$pass_id.account.json as the
-Daily account section of the scheduled skill says."
+pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id."
   if [ -f launch/launch-brief.md ]; then
-    prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. The scheduled authority governs Business reports."
+    prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
   fi
 fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
-Check the serving version and the company's roll conditions. For a tool that serves, roll it if the conditions hold and record the
-release's disposition with the command in the Releases section of the scheduled skill before you end the pass. A chosen tool
-that is not open is set up again under Releases in the skill. Report any durable hold in the company record."
+Take it, or hold it, as the scheduled skill says. A chosen tool that is not open yet is set up at this release."
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
   case $starter_wake in *owner_answer*)
-    prompt+=$'\n'"The person answered on Today: act on each new answer once, as pack/skills/decide/SKILL.md says, before other work." ;;
+    prompt+=$'\n'"The owner answered on Today: act on each new answer once, before other work." ;;
   esac
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac

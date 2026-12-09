@@ -1,8 +1,0 @@
-# test-form.mjs's own kit (try.mjs runs it at 1440 and 390): every item of every line must pass, and the run must never
-# print the fixture's key: it goes from reveal.html's own Copy to the form's field inside the browser.
-/reveal.html | press button "Show key" | press button "Copy" | press summary "Send a test event" | paste "Private key" | holds "Private key" | press button "Done" | fill "Title" "TEST checker 0001" | choose "Severity" "critical" | press button "Send test event" | shows "Test event accepted" | clear "Private key"
-/reveal.html | in main | press button "Show key" | press button "Copy" | press summary "Send a test event" | paste "Private key" | holds "Private key"
-# The Copy on the tool, the paste on the checker's TEST page on another origin (--page), in the same context.
-/reveal.html | press button "Show key" | press button "Copy" | open "/paste.html" | paste "DSN" | holds "DSN" | press button "Send test error" | shows "Test error accepted" | press button "Clear DSN"
-# A row's own control, named like every other row's: the press after the row's name.
-/rows.html | press button "Details: Project key" after "TEST key B" | in dialog | shows "Project key: TEST key B" | press button "Revoke key" | in main | shows "Revoked TEST key B"

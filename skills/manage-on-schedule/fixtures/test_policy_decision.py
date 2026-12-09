@@ -9,11 +9,10 @@ import unittest
 
 SKILLS = Path(__file__).resolve().parents[2]
 GUARD = SKILLS / "manage-on-schedule/pass-guard.py"
-ANSWERS = SKILLS / "decide/answers.py"
 
 
 class PolicyDecision(unittest.TestCase):
-    def test_held_proposal_then_owner_answer_once(self):
+    def test_held_proposal_then_asked_once_a_day(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)
             (company / "passes").mkdir()
@@ -36,28 +35,12 @@ class PolicyDecision(unittest.TestCase):
                 if code == 2:
                     self.assertIn('Manager scope:', result.stderr)
 
-            def ledger(*args, answers=None, code=0):
-                result = subprocess.run([sys.executable, "-IB", str(ANSWERS), directory, *args],
-                                        input=json.dumps({"decision_answers": answers or []}), text=True, capture_output=True)
-                self.assertEqual(result.returncode, code, result.stderr)
-                return json.loads(result.stdout) if result.stdout else None
-
             settings = company / "pass-policy.json"
             settings.write_text(json.dumps({"held_decisions": [need["request_id"]]}))
             guard(2)
             self.assertFalse((company / "passes/today-asks.json").exists())
             settings.unlink()
-            ledger("asked", str(need_file))
             guard(0)
             guard(0)
             self.assertEqual(len(json.loads((company / "passes/today-asks.json").read_text())), 1)
 
-            answer = {**need, "id": 7, "answer": "yes", "words": "Review policy", "default": "Review the changes."}
-            self.assertEqual(len(ledger("pending", answers=[answer])["act"]), 1)
-            for foreign in ({**answer, "policy_revision": {**binding, "owner_id": "another"}},
-                            {**answer, "answer": "always"}):
-                self.assertEqual(len(ledger("pending", answers=[foreign])["not_ours"]), 1)
-            need_file.write_text(json.dumps({**need, "policy_revision": {**binding, "based_on": 2}}))
-            ledger("asked", str(need_file), code=3)
-            ledger("acted", need["class"], need["request_id"], "yes", "Verified the signed revision")
-            self.assertEqual(ledger("pending", answers=[answer])["act"], [])

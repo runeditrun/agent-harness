@@ -11,10 +11,9 @@ import subprocess
 import sys
 from urllib.parse import urlsplit
 
-# The hook runs in isolated mode. Only add the two harness module directories.
+# The hook runs in isolated mode. Only add this folder.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "decide"))
 from policy_revision import valid_binding
 from release_commands import release_mutations
 
@@ -180,7 +179,7 @@ class Guard:
         return None
 
     def decision(self, report, cwd):
-        """A scheduled report may carry one Today decision (skills/decide), never another kind of need."""
+        """A scheduled report may carry one Today decision, never another kind of need."""
         words = shell_words(report)
         values = [w[len("--need="):] if w.startswith("--need=") else words[i + 1]
                   for i, w in enumerate(words) if (w == "--need" and i + 1 < len(words)) or w.startswith("--need=")]

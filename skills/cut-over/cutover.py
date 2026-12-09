@@ -3,7 +3,7 @@
 
   cutover.py plan     --hostname H --zone Z --worker W --path /health --expect TEXT --primary-domain D --out DIR/plan.json
   cutover.py rehearse --plan P --label L      disposable copy of the name: switch, check, restore, remove
-  cutover.py ask      --plan P                write the Today decision bound to the plan's digest (skills/decide asks it)
+  cutover.py ask      --plan P                write the Today decision bound to the plan's digest
   cutover.py apply    --plan P                on that decision's yes only; resumes after an interruption
   cutover.py restore  --plan P                the way back; safe to repeat
   cutover.py status   --plan P
@@ -291,7 +291,7 @@ def rehearse(cf, plan, plan_path, label):
 
 
 def ask(plan, plan_path):
-    """Write the plan's Today decision; the agent records and reports it the decide way (ledger, daily cap, guard)."""
+    """Write the plan's Today decision; the agent reports it with --need @file (daily cap, guard)."""
     if "authority" in plan or not plan.get("grant_binding"):
         raise Refused("make a new plan bound to this credential before asking")
     rehearsal = plan.get("rehearsal") or {}
@@ -307,8 +307,7 @@ def ask(plan, plan_path):
     need_file = Path(plan_path).parent / f"need-{plan['digest'][:16]}.json"
     need_file.write_text(json.dumps(need, indent=1) + "\n")
     say(json.dumps({"request_id": need["request_id"], "need_file": str(need_file),
-                    "then": ["python3 -I pack/skills/decide/answers.py RECORD asked " + str(need_file),
-                             f"rer business call session.report --session <session> --state working "
+                    "then": [f"rer business call session.report --session <session> --state working "
                              f"--words 'Ready to move {host}; waiting for your yes on Today.' --need @{need_file}"]}))
 
 
