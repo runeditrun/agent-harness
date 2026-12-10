@@ -46,11 +46,12 @@ The tool live under the company's name and doing its main job from the first tim
   done, hand back with the managed customer mail route pending. The manager reads it at close-out. Keep replies
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
-- Use the paired door for the first real work, with the company's handover, site and record as your facts.
-  For `app.access`, use the `installations.list` app id and the scopes from `agent-surface.json`. Write and read back
-  what the owner should find, such as checks for its real endpoints or help drafts about its actual product.
-  Leave customer sends, owner sign-ins, payments and public publishing with the owner. Hand back a refused
-  operation with the seed's exact answer and what work is waiting on it.
+- Save the tool's first real company work through its paired door, using the handover, site and record.
+  Ask `app.access` for the `installation_id` from `installations.list` and the `agent-surface.json` scopes for
+  saving and reading that work. Give each write an `idempotency_key` and keep it on retry.
+  Read the saved work back through the paired door and say where the owner can find it.
+  Leave customer sends, owner sign-ins, payments and public publishing with the owner. If blocked, hand back
+  the exact request and refusal and who can fix it.
 - Report `open: true` once the signed-out customer path is usable, the owner claim and agent door read work, and
   you have made the first contribution or recorded what prevents it. Include the release's `sign_in_path` when
   declared. Set `sign_in_door: true` once the claim is verified and the release supports first-owner sign-in.

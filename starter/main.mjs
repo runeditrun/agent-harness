@@ -252,7 +252,7 @@ async function run(file) {
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
      const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
-     if (firstManagement) reasons.push('First management after setup: read back the company work each tool started and finish what is available');
+     if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
