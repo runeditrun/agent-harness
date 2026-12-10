@@ -29,6 +29,7 @@ The tool live under the company's name, usable by its customers, ready for its s
   bearer says whether it is on (`routeActive: true`); a route still off a minute after that is reported with its answer.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
 - It is open when, signed out, a customer finds the company's own page and can use it, and the owner can sign in.
+  Report `open: true` only on that check and a door call that worked, never because no step is left.
   Its runbook says how to deploy, roll back and sign in. Once `rer signin --environment <environment>` works, every
   tool list reports it with `sign_in_door: true` and its release's `sign_in_path`: his Business makes the link when he
   presses Sign in, so never make or send one.
