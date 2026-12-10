@@ -47,7 +47,7 @@ The tool live under the company's name and doing its main job from the first tim
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
 - Use the paired door for the first real work, with the company's handover, site and record as your facts.
-  `agent-surface.json` names the operations and scopes to request through `app.access`. Write and read back
+  For `app.access`, use the `installations.list` app id and the scopes from `agent-surface.json`. Write and read back
   what the owner should find, such as checks for its real endpoints or help drafts about its actual product.
   Leave customer sends, owner sign-ins, payments and public publishing with the owner. Hand back a refused
   operation with the seed's exact answer and what work is waiting on it.
