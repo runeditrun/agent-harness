@@ -7,8 +7,9 @@ do the company's work, for its customers and its growth; keeping them running is
 company's facts and point it to `skills/set-up` and the verified `owner_email` in `read_handover`. If a tool lacks
 a required approved mailbox, record what it waits on and keep the others moving. Each helper starts the tool's
 main job with real company work as part of setup. At each hand-back, start the joins that can use that tool
-while the other helpers work. Give Uptime Lamp's verified public page origin as `LAMP_INTAKE_ORIGIN` so their join
-can draft incidents from the company's checks. Verify new connections by reading their state. Handle the shared
+while the other helpers work. Bind Lamp's verified public page origin as `LAMP_INTAKE_ORIGIN` in Uptime's deploy
+settings so the paired tools can route the company's checks to private incident drafts. Verify new connections
+by reading their state. Handle the shared
 domain, the on-call join and the move from the old tools (subscribers arrive subscribed and the old tool stays readable).
 
 At close-out, read HappyToHelp's pending managed mail route once: `GET <RER_MAIL_CONTROL_URL>/<RER_MAILBOX_ID>`

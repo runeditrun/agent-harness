@@ -33,24 +33,20 @@ The tool live under the company's name and doing its main job from the first tim
   submitting the page. During setup, leave every sign-in link unissued: skip `rer signin` (including `--mail`),
   sign-in forms and confirmation links. If the claim door is missing or refuses, record its exact answer and
   report the gap to the seed publisher or platform. Keep the runbook's normal owner sign-in instructions.
-- Read the release's health endpoint and customer page signed out. Use `app.access` and a read action through the
-  agent door. Keep checks quiet: skip **Send test error**, sample ingest, form submissions, test alerts and other
-  actions that can notify.
-  In Spool, use `spool.projects.list` to verify the configured project. When a release and build are registered,
-  its quiet intake check can verify the key and receiver. Real application traffic proves capture from the app.
-  Record unproved checks in the runbook and flag any that affect readiness in
-  the structured tool report. Report missing quiet checks to the publisher. Keep the tool's real mail and alert settings.
+- Read the release's health endpoint and customer page signed out. Keep verification quiet. In Spool, connect
+  the company's project and use its quiet intake check for a registered release and build. Record the receipt
+  and what still needs real application traffic to prove.
 - HappyToHelp, once paired: `rer business call mail.mailbox --address <its workers.dev address> --json > <private
   file>` (never to the screen). Add its settings and both secrets to the env file and apply them with `rer deploy
   --set-secret <their names>`, which builds nothing. Once the secrets are accepted and your other tool work is
   done, hand back with the managed customer mail route pending. The manager reads it at close-out. Keep replies
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
-- Use the paired door for the first real work, with the company's handover, site and record as your facts.
-  For `app.access`, use the `installations.list` app id and the scopes from `agent-surface.json`. Write and read back
-  what the owner should find, such as checks for its real endpoints or help drafts about its actual product.
-  Leave customer sends, owner sign-ins, payments and public publishing with the owner. Hand back a refused
-  operation with the seed's exact answer and what work is waiting on it.
+- Start the tool's real work from the company's handover, site and record. For `app.access`, pass the catalogue
+  `listing` as `--seed` and the paired row's `installation_id` as `--installation-id` from `installations.list`.
+  Use the scopes from `agent-surface.json` and call the returned `resource` with the grant. Read back what the owner
+  should find, including company work seeded by setup. Leave customer sends, owner sign-ins, payments and public
+  publishing with the owner. Record an exact refusal, who can fix it and what work is waiting.
 - Report `open: true` once the signed-out customer path is usable, the owner claim and agent door read work, and
   you have made the first contribution or recorded what prevents it. Include the release's `sign_in_path` when
   declared. Set `sign_in_door: true` once the claim is verified and the release supports first-owner sign-in.
