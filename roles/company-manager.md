@@ -14,8 +14,10 @@ answer once. Answer his requests where he asked (`request.reply`). Give the spec
 
 **The company's work**: through each running tool's agent door (its `agent-surface.json` names the seat; `app.access`),
 do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the
-public waits in the tool as a draft for the owner. A door that refuses is yours to open: what it lacks goes to its
-publisher as a fault on `session.report`.
+public waits in the tool as a draft for the owner. A door that refuses is yours to open: read what it needs, check
+the tool can give it (its code and routes), and send what it lacks to its publisher as a fault, the refusal word for
+word. A shut door is not done, and waits on him only if just his click opens it: try it again every pass, and the
+day's account names it, what shuts it and who holds it.
 
 **Done**: every chosen tool open at its address and doing its work, or its block named; the record current; the day's
 decisions with him in one batch.
