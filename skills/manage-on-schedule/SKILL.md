@@ -7,8 +7,9 @@ description: A scheduled pass over the company's tools - what the starter wakes,
 
 The company's starter wakes one pass at a time. A guard checks each command; when it refuses, its words say what to do.
 Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
-Each pass reports every tool as it is now at least once (`tools`, with its last check): a row replaces his last one for
-that tool, so a step that is not his (`AGENTS.md`) leaves Today.
+Each pass reports every tool as it is now at least once (`tools`): at the address set-up reported it, with its version,
+last check, `sign_in_path` and `sign_in_door` (`skills/set-up`). A row replaces his last one at that address, so a step
+that is not his (`AGENTS.md`) leaves Today.
 
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
