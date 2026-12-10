@@ -69,7 +69,9 @@ The company record is $record. Use Business session $pass_id. Work each of these
 $starter_wake"
 else
   prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
-pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id."
+pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
+If $record/manager-jobs.md exists, read it on its own through the end at the start of this pass.
+Take up each open job and record its outcome or wait as the scheduled skill says, whatever woke you."
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
   fi

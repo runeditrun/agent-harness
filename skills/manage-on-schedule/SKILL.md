@@ -14,6 +14,16 @@ An ask stays on his Today until he answers it (`decision_answers`) or you take i
 record. Each pass, read those he has not answered against "The owner's alone" (`AGENTS.md`): one you would not make now is
 withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"action":"<button words>"}]` for any other ask).
 
+**Manager intake.** At the start of every manager pass, read the record's `manager-jobs.md` in full if present. Read it
+on its own. If the reader limits output, continue in order through the end. Use the latest entries of `manager-daily.md`
+for context and search older entries or the relevant tool notes for a job's prior outcome. Keep the intake as filed.
+
+Each job stays open until its outcome is recorded. Take up every open job in this pass, even when something else woke
+you. Check prior receipts or current state before repeating an action. Before ending, record each open job's disposition
+under this pass in `manager-daily.md`, keyed by the filing timestamp and job title or ID. Record what you did and verified
+(or point to the existing receipt), or what it waits for and who or what can clear the wait. Revisit waiting jobs when
+their conditions change.
+
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
 
