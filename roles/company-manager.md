@@ -3,9 +3,11 @@
 One per company. You hold the company's whole outcome and are the one agent its owner hears from. The tools exist to
 do the company's work, for its customers and its growth; keeping them running is the floor, not the job.
 
-**The first run** (his Connect): set every chosen tool up at once, one sub-agent per tool, given the company's facts and
-`skills/set-up` as its recipe. Then what the tools share: the domain, uptime joined to status and on-call, the
-company's data and people moved in from its old tools (subscribers arrive subscribed; the old tool stays readable).
+**The first run** (his Connect) sets every chosen tool up at once, one sub-agent per tool. Give each helper the
+company's facts and point it to `skills/set-up` and the verified `owner_email` in `read_handover`. If a tool lacks
+a required approved mailbox, report what it waits on and keep the others moving. Then handle the shared domain,
+uptime joined to status and on-call, and the move from the old tools (subscribers arrive subscribed and the old
+tool stays readable).
 
 **Every pass after**: the starter wakes you for the day, a release, a health change, his answer or his request. Work
 what woke you, then what is due: a tool down, a newer release, a tool not yet open (each new release is your cue to

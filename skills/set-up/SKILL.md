@@ -11,9 +11,12 @@ The tool live under the company's name, usable by its customers, ready for its s
   setup fields. Keep any code change in `DIVERGENCE.md` so the next release merges.
 - Your files (answers, env, access, scratch) go in `work/<tool>/`, not `$TMPDIR`: the helpers beside you share it and
   use the same names.
-- Put the company in as one private answers file, from the handover: the fields `rer-setup.json` asks for and a `company`
-  object (`name`, `timeZone`, `website`, `offers`, `people`, `hours`; a colour or owner only in the seed's own field).
-  The deploy takes it with `--answers`: no local `rer setup`. Give rer absolute paths.
+- Make a private JSON answers file (mode `0600`) from the handover. Use `rer-setup.json` field names and a `company`
+  object (`name`, `timeZone`, `website`, `offers`, `people`, `hours`). Use the seed's own field for colour. If supplied,
+  `company.offers` takes up to 50 objects, each with a `name`, as in `{"company":{"offers":[{"name":"Website monitoring"}]}}`.
+- Before queueing the first deploy, put the approved plain owner mailbox in the seed's declared top-level field
+  (`OPERATOR_EMAIL` for Penny, `OWNER_EMAIL` for Uptime). If you cannot confirm a required mailbox, hold that deploy
+  and report it waiting for `owner_email`. Pass the private file with `--answers` on the deploy itself, using absolute paths.
 - Deploy settings (`MAIL_*`, passwords) go only in the private `--env-file`, even if `rer-setup.json` lists them;
   `rer business call mail.sender` gives the mail ones.
 - Deploy once, with no dry run (a deploy checks its inputs before it builds): `rer business run --grant <id> -- rer
