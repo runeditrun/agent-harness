@@ -13,6 +13,8 @@ const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs =
 const terminal = new Set(['finished', 'stopped', 'waiting']);
 const busy = 75, exhausted = 76, restart = 77;
 const handoverWakes = new Set(['owner_answer', 'new_work']);
+// A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
+const tellLimitMs = 20 * 60_000;
 
 async function poolReadyAt(config) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
@@ -68,7 +70,7 @@ async function run(file) {
  if (previous?.closedDoors) previous = { ...previous, closedDoors: [] };
  // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
  // event starts while a routine manager pass runs instead of queuing behind it.
- let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs;
+ let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -220,6 +222,15 @@ async function run(file) {
      const untilReady = readyAt - Date.now();
      if (untilReady > 0) {
       pollDelay = Math.min(pollDelay, untilReady);
+      // Every connection is out of quota: the Business says so once, with the time work starts again.
+      if (untilReady > tellLimitMs && readyAt !== toldLimit) {
+       const until = new Date(readyAt).toISOString();
+       try {
+        await report(`agent-limits-${Math.round(readyAt / 1000)}`, 'waiting', `Every AI account this company may use is at its limit. Work starts again by itself on ${until.slice(0, 10)} at ${until.slice(11, 16)} UTC.`);
+        toldLimit = readyAt;
+        console.log(`${new Date().toISOString()} Every agent connection is at its limit until ${until}.`);
+       } catch (error) { if (error.ended) throw error; }
+      }
       // Keep polling public release metadata on schedule while every agent is cooling down.
       if (!worker && !setup && watchConfigured && Date.now() >= nextRelease) {
        nextRelease = Math.min(Date.now() + releaseMs, readyAt);

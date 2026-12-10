@@ -100,7 +100,7 @@ def esc(path):
     return re.sub(r'([.\[\](){}*+?^$|\\])', r'\\\1', path)
 
 
-def resolve(path, home):
+def resolve(path, homes):
     """The symlinks met on the way to an executable (literals) and the folder its versions live in (subpath)."""
     links, parts, current = [], path.strip('/').split('/'), '/'
     for _ in range(40):
@@ -116,7 +116,8 @@ def resolve(path, home):
     root = os.path.dirname(real)
     if os.path.basename(root) == 'bin':  # <versions>/<runtime>/bin/<exe>: every runtime of that kind, so an update keeps working
         root = os.path.dirname(os.path.dirname(root))
-    return [link for link in links if inside(link, home)], root if inside(root, home) else None
+    return ([link for link in links if any(inside(link, home) for home in homes)],
+            root if any(inside(root, home) for home in homes) else None)
 
 
 def program_reads(path, home, account, folder):
@@ -124,7 +125,7 @@ def program_reads(path, home, account, folder):
     real = os.path.realpath(path)
     if inside(real, folder) or inside(real, HARNESS):
         return [], None
-    links, root = resolve(path, home)
+    links, root = resolve(path, (home, account))
     if root and any(root == p or inside(p, root) for p in (home, account, folder)):
         refuse(f'{path} lives in a folder that holds the home or the company ({root}); install it in its own folder')
     return links, root
@@ -138,36 +139,53 @@ def parents(path):
     return out
 
 
-def claude_connection(config, env, folder):
-    """Select the seal's single executable and Claude home before creating anything outside the seal."""
+def connections(config, env, folder, home):
+    """What the seal opens for the agent connections, checked from the settings (which nothing inside writes) before
+    anything is made outside the seal: one executable per kind, each Claude home (the sign-in home's or the company's),
+    and each Codex connection's folder in .seal with the one sign-in file its `auth` names."""
     agents = config.get('agent')
     pool = isinstance(agents, list)
     if not pool:
         agents = [agents]
-    if not agents or any(not isinstance(a, dict) or a.get('kind') != 'claude' for a in agents):
-        refuse('the sealed start requires one or more Claude Code connections')
-    agent_bin = safe(agents[0].get('bin'), 'agent.bin')
-    # The profile opens at most the same single external home as a legacy connection. Extra homes must
-    # already be accessible within the company. Never inspect their settings outside the seal.
-    agent_home = env.get('CLAUDE_CONFIG_DIR')
-    if pool and agent_home is None:
-        agent_home = agents[0].get('home')
-    agent_home = safe(agent_home, 'the sealed Claude home')
-    if pool and os.path.realpath(agent_home) != agent_home:
-        refuse('the sealed Claude home must not pass through a symlink')
+    if not agents or any(not isinstance(a, dict) or a.get('kind') not in ('claude', 'codex') for a in agents):
+        refuse('the sealed start requires Claude Code or Codex connections')
+    if not pool and agents[0]['kind'] != 'claude':
+        refuse('a Codex connection belongs in a list of connections')
+    binaries, claude_homes, codex = {}, [], []
     for agent in agents:
+        kind, binary = agent['kind'], agent.get('bin')
+        if binary is None and os.path.basename(binaries.get(kind, '')) == kind:
+            binary = binaries[kind]
+        binary = safe(binary, 'agent.bin')
+        if binaries.setdefault(kind, binary) != binary:
+            refuse(f'all sealed {kind} connections must use the same executable')
         if pool and (not isinstance(agent.get('model'), str) or not agent['model'].strip()):
             refuse('each sealed agent connection must name a model')
-        binary = agent.get('bin')
-        if binary != agent_bin and not (binary is None and os.path.basename(agent_bin) == 'claude'):
-            refuse('all sealed agent connections must use the same Claude executable')
-        path = safe(agent.get('home') if pool else agent.get('home') or agent_home, 'agent.home')
-        if path != agent_home:
-            if not inside(path, folder):
-                refuse('additional sealed Claude homes must be inside the company folder')
-            if os.path.realpath(path) != path or not os.path.isdir(path):
-                refuse('a company-local Claude home must be an existing folder without symlinks')
-    return agent_bin, agent_home
+        if kind == 'codex':
+            codex.append(codex_connection(agent, folder, home))
+            continue
+        path = safe(agent.get('home') if pool else env.get('CLAUDE_CONFIG_DIR') or agent.get('home'), 'the sealed Claude home')
+        if not (inside(path, home) or pool and inside(path, folder)):
+            refuse('a sealed Claude home must be a Claude folder in the sign-in home or the company')
+        if os.path.realpath(path) != path or not os.path.isdir(path):
+            refuse('a sealed Claude home must be an existing folder without symlinks')
+        claude_homes.append(path)
+    return binaries, list(dict.fromkeys(claude_homes)), codex
+
+
+def codex_connection(agent, folder, home):
+    """Codex writes its sessions and state in its home, so that is the company's own .seal/codex-<name>; only the host's
+    sign-in file is linked into it. Codex follows the link and replaces that file when it renews its sign-in."""
+    path = safe(agent.get('home'), 'agent.home')
+    if os.path.dirname(path) != os.path.join(folder, '.seal') or not re.fullmatch(r'codex-[A-Za-z0-9_-]+', os.path.basename(path)):
+        refuse('a sealed Codex home is <company>/.seal/codex-<name>')
+    auth = safe(agent.get('auth'), 'agent.auth')
+    if os.path.basename(auth) != 'auth.json' or not inside(auth, home) or inside(auth, folder) or os.path.realpath(auth) != auth:
+        refuse('agent.auth must name an auth.json in the sign-in home, outside the company and without symlinks')
+    info = os.lstat(auth)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+        refuse('agent.auth must be a file of this user\'s with one name')
+    return path, auth
 
 
 def main(argv):
@@ -192,20 +210,17 @@ def main(argv):
     if os.path.realpath(harness) != HARNESS:
         refuse('the settings must name the harness this seal.py belongs to')
     env = config.get('env') or {}
-    agent_bin, agent_home = claude_connection(config, env, folder)
     home = safe(env.get('HOME'), 'env.HOME')  # the home the agent signs in under; the account's own home is closed too
     if os.path.realpath(home) != home or not os.path.isdir(home) or os.lstat(home).st_uid != os.getuid():
         refuse('env.HOME must be a folder this user owns')
+    binaries, claude_homes, codex = connections(config, env, folder, home)
     if not inside(folder, home) and not inside(folder, account):
         refuse('the company folder must be inside this user\'s home')
     if any(p == HARNESS or inside(p, HARNESS) for p in (folder, home, account)):
         refuse('the harness must not hold the company folder or the home')
     keychains = os.path.realpath(os.path.join(account, 'Library', 'Keychains'))
-    local_pool_home = isinstance(config['agent'], list) and inside(agent_home, folder)
-    if not (inside(agent_home, home) or local_pool_home) or os.path.islink(agent_home) or not os.path.isdir(agent_home):
-        refuse('the sealed Claude home must be an existing Claude folder in the sign-in home or company')
     node, rer = safe(config.get('node'), 'node'), safe(config.get('rer'), 'rer')
-    for path in (node, agent_bin):
+    for path in (node, *binaries.values()):
         if not os.access(path, os.X_OK):
             refuse(f'{path} is not executable')
     if not inside(os.path.realpath(rer), folder) and not inside(os.path.realpath(rer), HARNESS):
@@ -252,7 +267,8 @@ def main(argv):
     # The agent's program reaches PATH through a link in the company, not through its own folder: that folder (such as
     # ~/.local/bin) often holds other programs the seal closes, and a program found by name there (execvp) stops at it.
     bin_fd = private_dir('bin', seal_fd)
-    point_link(agent_bin, os.path.basename(agent_bin), bin_fd)
+    for binary in binaries.values():
+        point_link(binary, os.path.basename(binary), bin_fd)
     point_link(os.path.join(HERE, 'bin', 'mktemp'), 'mktemp', bin_fd)
     # The children's HOME: the company's own, so the tools that keep files in ~ (npm's cache, wrangler, gh and the rest)
     # work and keep them in the company. Its Library/Keychains is a link to this user's keychain folder, the one place the
@@ -260,6 +276,10 @@ def main(argv):
     home_fd = private_dir('home', seal_fd)
     library_fd = private_dir('Library', home_fd)
     point_link(keychains, 'Keychains', library_fd)
+    for path, auth in codex:
+        codex_fd = private_dir(os.path.basename(path), seal_fd)
+        point_link(auth, 'auth.json', codex_fd)
+        os.close(codex_fd)
     for fd in (library_fd, home_fd, bin_fd, seal_fd, company):
         os.close(fd)
 
@@ -267,7 +287,7 @@ def main(argv):
     for link in {os.path.join(home, 'Library', 'Keychains'), os.path.join(account, 'Library', 'Keychains')} - {keychains}:
         if os.path.islink(link):
             reads.append(f'(literal "{link}")')
-    for path in (node, agent_bin):
+    for path in (node, *binaries.values()):
         links, root = program_reads(path, home, account, folder)
         reads += [f'(literal "{link}")' for link in links]
         if root:
@@ -277,14 +297,24 @@ def main(argv):
         reads.append(f'(subpath "{safe(HARNESS, "the harness")}")')
         opened.append(HARNESS)
     slug = re.sub(r'[^A-Za-z0-9]', '-', folder)
-    agent_read = [f'(literal "{os.path.join(agent_home, n)}")' for n in AGENT_FILES]
-    opened += [os.path.join(agent_home, 'projects', slug)]
+    agent_read = [f'(literal "{os.path.join(claude, n)}")' for claude in claude_homes for n in AGENT_FILES]
+    projects = [os.path.join(claude, 'projects', slug) for claude in claude_homes]
+    # Claude renews its sign-in (it lasts hours) only while it holds its lock folders in that home; the new sign-in goes
+    # to the keychain.
+    renewals = [rule for claude in claude_homes for rule in (
+        f'(regex #"^{esc(claude)}/\\.(oauth_refresh|storage-write)\\.lock(\\..*)?$")', f'(literal "{claude}.lock")')]
+    opened += projects
+    # The sign-in file in the host's Codex home, the lock Codex holds to renew it and the temporary file it renames over
+    # it; nothing else of that home.
+    sign_ins = [rule for _, auth in codex for rule in (
+        f'(literal "{auth}")', f'(literal "{auth}.lock")', f'(regex #"^{esc(os.path.dirname(auth))}/\\.auth-[A-Za-z0-9]+$")')]
     def reachable(entry):  # a PATH folder the seal keeps open: outside both homes, or inside what is opened above
         real = os.path.realpath(entry)
         return not any(real == h or inside(real, h) for h in (home, account)) or any(real == o or inside(real, o) for o in opened)
     child_path = ':'.join(dict.fromkeys([sealed_bin, *(e for e in str(env.get('PATH') or '').split(':') if e.startswith('/') and reachable(e)),
                                          os.path.dirname(node), '/usr/bin', '/bin', '/usr/sbin', '/sbin']))
-    stat_only = {p for o in opened for p in parents(o)} | {agent_home, os.path.join(agent_home, 'projects')}
+    stat_only = {p for o in [*opened, *(auth for _, auth in codex)] for p in parents(o)}
+    stat_only |= {p for claude in claude_homes for p in (claude, os.path.join(claude, 'projects'))}
     for fd in (0, 1, 2):  # the service's own stdio files: Node stops at start when it cannot stat one (writes go through the open file)
         try:
             if stat.S_ISREG(os.fstat(fd).st_mode):
@@ -306,7 +336,9 @@ def main(argv):
         '@LOOPBACK@': LOOPBACK_RULES if loopback else '; (loopback closed: seal.loopback is not set)',
         '@READ@': '\n  '.join(reads) or '(literal "/dev/null")',
         '@PARENTS@': '\n  '.join(f'(literal "{safe(p, p)}")' for p in stat_only),
-        '@AGENT_READ@': '\n  '.join(agent_read), '@AGENT_HOME@': agent_home, '@SLUG@': slug,
+        '@AGENT_READ@': '\n  '.join(agent_read) or '(literal "/dev/null")',
+        '@PROJECTS@': '\n  '.join([*(f'(subpath "{p}")' for p in projects), *renewals]) or '(literal "/dev/null")',
+        '@SIGN_INS@': '\n  '.join(sign_ins) or '(literal "/dev/null")',
         '@SETTINGS@': settings, '@SETTINGS_DIR@': settings_dir, '@HARNESS@': HARNESS,
         '@FIXED@': '\n  '.join(f'(literal "{p}")' for p in fixed) or '(literal "/dev/null")',
     }
@@ -321,7 +353,7 @@ def main(argv):
     model = None
     if isinstance(config['agent'], dict):
         try:
-            model = json.load(open(os.path.join(agent_home, 'settings.json'))).get('model')
+            model = json.load(open(os.path.join(claude_homes[0], 'settings.json'))).get('model')
         except (OSError, ValueError, AttributeError):
             pass
     # main.mjs passes these to every child over its settings' env (processes.mjs), so no child reads the owner's logins.

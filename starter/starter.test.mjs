@@ -82,3 +82,33 @@ process.stdout.write(JSON.stringify(answers[tool] ?? { ok: true }));
  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
  assert.ok(calls.every(([tool, ...rest]) => tool !== 'session.report' || !/finished|stopped/.test(rest.join(' '))));
 });
+
+test('a company whose every agent connection is at its limit says so once in the Business, with the time it starts again', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-limited-'));
+ t.after(() => rm(root, { recursive: true, force: true }));
+ await writeFile(join(root, 'rer.mjs'), `import { appendFileSync } from 'node:fs';
+const [, , , , tool, ...args] = process.argv;
+appendFileSync(${JSON.stringify(join(root, 'calls.jsonl'))}, JSON.stringify([tool, ...args]) + '\\n');
+process.stdout.write(JSON.stringify(tool === 'read_handover' ? { stopped: false, sessions: [], wake: [], hand_off: [], wanted: [] } : { apps: [] }));
+`);
+ const folder = join(root, 'company');
+ await mkdir(join(folder, 'passes'), { recursive: true, mode: 0o700 });
+ const reset = Math.floor(Date.now() / 1000) + 86_400;
+ await writeFile(join(folder, 'passes', '.agent-limits.json'), JSON.stringify({ 'claude:/homes/one': reset, 'codex:/homes/two': reset + 3600 }));
+ const settings = join(root, 'starter.json');
+ await writeFile(settings, JSON.stringify({ folder, harness: fileURLToPath(new URL('..', import.meta.url)),
+  agent: [{ kind: 'claude', home: '/homes/one', model: 'one' }, { kind: 'codex', home: '/homes/two', model: 'two' }],
+  node: process.execPath, rer: join(root, 'rer.mjs'), origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH } }), { mode: 0o600 });
+ const starter = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+  fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+ const exited = new Promise(resolve => starter.once('close', resolve));
+ t.after(() => starter.kill('SIGKILL'));
+ const calls = async () => (await readFile(join(root, 'calls.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+ for (let i = 0; i < 200 && (await calls()).filter(([tool]) => tool === 'read_handover').length < 4; i++) await new Promise(r => setTimeout(r, 50));
+ starter.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ const reports = (await calls()).filter(([tool]) => tool === 'session.report').map(row => row.join(' '));
+ assert.equal(reports.length, 1);
+ assert.match(reports[0], /--state waiting/);
+ assert.ok(reports[0].includes(new Date(reset * 1000).toISOString().slice(0, 10)));
+});

@@ -92,6 +92,10 @@ def run(settings, prefix, command):
             for var in HOME_KEY.values():
                 env.pop(var, None)
             env[HOME_KEY[kind]] = home
+        if kind == "codex" and env.get("STARTER_SEALED"):
+            # Codex syncs macOS preferences at start through an agent the seal closes; this has CoreFoundation read the
+            # files itself, under the seal's own file rules.
+            env["__CFPREFERENCES_AVOID_DAEMON"] = "1"
         binary = agent.get("bin") or shutil.which(kind, path=env["PATH"])
         if not binary or not os.path.isabs(binary):
             raise ValueError("agent binary must resolve to an absolute path")

@@ -135,12 +135,18 @@
 (allow file-read-metadata
   @PARENTS@)
 
-; The agent's home: its managed policy files (read only) and this company's conversation folder. Its account file,
-; settings, hooks, instructions, skills, plugins, other conversations, history and session records stay closed.
+; Each Claude home of the company's connections: its managed policy files (read only), this company's conversation
+; folder, and the lock folders Claude holds while it renews that home's sign-in (without it a sign-in that expired while
+; nobody used the home answers 401 for good). Its account file, settings, hooks, instructions, skills, plugins, other
+; conversations, history and session records stay closed.
 (allow file-read*
   @AGENT_READ@)
 (allow file-read* file-write*
-  (subpath "@AGENT_HOME@/projects/@SLUG@"))
+  @PROJECTS@)
+; Each Codex connection's sign-in file, and what Codex writes beside it to renew the sign-in (its lock and the temporary
+; file it renames over it). The rest of that Codex home stays closed: the company's Codex home is its own folder in .seal.
+(allow file-read* file-write*
+  @SIGN_INS@)
 
 ; Closed again inside the company: what runs outside the seal or decides it. The settings and the service receipt beside
 ; them, the harness, the launcher folder (launch/), the files the launcher sources or the host writes (ENV.sh,
