@@ -224,8 +224,7 @@ def main(argv):
         # A bind rule names a port only, never an address: listening on the own ports is allowed on every interface.
         port_rules.append('(allow network-bind\n  ' + '\n  '.join(f'(local ip "*:{p}")' for p in own) + ')')
 
-    # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach, and
-    # a short temp folder, the company's TMPDIR: sockets need a short path (Chromium's, rer's job, server and policy sockets).
+    # The company's seal scaffold, made outside the seal: config files that keep the owner's logins out of default reach.
     scaffold, sealed_bin = os.path.join(folder, '.seal'), os.path.join(folder, '.seal', 'bin')
     company = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     private(folder, 'the company folder', info=os.fstat(company))
@@ -234,9 +233,18 @@ def main(argv):
         os.close(private_dir(name, seal_fd))
     for name in ('gitconfig', 'npmrc'):
         private_file(name, seal_fd)
-    tmp = f'/private/tmp/rer-seal-{os.getuid()}-{hashlib.sha256(folder.encode()).hexdigest()[:12]}'
-    os.makedirs(tmp, mode=0o700, exist_ok=True)
-    private(tmp, tmp)
+    # The company's temp folder, its TMPDIR, is ~/.rer-seal/<8 hex>: in this user's own home, never in the shared /private/tmp,
+    # which clean-ups and the system's sweep empty. Sockets need a short path (sun_path holds 104 bytes, its NUL included):
+    # rer's job supervisor socket name is 60 bytes and Chromium's singleton socket 54, so the folder stays under 43 bytes,
+    # and the company folder (~/.orchestrator/companies/setup-<8 hex>, 51 bytes) cannot hold it. main.mjs makes it again
+    # before each turn if it goes, and ends for the service to start it here when its parent went too.
+    account_fd = os.open(os.path.realpath(account), os.O_RDONLY | os.O_DIRECTORY)
+    seals_fd = private_dir('.rer-seal', account_fd)
+    leaf = hashlib.sha256(folder.encode()).hexdigest()[:8]
+    os.close(private_dir(leaf, seals_fd))
+    os.close(seals_fd)
+    os.close(account_fd)
+    tmp = safe(os.path.join(os.path.realpath(account), '.rer-seal', leaf), 'the temp folder')
     try:  # main.mjs links it at its first start; inside the seal the link is fixed
         os.stat('pack', dir_fd=company, follow_symlinks=False)
     except FileNotFoundError:

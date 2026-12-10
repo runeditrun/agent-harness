@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
+import { keepSealTemp } from './seal-temp.mjs';
 import { nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
@@ -120,6 +121,12 @@ async function run(file) {
   for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
    await delay(wait, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
    if (stop.signal.aborted) break;
+   // Every turn first has its temp folder: a clean-up outside the seal may have removed it while the starter waited.
+   if (!await keepSealTemp()) {
+    console.error(`${new Date().toISOString()} The Business starter (${process.pid}) cannot make its seal's temp folder again here; it restarts through seal.py.`);
+    process.exitCode = restart;
+    return;
+   }
    let readHandover = false;
    try {
     const handover = await business('read_handover');

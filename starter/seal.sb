@@ -6,7 +6,7 @@
 ; processes, loopback services and the temp folders of other programs stay closed. Later rules win.
 (allow default)
 
-; Writes: refused everywhere, then re-opened below for the company folder, its short temp folder, the session's own
+; Writes: refused everywhere, then re-opened below for the company folder, its temp folder, the session's own
 ; conversation folder, the login keychain (the agent's sign-in refresh) and devices.
 (deny file-write*)
 (allow file-write*
@@ -67,9 +67,9 @@
   (subpath "@HOME@")
   (subpath "@ACCOUNT@"))
 
-; /private/tmp and this user's temp folder: closed but for xcrun's cache and the company's short temp folder (re-opened
-; below), which is the company's TMPDIR, so rer's job, server and policy sockets are made there too. Sockets other programs
-; keep in these places (other companies' and the fleet's rer sockets among them) cannot be connected to.
+; /private/tmp and this user's temp folder: closed but for xcrun's cache. The company's TMPDIR is its own temp folder in
+; the account's home (~/.rer-seal/<8 hex>, re-opened below), so rer's job, server and policy sockets are made there. Sockets
+; other programs keep in these places (other companies' and the fleet's rer sockets among them) cannot be connected to.
 (deny file-read-data (literal "/private/tmp"))
 (deny file-read* file-write*
   (regex #"^/private/tmp/[^/]+/")
@@ -110,7 +110,7 @@
   (remote ip "*:53"))
 (deny network-bind)
 
-; Re-opened: the company folder and its short temp folder; the login keychain; the starter, Node and the agent's
+; Re-opened: the company folder and its temp folder; the login keychain; the starter, Node and the agent's
 ; program (read only); the parents of these, stat only, so a path resolves step by step.
 (allow file-read* file-write*
   (subpath "@C@")
@@ -145,7 +145,8 @@
 ; Closed again inside the company: what runs outside the seal or decides it. The settings and the service receipt beside
 ; them, the harness, the launcher folder (launch/), the files the launcher sources or the host writes (ENV.sh,
 ; handover.json), the company's pinned rer (the launcher runs it) and the pack link.
-; None of these folders, or the folders above them, can be moved or replaced.
+; None of these folders, or the folders above them, can be moved or replaced. The temp folder can: the starter makes it
+; again when a clean-up outside the seal removed it (main.mjs).
 (deny file-write*
   (literal "@SETTINGS@")
   (literal "@SETTINGS_DIR@/starter-service.json")
@@ -157,7 +158,6 @@
   (literal "@C@/pack"))
 (deny file-write-unlink file-write-create
   (literal "@C@")
-  (literal "@TMP@")
   @FIXED@)
 
 ; A container engine's socket is the owner's login: whoever connects can mount any folder of this computer into a container.
