@@ -2,7 +2,9 @@
 
 from datetime import datetime, timedelta, timezone
 import json
+import os
 import socket
+import struct
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -97,6 +99,8 @@ class Metadata:
             with socket.socket(socket.AF_UNIX) as connection:
                 connection.settimeout(15)
                 connection.connect(self.socket_path)
+                if peer_uid(connection) != os.getuid():
+                    raise OSError("unexpected reader identity")
                 connection.sendall(path.encode("ascii") + b"\n")
                 with connection.makefile("rb") as stream:
                     data = stream.readline(limit + 1)
@@ -113,6 +117,13 @@ class Metadata:
         if status != 200 or not isinstance(answer.get("value"), dict):
             raise OSError("host release metadata reader could not check GitHub")
         return json.dumps(answer["value"]).encode(), None
+
+
+def peer_uid(connection):
+    if hasattr(socket, "LOCAL_PEERCRED"):
+        # macOS SOL_LOCAL is 0, and xucred begins with its version and effective UID.
+        return struct.unpack("=II", connection.getsockopt(0, socket.LOCAL_PEERCRED, 8))[1]
+    return struct.unpack("=iII", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[1]
 
 
 class ProofRuns:
