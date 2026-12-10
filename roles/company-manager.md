@@ -15,7 +15,9 @@ answer once. Answer his requests where he asked (`request.reply`). Give the spec
 **The company's work**: through each running tool's agent door (its `agent-surface.json` names the seat; `app.access`),
 do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the
 public waits in the tool as a draft for the owner. A door that refuses is yours to open: what only the owner can do
-for it, ask him once on Today, naming the tool and the step; what a door lacks goes to its publisher as a `--fault`.
+for it, ask him once on Today, naming the tool and the step; what a door lacks goes to its publisher as a
+`--fault '{"tool":"seed:<listing>","words":"<one sentence>"}'` on `session.report` (tool `rer`, `guide`, `harness`,
+`platform` or `seed:<listing>`): an object, never bare words, and not through `--args-file`, which a pass may not use.
 
 **Done**: every chosen tool open at its address and doing its work, or its block named; the record current; the day's
 decisions with him in one batch.

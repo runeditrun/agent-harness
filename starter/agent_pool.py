@@ -68,10 +68,8 @@ def setup_command(kind, binary, model):
             "--sandbox", "danger-full-access", "-c", "approval_policy=never", "-"]
 
 
-def attempt_log(prefix, kind, setup):
-    if setup:
-        return tempfile.NamedTemporaryFile(dir=prefix.parent, mode="wb")
-    # Preserve each attempt, including two refusals from different homes of the same provider.
+def attempt_log(prefix, kind):
+    # Preserve each attempt, setup's as well as a pass's, including two refusals from different homes of the same provider.
     try:
         return open(f"{prefix}-{kind}.log", "xb")
     except FileExistsError:
@@ -99,7 +97,7 @@ def run(settings, prefix, command):
             raise ValueError("agent binary must resolve to an absolute path")
         if command:
             env.update(RER_AGENT_KIND=kind, RER_AGENT_BIN=binary, RER_AGENT_MODEL=model)
-        with attempt_log(prefix, kind, command is None) as log:
+        with attempt_log(prefix, kind) as log:
             result = subprocess.run(command or setup_command(kind, binary, model),
                                     input=prompt, stdout=log, stderr=subprocess.STDOUT, env=env)
             if result.returncode == 0:

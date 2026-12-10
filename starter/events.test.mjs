@@ -18,7 +18,7 @@ async function until(check, signal) {
  }
 }
 
-test('the starter queues an owner answer behind the pass lock and consumes repeated handovers once', { timeout: 85_000 }, async t => {
+test('the starter queues owner answers behind the pass lock and runs one pass for all of them', { timeout: 85_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-wake-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
  const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
@@ -48,24 +48,29 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
  }), { mode: 0o600 });
  const start = () => {
-  service = spawn(process.execPath, [fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
   exited = new Promise(resolve => service.once('close', resolve));
  };
 
  start();
  await until(() => stat(join(folder, 'passes', 'skipped.log')), t.signal);
+ // A second answer while the lock is held queues a second wake; the one pass that reads the handover covers both.
+ const later = { reason: 'owner_answer', at: new Date().toISOString() };
+ await writeFile(handoverPath, JSON.stringify({ ...baseline, wake: [later] }));
+ await until(async () => JSON.parse(await readFile(eventFile, 'utf8')).pending.length === 2, t.signal);
  await assert.rejects(stat(prompts), { code: 'ENOENT' });
  await rmdir(lock);
  await until(async () => !JSON.parse(await readFile(eventFile, 'utf8')).pending.length, t.signal);
  service.kill('SIGTERM');
  assert.equal(await exited, 0);
  const input = await readFile(prompts, 'utf8');
- assert.ok(input.includes(`Business handover wake: ${JSON.stringify(event)}`));
- assert.equal(input.split('Business handover wake:').length - 1, 1);
+ assert.equal(input.split('Run one scheduled manager pass').length - 1, 1);
+ for (const wake of [event, later]) assert.equal(input.split(`Business handover wake: ${JSON.stringify(wake)}`).length - 1, 1);
  assert.ok((await readFile(calls, 'utf8')).split('\n').filter(tool => tool === 'read_handover').length >= 3);
 
  // The same retained wake is still present after the service restarts and sees Stop.
- await writeFile(handoverPath, JSON.stringify({ ...baseline, stopped: true, wake: [event] }));
+ await writeFile(handoverPath, JSON.stringify({ ...baseline, stopped: true, wake: [later] }));
  start();
  await until(async () => JSON.parse(await readFile(join(root, 'starter-wakes.json'), 'utf8')).paused, t.signal);
  service.kill('SIGTERM');
@@ -145,7 +150,8 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  start();
  await until(async () => !(await queue()).pending.length, t.signal);
  const input = await passInput();
- assert.equal(input.split('Run one scheduled manager pass').length - 1, 6);
+ // One pass per request; the four queued handover wakes ride on the first pass and are each named once.
+ assert.equal(input.split('Run one scheduled manager pass').length - 1, 3);
  for (const { id } of [mine, followUp]) assert.equal(input.split(`request ${id}`).length - 1, 1);
  for (const wake of [queuedLegacy, bridge, first, second]) assert.equal(input.split(`Business handover wake: ${JSON.stringify(wake)}`).length - 1, 1);
  assert.ok(!input.includes(theirs.id) && !input.includes(mine.words) && !input.includes('New work in the Business handover'));
@@ -156,7 +162,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  await handover({ ...baseline, wake: [oldWake], requests: [mine, theirs, followUp] });
  await until(async () => (await passInput()).includes(JSON.stringify(oldWake)) && !(await queue()).pending.length, t.signal);
  const oldInput = await passInput();
- assert.equal(oldInput.split('Run one scheduled manager pass').length - 1, 7);
+ assert.equal(oldInput.split('Run one scheduled manager pass').length - 1, 4);
  assert.ok(oldInput.startsWith(input));
 
  // Returning to the new producer keeps both checkpoints. Closed requests are forgotten.

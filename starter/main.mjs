@@ -11,6 +11,7 @@ import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
 const busy = 75, exhausted = 76, restart = 77;
+const handoverWakes = new Set(['owner_answer', 'new_work']);
 
 async function poolReadyAt(config) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
@@ -75,10 +76,14 @@ async function run(file) {
  const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
- const finishPass = async ({ next, event, toolEvents }, paused = false) => {
+ // A pass acknowledges its own wake and every handover wake it was also named (one pass reads one current handover). A
+ // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt }, paused = false) => {
   if (next) await saveProgress(paused ? { ...next, paused: true } : next);
-  const handled = new Set(toolEvents ?? (event ? [event] : []));
-  if (handled.size) await saveEvents({ ...events, pending: events.pending.filter(row => !handled.has(row)) });
+  const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
+  const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
+  const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
+  if (pending.length !== events.pending.length) await saveEvents({ ...events, pending });
  };
  const stopWorker = async (paused = false) => {
   // Only acknowledge a wake that succeeded before cancellation, even if a worker handles TERM and exits zero.
@@ -95,7 +100,7 @@ async function run(file) {
   }
  };
  const begin = (kind, work, fields = {}) => {
-  const active = { ...work, ...fields, kind, done: false, code: -1 };
+  const active = { ...work, ...fields, kind, startedAt: Date.now(), done: false, code: -1 };
   work.completed.then(code => { active.code = code; active.done = true; });
   return active;
  };
@@ -177,7 +182,7 @@ async function run(file) {
      if (kind === 'setup') {
       const reported = terminal.has(sessions.find(row => row.session === session)?.state);
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
-      if (reported && code === 0) await saveProgress(next);
+      if (reported && code === 0) await finishPass(worker);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
      } else await settle(worker);
      worker = undefined;
@@ -235,7 +240,9 @@ async function run(file) {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
      } else if (event || reasons.length) {
-      worker = begin('pass', runPass(config, reasons, event), { event, next });
+      // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
+      const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
+      worker = begin('pass', runPass(config, reasons, event, also), { event, also, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (Date.now() >= nextRelease && watchConfigured) {
