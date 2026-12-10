@@ -22,7 +22,7 @@ import sys
 sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_notice
-from release_github import Held, ProofRuns, RateLimited
+from release_github import Held, Metadata, ProofRuns, RateLimited
 from release_state import COMMIT, TAG, Dispositions, due, save_state
 
 
@@ -103,7 +103,7 @@ def verified_release(company, target, tag, sha, runs):
     """The release and its signed proof runs when all are green, else None with the reason logged."""
     tool, repository = target["tool"], target["repository"]
     try:
-        tag_object, proofs = release_notice.required_runs(company, repository, tag, sha)
+        tag_object, proofs = release_notice.required_runs(company, repository, tag, sha, runs.metadata)
         for proof in proofs:
             run_id = proof["runId"]
             run = runs.at(repository, run_id)
@@ -173,7 +173,7 @@ def poll(company, agent, targets, state, defer_passes=False):
     waiting = False
     delivered = json.loads(state.read_text()) if state.exists() else {}
     dispositions = Dispositions(state.parent)
-    runs = ProofRuns(state.with_name(".release-proof-runs.json"))
+    runs = ProofRuns(state.with_name(".release-proof-runs.json"), Metadata(company))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -230,7 +230,7 @@ def verify_release(company, repository, tag):
     if tag not in tags:
         raise ValueError("the publisher has no such tag")
     sha = peeled.get(tag, tags[tag])
-    runs = ProofRuns(company / "passes" / ".release-proof-manual.json")
+    runs = ProofRuns(company / "passes" / ".release-proof-manual.json", Metadata(company))
     try:
         release = verified_release(company, {"tool": repository, "repository": repository}, tag, sha, runs)
     except RateLimited as error:

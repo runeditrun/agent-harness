@@ -3,7 +3,10 @@
 from datetime import datetime, timedelta, timezone
 import json
 import os
+import socketserver
 import subprocess
+import tempfile
+from threading import Thread
 import unittest
 
 from release_watch_fixture import (
@@ -16,6 +19,43 @@ BEFORE_CLEAR = CLEAR_AT - timedelta(minutes=1)
 
 
 class ReleaseWatchTest(WatchCompany):
+    def test_host_reader_checks_the_same_signed_release_and_fails_closed(self):
+        requests = []
+        _, run = self.verify()
+        replies = {
+            f"/repos/{REPOSITORY}/releases/tags/{TAG}": {
+                "status": 200, "value": {"tag_name": TAG, "draft": False, "prerelease": False},
+            },
+            f"/repos/{REPOSITORY}/actions/runs/{VERIFY_RUN['runId']}": {"status": 200, "value": run},
+        }
+
+        class Host(socketserver.StreamRequestHandler):
+            def handle(self):
+                path = self.rfile.readline().decode().strip()
+                requests.append(path)
+                self.wfile.write(json.dumps(replies[path]).encode() + b"\n")
+
+        # Keep the Unix socket within macOS's path limit.
+        with tempfile.TemporaryDirectory(dir="/tmp") as scratch:
+            path = f"{scratch}/reader"
+            (self.company / "launch").mkdir()
+            (self.company / "launch/release-metadata-socket").write_text(path)
+            with socketserver.UnixStreamServer(path, Host) as server:
+                worker = Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    command = ("--verify-release", REPOSITORY, TAG)
+                    self.assertEqual(self.run_watch(status=429, command=command)[0], 0)
+                    run["conclusion"] = "failure"
+                    self.assertEqual(self.run_watch(status=429, command=command)[0], 1)
+                    self.assertEqual(requests, list(replies) * 2)
+                finally:
+                    server.shutdown()
+                    worker.join()
+            self.assertEqual(self.run_watch(status=429, command=command)[0], 1)
+        self.assertFalse(self.notice_calls)
+        self.assertFalse(self.calls)
+
     def test_a_baseline_tag_uses_no_api_or_model(self):
         self.set_remote(latest="v1.0.0")
         self.assertEqual(self.run_watch()[0], 0)

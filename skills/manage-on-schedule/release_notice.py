@@ -110,9 +110,9 @@ def workflow_gates(document, signed, repository, tag, sha):
     return proofs
 
 
-def required_runs(company, repository, tag, sha):
+def required_runs(company, repository, tag, sha, metadata):
     repository = repository.lower()
-    meta, _ = read(f"https://api.github.com/repos/{repository}/releases/tags/{tag}", 1024 * 1024)
+    meta, _ = metadata.read(f"/repos/{repository}/releases/tags/{tag}")
     release = json.loads(meta)
     if not isinstance(release, dict) or release.get("tag_name") != tag or release.get("draft") is not False or release.get("prerelease") is not False:
         raise Held("publisher has not promoted the full release at this tag")

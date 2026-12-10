@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import OpenerDirector
 
 
 FIXTURES = Path(__file__).resolve().parent
@@ -185,7 +186,7 @@ fi
             patch.dict(sys.modules),
             patch("datetime.datetime", Clock) if now is not None else contextlib.nullcontext(),
             contextlib.redirect_stdout(io.StringIO()) as logs,
-            patch("urllib.request.OpenerDirector.open", side_effect=respond),
+            patch.object(OpenerDirector, "open", side_effect=respond),
         ):
             original_umask = os.umask(0o077)
             try:
