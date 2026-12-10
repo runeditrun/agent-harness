@@ -9,10 +9,13 @@ The tool live under the company's name, usable by its customers, ready for its s
 
 - `rer clone <listing>` in the company folder clones the seed's catalogue release, checks its commit and prints its
   setup fields. Keep any code change in `DIVERGENCE.md` so the next release merges.
-- Put the company in (name, time zone, offer, people, hours) as one private answers file: the fields its
-  `rer-setup.json` asks for and a `company` object, from the handover. The deploy takes it with `--answers`, so there is
-  no local `rer setup`. Give rer absolute paths.
-- `rer business call mail.sender` gives the tool's mail settings: they go only in the deploy's private `--env-file`.
+- Your files (answers, env, access, scratch) go in `work/<tool>/`, not `$TMPDIR`: the helpers beside you share it and
+  use the same names.
+- Put the company in as one private answers file, from the handover: the fields `rer-setup.json` asks for and a `company`
+  object (`name`, `timeZone`, `website`, `offers`, `people`, `hours`; a colour or owner only in the seed's own field).
+  The deploy takes it with `--answers`: no local `rer setup`. Give rer absolute paths.
+- Deploy settings (`MAIL_*`, passwords) go only in the private `--env-file`, even if `rer-setup.json` lists them;
+  `rer business call mail.sender` gives the mail ones.
 - Deploy once, with no dry run (a deploy checks its inputs before it builds): `rer business run --grant <id> -- rer
   deploy --environment <environment> --answers <file> --env-file <file>`, where `hand_off` gives the environment and
   full command on Run Edit Run's hosting (`production` in the company's own account). A first deploy's migrations outlast

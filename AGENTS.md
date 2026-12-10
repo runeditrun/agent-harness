@@ -17,8 +17,8 @@ The owner approved once, for everything the work needs, until Stop. Use it witho
 read_handover --json` gives the company, its tools and its grants; `rer business run --grant <id> -- <command>` runs
 cloud work; the guide at app.runeditrun.com/agents/business.md documents every door. A seed's README and
 `rer describe --json` hold its own commands. Call a tool's door (`app.access` gives its `resource`) with curl or Node's
-fetch: Cloudflare refuses Python's default client (1010). Scratch files go in `$TMPDIR` or `work/`: the seal refuses
-any other /tmp path.
+fetch: Cloudflare refuses Python's default client (1010). Keep your files in your own folder under `work/`: agents
+share `$TMPDIR`, and the seal refuses /tmp.
 
 ## The owner's alone
 
