@@ -58,6 +58,7 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  config.settingsFile = resolve(file);
+ const immediateReleases = config.releaseIntake === 'immediate';
  const eventFile = join(dirname(file), 'starter-events.json');
  // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
  const watchFile = join(dirname(file), 'starter-watch.json');
@@ -66,8 +67,8 @@ async function run(file) {
  let apps, nextApps = 0, nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
- // A start (a new harness, a reboot) retries each closed tool door once: what was fixed since may open it.
- if (previous?.closedDoors) previous = { ...previous, closedDoors: [] };
+ // The fleet test computer can retry a closed door after a restart. Daily installs must not wake a manager for an unchanged door.
+ if (immediateReleases && previous?.closedDoors) previous = { ...previous, closedDoors: [] };
  // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
  // event starts while a routine manager pass runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
@@ -119,7 +120,7 @@ async function run(file) {
   if (noted !== events) await saveEvents(noted);
  };
  try {
-  await noteRer();
+  if (immediateReleases) await noteRer();
   for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
    await delay(wait, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
    if (stop.signal.aborted) break;
@@ -146,10 +147,10 @@ async function run(file) {
      continue;
     }
     // A publisher's answer to a held release reaches the manager through the record it reads (wakes.mjs).
-    const holds = await read(join(config.folder, 'passes', 'release-dispositions.json'));
+    const holds = immediateReleases && await read(join(config.folder, 'passes', 'release-dispositions.json'));
     const record = join(config.folder, existsSync(join(config.folder, 'record')) ? 'record' : 'operations');
     const intake = holds && await readText(join(record, 'manager-jobs.md'));
-    const requested = queueRequests(handover, queueWakes(handover, events));
+    const requested = queueRequests(handover, queueWakes(handover, events, immediateReleases));
     const queued = intake ? queueReleaseAnswers(intake, holds, requested) : requested;
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
@@ -208,7 +209,7 @@ async function run(file) {
       // A sealed starter cannot write sandbox/rer: it ends here and the service starts it again through seal.py.
       if (process.env.STARTER_SEALED) { process.exitCode = restart; return; }
       await updateRer(config).completed;
-      await noteRer();
+      if (immediateReleases) await noteRer();
      }
     }
     if ((!worker || !beside) && Date.now() >= retryAt) {
@@ -217,7 +218,7 @@ async function run(file) {
       nextHealth = Date.now() + healthMs;
      }
      if (stop.signal.aborted) break;
-     const watchConfigured = existsSync(join(config.folder, 'release-watch.json'));
+     const watchConfigured = immediateReleases && existsSync(join(config.folder, 'release-watch.json'));
      const readyAt = await poolReadyAt(config);
      const untilReady = readyAt - Date.now();
      if (untilReady > 0) {
@@ -244,7 +245,7 @@ async function run(file) {
      const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
-     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available));
+     const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
@@ -260,7 +261,7 @@ async function run(file) {
      } else if (event || reasons.length) {
       // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, reasons, event, also), { event, also, next });
+      worker = begin('pass', runPass(config, reasons, event, also, daily), { event, also, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (Date.now() >= nextRelease && watchConfigured) {

@@ -16,10 +16,11 @@ with `MAIL_API_KEY` as bearer from its private settings. Only `routeActive: true
 If it is still pending, include `happytohelp_mail_route` in READY's `waits`, record the wait in the runbook, and keep
 customer replies as drafts. Pick the wait up in a later pass.
 
-**Every pass after**: the starter wakes you for the day, a release, a health change, his answer or his request. Work
-what woke you, then what is due: a tool down, a newer release, a tool not yet open (each new release is your cue to
-set it up again), backups, usage, and the company's work below while today's is not in the record. Act on each Today
-answer once. Answer his requests where he asked (`request.reply`). Give the specialists' hand-ups an answer.
+**Every pass after**: work what woke you, then what is due: tools down or still waiting to open, backups, usage, and
+the company's work below while today's is not in the record. Act on each Today answer once. Answer his requests where he
+asked (`request.reply`). Give the specialists' hand-ups an answer. The daily pass collects routine tool
+and rer releases. A company fault answer or outage can bring its fix forward under the scheduled skill. A test company's
+starter can also wake for each release.
 
 **The company's work**: through each running tool's agent door (its `agent-surface.json` names the seat; `app.access`),
 do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the

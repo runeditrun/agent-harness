@@ -1,6 +1,6 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake | --specialist]
-# --wake reads the starter's reasons and --specialist its events on stdin; the prompt reaches the agent on stdin too, never in
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake | --daily | --specialist]
+# --wake and --daily read the starter's reasons and --specialist its events on stdin; the prompt reaches the agent on stdin too, never in
 # argv, which every process of this user can read.
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
@@ -13,12 +13,12 @@ trigger=${4:-}
 case "$trigger" in
   '') ;;
   --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
-  --wake|--specialist) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
+  --wake|--daily|--specialist) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
   *) refuse "unknown starter wake" ;;
 esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 starter_wake=
-if [ "$trigger" = --wake ] || [ "$trigger" = --specialist ]; then
+if [ "$trigger" = --wake ] || [ "$trigger" = --daily ] || [ "$trigger" = --specialist ]; then
   starter_wake=$(cat)
   [ -n "$starter_wake" ] || refuse "give the starter wake on stdin"
 fi
@@ -48,6 +48,7 @@ if [ "$trigger" = --release ]; then
   }
 fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
+readonly release_intake=${RER_RELEASE_INTAKE:-daily}
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
@@ -72,6 +73,9 @@ else
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
 If $record/manager-jobs.md exists, read it on its own through the end at the start of this pass.
 Take up each open job and record its outcome or wait as the scheduled skill says, whatever woke you."
+  if [ "$release_intake" = daily ]; then
+    prompt+=$'\n'"Routine releases and publisher prerequisites wait for daily intake. Work on a release early only if its signed release fixes this company's own reported fault or current outage. Follow the scheduled skill."
+  fi
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
   fi
@@ -79,11 +83,23 @@ fi
 if [ "$trigger" = --release ]; then
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
 Take it, or hold it, as the scheduled skill says. A chosen tool that is not open yet is set up at this release."
-elif [ "$trigger" = --wake ]; then
+elif [ "$trigger" = --wake ] || [ "$trigger" = --daily ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
   case $starter_wake in *owner_answer*)
-    prompt+=$'\n'"The owner answered on Today: act on each new answer once, before other work." ;;
+    prompt+=$'\n'"Read new Today answers and this company's fault_answers in read_handover. Act on each new answer once, before other work. Verify the exact tool and release that answers the fault before taking a fix early." ;;
   esac
+fi
+if [ "$trigger" = --daily ] && [ "$release_intake" = daily ]; then
+  if [ -f release-watch.json ]; then
+    releases=$(python3 -I "$here/release-watch.py" "$company" --daily-intake 2>> passes/release-intake.log) || true
+    if [ -n "$releases" ]; then
+      prompt+=$'\n'"Daily release intake (tool, publisher, tag, verified commit, proof run). Work through these together under the scheduled skill:
+$releases"
+    fi
+  fi
+  if [ -n "$starter_settings" ]; then
+    python3 -I -B "$here/../../starter/rer_update.py" "$starter_settings" --request-latest 2>> passes/release-intake.log || true
+  fi
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
@@ -100,7 +116,8 @@ cause=scheduled
 case "$trigger" in
   --release) cause=release ;;
   --specialist) cause=specialist ;;
-  --wake) cause=wake; case "$starter_wake" in *'Daily management pass'*) cause=daily ;; esac ;;
+  --wake) cause=wake ;;
+  --daily) cause=daily ;;
 esac
 python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
 exit "$status"

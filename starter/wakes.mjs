@@ -4,6 +4,7 @@ const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
+const releaseWakes = new Set(['release', 'release_answer', 'rer_updated']);
 // A tool door the starter cannot read for a reason the company manager fixes, and the wake reason it gives.
 const closedStates = {
  seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events cannot wake its specialist',
@@ -20,11 +21,16 @@ function queueWake(events, reason, at, cursor = reason) {
  return { ...events, seen: { ...events.seen, [cursor]: time }, pending };
 }
 
-export function queueWakes(handover, events) {
+export function queueWakes(handover, events, immediateReleases = false) {
  const independent = Object.hasOwn(handover, 'independent_new_work_at');
  let updated = events;
+ // The daily intake rediscovers releases and reads saved answers. Preserve every independent queued event.
+ if (!immediateReleases && events.pending.some(row => releaseWakes.has(row.reason))) {
+  updated = { ...events, pending: events.pending.filter(row => !releaseWakes.has(row.reason)) };
+ }
  for (const row of list(handover.wake)) {
   if (!eventKinds.has(row?.reason) || (independent && row.reason === 'new_work')) continue;
+  if (row.reason === 'release' && !immediateReleases) continue;
   updated = queueWake(updated, row.reason, row.at);
  }
  if (!independent) return updated;
@@ -84,7 +90,7 @@ export function queueRerVersion(version, events) {
  return { ...events, rer: version, pending };
 }
 
-export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}) {
+export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}, immediateReleases = false) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
@@ -94,7 +100,8 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  const access = fingerprint(list(handover.hand_off).map(row => [row.grant_id, row.state]).sort());
  const releases = fingerprint(list(handover.wanted).filter(row => row?.listing && row.version && row.source_revision)
   .map(row => [row.listing, row.version, row.source_revision]).sort());
- const intent = fingerprint(list(handover.wanted).map(({ version, source_revision, ...wanted }) => wanted));
+ // The served catalogue also changes descriptions, proof URLs and signatures when a release rolls.
+ const choices = fingerprint(list(handover.wanted).map(({ listing, reason, replaces }) => fingerprint([listing, reason, replaces])).sort());
  const changedHealth = Object.keys(health).filter(address =>
   previous?.health?.[address] === undefined ? !health[address] : previous.health[address] !== health[address]);
  // A seeded or older snapshot without dailyAt is due at once.
@@ -105,8 +112,9 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  const handled = new Set(list(previous?.wake));
  if (wake.some(key => !handled.has(key))) reasons.push('New work in the Business handover');
  if (previous && access !== previous.access) reasons.push('Business access changed');
- if (previous && intent !== previous.intent) reasons.push('The Business’s tool choices changed');
- if (previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
+ // An old snapshot had only a catalogue-derived intent hash. Independent owner work still has its saved cursor.
+ if (previous?.choices && choices !== previous.choices) reasons.push('The Business’s tool choices changed');
+ if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
  // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily pass retries it).
  const closed = Object.keys(doors).filter(app => closedStates[doors[app]]).map(app => `${app}:${doors[app]}`);
@@ -116,7 +124,7 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
   if (previous && apps.length) reasons.push(`${words}: ${apps.join(', ')}`);
  }
  if (daily && previous) reasons.push('Daily management pass');
- return { reasons, next: { wake, access, releases, intent, health,
+ return { reasons, next: { wake, access, releases, choices, health,
   closedDoors: [...new Set([...list(previous?.closedDoors), ...closed])].filter(door => doors[door.split(':')[0]] !== 'readable').sort(),
-  dailyAt: daily ? now : previous.dailyAt, paused: false } };
+  dailyAt: daily ? now : previous.dailyAt, paused: false }, daily: daily && Boolean(previous) };
 }

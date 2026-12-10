@@ -111,17 +111,21 @@ Keep legal commitments, provider sign-ins, payments and company-risk decisions w
 // A manager pass under the scheduled authority, its command guard and the pass lock (exit 75 while another pass holds it).
 // The wake's reasons go to run-pass.sh on stdin, with each further queued handover wake (also) named the same way.
 const handoverWake = event => `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
-export function runPass(config, reasons, event, also = []) {
+export function runPass(config, reasons, event, also = [], daily = false) {
  // A request goes in by id only: the agent reads the owner's words from the Business, under the scheduled authority.
  const item = event?.reason === 'owner_request'
   ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Read his words from the Business, do it, and answer him with request.reply`
   : event?.reason === 'release_answer'
   ? `A publisher answered held release ${event.releases.join(', ')} with a release-answer line in the record's manager-jobs.md. Read the answer and decide the hold now`
   : event?.reason === 'rer_updated'
-  ? `The company's rer, the \`rer\` on your PATH, is now ${event.version}. Finish what waited on it and point the runbooks at plain \`rer\`. Delete only a second copy of rer a pass installed under work/; the folders under .rer/ are put-backs and stay`
+  ? `The company's rer was updated. Check \`rer --version\` if work was waiting on it`
   : event && handoverWake(event);
  const input = [...reasons, ...(item ? [item] : []), ...also.map(handoverWake)];
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], { input: input.join('; ') });
+ const trigger = daily ? '--daily' : '--wake';
+ const releaseIntake = config.releaseIntake === 'immediate' ? 'immediate' : 'daily';
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', trigger], {
+  input: input.join('; '), extraEnv: { RER_RELEASE_INTAKE: releaseIntake },
+ });
 }
 
 export function runSpecialists(config, events) {
@@ -139,5 +143,5 @@ export function updateRer(config) {
 export function watchReleases(config, deferPasses = false) {
  const args = ['-I', join(skill(config), 'release-watch.py'), config.folder, primaryAgent(config).kind];
  if (deferPasses) args.push('--defer-passes');
- return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'] });
+ return startGroup(config, 'python3', args, { stdio: ['ignore', 'inherit', 'ignore'], extraEnv: { RER_RELEASE_INTAKE: 'immediate' } });
 }

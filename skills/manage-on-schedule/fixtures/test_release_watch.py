@@ -321,6 +321,30 @@ class ReleaseWatchTest(WatchCompany):
         self.assertEqual(self.model_log.read_text().splitlines(), first_pass * 2)
         self.assertEqual(state.read_bytes(), checkpoint)
 
+    def test_daily_intake_lists_pending_candidates_and_a_due_hold_without_dispatch(self):
+        self.hold_delivered_release()
+        state = self.company / "passes/release-watch.json"
+        checkpoint = json.loads(state.read_text())
+        state.write_text(json.dumps({**checkpoint, "second": checkpoint["tool"]}))
+        prior = state.read_bytes()
+        self.model_log.unlink()
+        config = self.company / "release-watch.json"
+        config.write_text(json.dumps([
+            {"tool": "tool", "repository": REPOSITORY, "after": TAG},
+            {"tool": "second", "repository": REPOSITORY, "after": "v1.0.0"},
+        ]))
+        command = ("--daily-intake",)
+        for now, expected in ((BEFORE_CLEAR, ["second"]), (CLEAR_AT, ["tool", "second"])):
+            code, output = self.run_watch(self.verify(), now=now, command=command)
+            self.assertEqual(code, 0, output)
+            self.assertEqual([line.split()[0] for line in output.splitlines()], expected)
+            self.assertTrue(all(f"{TAG} {COMMIT}" in line for line in output.splitlines()))
+            self.assertEqual(state.read_bytes(), prior)
+            self.assertFalse(self.model_log.exists())
+        for tool in ("tool", "second"):
+            self.assertEqual(self.run_watch(command=("--finish-release", tool, TAG, COMMIT), now=CLEAR_AT)[0], 0)
+        self.assertEqual(self.run_watch(now=CLEAR_AT, command=command), (0, ""))
+
     def test_a_tag_that_moves_during_held_release_verification_does_not_wake(self):
         self.hold_delivered_release()
         first_pass = self.model_log.read_text()

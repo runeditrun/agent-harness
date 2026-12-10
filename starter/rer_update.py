@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Move the company's one rer (sandbox/rer) to the newer version its manager asked for in work/rer-update.
 
-usage: python3 -I -B <harness>/starter/rer_update.py <starter settings>
+usage: python3 -I -B <harness>/starter/rer_update.py <starter settings> [--request-latest]
 
 This runs outside the seal: the host and the starter run that rer, and it checks publishers' signed release notices, so no
 pass may write it. A pass supplies only a version number. The package, its registry, npm's settings and cache are fixed here,
 nothing of the package is run before npm has checked its registry signature, and only a newer version is installed. The
 outcome goes to work/rer-update.result and the request is removed, whatever the outcome. The caller holds nothing: this
 takes the pass lock itself and, while another holds it, leaves the request for later.
+The daily pass can request npm's latest stable version under its own lock without replacing an outstanding request.
 """
+import argparse
 import json, os, re, shutil, signal, stat, subprocess, sys, tempfile, time
 
 PACKAGE = '@runeditrun/rer'
@@ -43,6 +45,26 @@ def asked(work):
     if not VERSION.fullmatch(text):
         raise Refused('write only the version number, such as 1.2.3')
     return text
+
+
+def request_latest(config):
+    folder = config['folder']
+    request = os.path.join(folder, 'work', REQUEST)
+    if os.path.lexists(request):
+        return
+    latest = os.path.join(os.path.dirname(config['rer']), 'update', 'latest.mjs')
+    done = subprocess.run([config['node'], latest], cwd=folder, env={'npm_config_registry': REGISTRY},
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=True)
+    version = done.stdout.strip()
+    if not VERSION.fullmatch(version):
+        raise Refused('npm did not report a settled stable rer release')
+    if parts(version) <= parts(installed(os.path.join(folder, 'sandbox', 'rer'))):
+        return
+    try:
+        with open(request, 'x') as output:
+            output.write(version + '\n')
+    except FileExistsError:
+        return
 
 
 def install(node, version, stage):
@@ -98,9 +120,15 @@ def update(config, version):
     return f'installed rer {version} (was {current})'
 
 
-def main(settings):
+def main(settings, latest=False):
     with open(settings) as file:
         config = json.load(file)
+    if latest:
+        try:
+            request_latest(config)
+        except (OSError, ValueError, TypeError, KeyError, Refused, subprocess.SubprocessError) as error:
+            print(f'rer_update.py: daily release check failed ({type(error).__name__})', file=sys.stderr)
+        return
     folder = config['folder']
     try:
         work = os.open(os.path.join(folder, 'work'), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -135,4 +163,8 @@ def main(settings):
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # a stopped starter still frees the lock and restores the copy
-    main(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('settings')
+    parser.add_argument('--request-latest', action='store_true')
+    options = parser.parse_args()
+    main(options.settings, options.request_latest)

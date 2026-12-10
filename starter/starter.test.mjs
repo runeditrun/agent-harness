@@ -18,7 +18,7 @@ test('due owner work, one health transition and a changed release each wake a pa
  assert.deepEqual(start.reasons, ['First connection']);
  assert.deepEqual(nextWork(handover, { [tool]: true }, start.next, now + 29_000).reasons, []);
  const changed = { ...handover, wanted: [{ listing: 'status', version: '1.1.0', source_revision: 'two' }] };
- const woke = nextWork(changed, { [tool]: false }, start.next, now + 30_000);
+ const woke = nextWork(changed, { [tool]: false }, start.next, now + 30_000, false, {}, true);
  assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed', 'Tool health changed at status.example']);
  const stored = JSON.parse(JSON.stringify(woke.next));
  assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 60_000).reasons, []);

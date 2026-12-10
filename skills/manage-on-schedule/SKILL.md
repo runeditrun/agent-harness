@@ -18,8 +18,9 @@ withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"act
 on its own. If the reader limits output, continue in order through the end. Use the latest entries of `manager-daily.md`
 for context and search older entries or the relevant tool notes for a job's prior outcome. Keep the intake as filed.
 
-Each job stays open until its outcome is recorded. Take up every open job in this pass, even when something else woke
-you. Check prior receipts or current state before repeating an action. Before ending, record each open job's disposition
+Each job stays open until its outcome is recorded. Take up every open company job even when something else woke you.
+In daily intake mode, pick up routine release jobs and saved publisher prerequisites in the daily pass. Fleet tests run
+on the test company. Check prior receipts or current state before repeating an action. Before ending, record each job you took up
 under this pass in `manager-daily.md`, keyed by the filing timestamp and job title or ID. Record what you did and verified
 (or point to the existing receipt), or what it waits for and who or what can clear the wait. Revisit waiting jobs when
 their conditions change.
@@ -27,8 +28,13 @@ their conditions change.
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
 
-**Releases.** The starter delivers a tool's release once its signed notice verifies; check one yourself with
-`python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME TAG`. Before a deploy, write
+**Releases.** In daily intake mode, the existing daily pass presents the newest verified candidate for each watched tool
+and recorded holds due for recheck. Read the current installation and reconcile older holds without downgrading. Apply the
+recorded release conditions and take the eligible updates together, one tool at a time. Outside the daily pass, take up
+only a fix for a fault this company reported (`fault_answers` in `read_handover`) or a tool outage it is experiencing.
+Match the affected tool and the exact release that fixes the problem. Check a release yourself with
+`python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME TAG`. Immediate intake is for
+test companies. Before a deploy, write
 `Manager restore point <pass id>: <running version>; <restore point>; <undo>` in the tool's runbook and start the deploy
 with `MANAGER_ROLL=<tool id>`. A deploy past ten minutes runs through `long-run.py start` and `wait`. End with
 `release-watch.py . --finish-release TOOL TAG COMMIT`, or hold it. A hold names in the record the evidence that clears
@@ -38,10 +44,11 @@ holds it with what the evidence showed. `--hold-release TOOL TAG COMMIT <UTC>` s
 company's reach (a publisher's answer, a running build), never a way to wait. The owner's go is for a tool's switch and
 what his policy in the Business names, not for each update of a tool running beside the old one.
 
-**rer.** The company has one copy, `sandbox/rer`: the `rer` on your PATH. This computer runs it outside your pass, so
-you cannot write it. To move to a newer release, write only its version to `work/rer-update` (`echo 1.2.3 > work/rer-update`)
-and end the pass: the starter installs that release from npm between passes and wakes one when it has moved. If it did not
-move, `work/rer-update.result` says why. Never install a second copy.
+**rer.** Use the `rer` on PATH. The daily pass requests the settled newer npm release and the starter checks its npm
+signature and installs it between passes. For an early fix to this company's own rer fault, put the exact fixed version
+from the fault answer in `work/rer-update` and end the pass. Read `work/rer-update.result` if work depends on that install.
+Use `rer` in operational instructions and `rer --version` when evidence requires it. Keep restore points and historical
+receipts. A test company can still request an exact release and get a pass after installation.
 
 **Before you end**, write the day's account to `passes/<pass id>.account.json`:
 `{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence about what the owner can do now>"}]}`.

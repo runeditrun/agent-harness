@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wake the company manager for verified releases and recorded holds that are due.
+"""Find verified releases and holds that are due for the daily pass or an immediate test-company pass.
 
 A release counts when the publisher's signed notice verifies against the company's publisher_anchors with the paired
 rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. A named run
@@ -9,6 +9,7 @@ the same commit (a demo or site deploy, a scan) are not evidence about the relea
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
 import fcntl
 import json
@@ -137,12 +138,12 @@ def verified_release(company, target, tag, sha, runs):
     return tag, sha, f"https://github.com/{repository}/actions/runs/{run_ids[0]}", run_ids
 
 
-def green_release(company, target, tags, last, dispositions, runs):
+def green_releases(company, target, tags, last, dispositions, runs, daily=False):
     tool, repository = target["tool"], target["repository"]
     now = datetime.now(timezone.utc)
     # A later delivery advances the checkpoint independently of any outstanding holds.
     for tag, sha in tags:
-        if version(tag) <= version(target["after"]):
+        if not daily and version(tag) <= version(target["after"]):
             break
         disposition = dispositions.get(Dispositions.key(tool, repository, tag))
         if disposition is None:
@@ -152,28 +153,37 @@ def green_release(company, target, tags, last, dispositions, runs):
         elif due(disposition, sha, now):
             release = verified_release(company, target, tag, sha, runs)
             if release is not None:
-                return release
+                yield release
 
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
             break
         if last.get("repository") == repository and version(tag) <= version(last["tag"]):
-            if tag == last["tag"] and sha != last["commit"]:
+            moved = tag == last["tag"] and sha != last["commit"]
+            if moved:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
-            break
-        if Dispositions.key(tool, repository, tag) in dispositions:
+            # A former wake acknowledged delivery, even when its manager left no decision.
+            if not daily or moved or tag != last["tag"]:
+                break
+        disposition = dispositions.get(Dispositions.key(tool, repository, tag))
+        if disposition is not None:
+            # Once a later release is final, older fresh tags are not updates.
+            if daily and disposition["retry_at"] is None:
+                break
             continue
         release = verified_release(company, target, tag, sha, runs)
         if release is not None:
-            return release
-    return None
+            yield release
+            break
 
 
-def poll(company, agent, targets, state, defer_passes=False):
+def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
     waiting = False
     delivered = json.loads(state.read_text()) if state.exists() else {}
     dispositions = Dispositions(state.parent)
-    runs = ProofRuns(state.with_name(".release-proof-runs.json"), Metadata(company))
+    daily = daily_output is not None
+    cache = ".release-proof-daily.json" if daily else ".release-proof-runs.json"
+    runs = ProofRuns(state.with_name(cache), Metadata(company))
     runner = company / "pack/skills/manage-on-schedule/run-pass.sh"
     failed = False
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -182,7 +192,12 @@ def poll(company, agent, targets, state, defer_passes=False):
             tool, repository = target["tool"], target["repository"]
             try:
                 last = delivered.get(tool, {})
-                release = green_release(company, target, candidate.result(), last, dispositions.read(), runs)
+                releases = green_releases(company, target, candidate.result(), last, dispositions.read(), runs, daily)
+                if daily:
+                    for tag, sha, run_url, _ in releases:
+                        print(f"{tool} {repository} {tag} {sha} {run_url}", file=daily_output)
+                    continue
+                release = next(releases, None)
                 if release is None:
                     continue
                 tag, sha, run_url, run_ids = release
@@ -239,11 +254,12 @@ def verify_release(company, repository, tag):
     return 0 if release else 1
 
 
-def release_target(targets, tool, tag, sha):
+def release_target(targets, tool, tag, sha, existing):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
         raise ValueError("give a watched tool, stable tag and exact commit")
-    if version(tag) <= version(target["after"]):
+    if (version(tag) <= version(target["after"])
+            and Dispositions.key(tool, target["repository"], tag) not in existing):
         raise ValueError("release must be newer than the watch baseline")
     return target
 
@@ -255,6 +271,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-config", action="store_true")
     mode.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
+    mode.add_argument("--daily-intake", action="store_true", help="list verified releases for the existing daily pass without dispatch")
     mode.add_argument("--hold-release", nargs=4, metavar=("TOOL", "TAG", "COMMIT", "CLEAR_UTC"),
                       help="record a hold's recheck time, for evidence outside the company's reach")
     mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
@@ -285,9 +302,13 @@ def main():
         if decision:
             tool, tag, sha = decision[:3]
             retry_at = args.hold_release[3] if args.hold_release else None
-            target = release_target(targets, tool, tag, sha)
+            target = release_target(targets, tool, tag, sha, dispositions.read())
             dispositions.record(tool, target["repository"], tag, sha, retry_at, datetime.now(timezone.utc))
             return 0
+        if args.daily_intake:
+            output = sys.stdout
+            with redirect_stdout(sys.stderr):
+                return poll(company, args.agent, targets, passes / "release-watch.json", daily_output=output)
         with (passes / ".release-watch.lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
