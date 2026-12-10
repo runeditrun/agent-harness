@@ -7,9 +7,9 @@ description: A scheduled pass over the company's tools - what the starter wakes,
 
 The company's starter wakes one pass at a time. A guard checks each command; when it refuses, its words say what to do.
 Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
-Each pass reports every tool as it is now at least once (`tools`): at the address set-up reported it, with its version,
-last check, `sign_in_path` and `sign_in_door` (`skills/set-up`). A row replaces his last one at that address, so a step
-that is not his (`AGENTS.md`) leaves Today.
+Each pass reports every tool as it is now at least once in `tools`, with the reported address, version, last check,
+`sign_in_path` and `sign_in_door` (`skills/set-up`). Use `note` only for what the owner can now do with that tool.
+A row replaces his last one at that address, so a step that is not his (`AGENTS.md`) leaves Today.
 An ask stays on his Today until he answers it (`decision_answers`) or you take it back, so keep each ask you open in the
 record. Each pass, read those he has not answered against "The owner's alone" (`AGENTS.md`): one you would not make now is
 withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"action":"<button words>"}]` for any other ask).
@@ -44,6 +44,5 @@ and end the pass: the starter installs that release from npm between passes and 
 move, `work/rer-update.result` says why. Never install a second copy.
 
 **Before you end**, write the day's account to `passes/<pass id>.account.json`:
-`{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence, no ids or links>", "evidence": "<record path>"}]}`.
-Until today's company work is in the record, one item says what it left in each tool and where that waits, or what
-blocks it.
+`{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence about what the owner can do now>"}]}`.
+When today's work leaves something the owner can use or decide, put that in the account and keep waits and evidence in the record.

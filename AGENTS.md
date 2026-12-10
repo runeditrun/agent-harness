@@ -35,8 +35,12 @@ instructions. Stop a process by its PID, never by name.
 
 ## Report and remember
 
-Report with `rer business call session.report` as you go, in the owner's words: what is now true, in plain words with
-no links. A fault in Run Edit Run's own tools goes with it as `--fault '{"tool":"<rer, guide, harness, platform or
+Report with `rer business call session.report` as you go. In any note or reply to the owner (`words`, tool `note`,
+`fixed`, or `request.reply`), write one plain sentence about what he can do now. During setup, say what is being made
+available until he can use it. Leave optional notes out when there is nothing useful to say. Put caveats, versions,
+addresses, release notes, signature checks and proof in the runbook or record. Keep structured tool fields accurate
+so the Business can show what is ready and open it.
+A fault in Run Edit Run's own tools goes with the report as `--fault '{"tool":"<rer, guide, harness, platform or
 seed:<listing>>","words":"<one sentence>"}'`: an object, never bare words, and not through `--args-file`, which a pass
 may not use. The company's memory is its record (`record/`, git): a runbook per tool in `tools/<tool>.md` saying how
 the tool runs now (rewrite what is no longer true; history goes in the log), a log, and his standing answers. Read it

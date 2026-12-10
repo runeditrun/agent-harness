@@ -16,7 +16,7 @@ The tool live under the company's name, usable by its customers, ready for its s
   `company.offers` takes up to 50 objects, each with a `name`, as in `{"company":{"offers":[{"name":"Website monitoring"}]}}`.
 - Before queueing the first deploy, put the approved plain owner mailbox in the seed's declared top-level field
   (`OPERATOR_EMAIL` for Penny, `OWNER_EMAIL` for Uptime). If you cannot confirm a required mailbox, hold that deploy
-  and report it waiting for `owner_email`. Pass the private file with `--answers` on the deploy itself, using absolute paths.
+  and record that it waits for `owner_email`. Pass the private file with `--answers` on the deploy itself, using absolute paths.
 - Deploy settings (`MAIL_*`, passwords) go only in the private `--env-file`; `rer business call mail.sender` gives
   the mail ones. Spool lists `MAIL_PROVIDER` and `MAIL_RECIPIENTS` in `rer-setup.json`; both are deploy settings.
 - Deploy once, with no dry run (a deploy checks its inputs before it builds): `rer business run --grant <id> -- rer
@@ -25,7 +25,7 @@ The tool live under the company's name, usable by its customers, ready for its s
   a shell call: start it from the company folder with `<env settings> python3 -I
   pack/skills/manage-on-schedule/long-run.py start <tool>-deploy -- …` (it runs no shell), then `long-run.py wait
   <tool>-deploy` until `exit N`. Change a deployed Worker only through rer, and never rename its ids.
-- Report the tool at its address in `session.report`'s tools; `app.pair` knows only a reported tool. Put `app.pair`'s
+- Report the tool's address in `session.report`'s structured `tools` row so `app.pair` can find it. Put `app.pair`'s
   `trust_env_file` lines in the tool's env file and apply them with `rer deploy --pair --env-file <file>` under the
   grant, which builds nothing (a rer without `--pair` takes the full redeploy `app.pair`'s `next` names).
 - After pairing, use `app.verify_owner` on either hosting option. A successful owner claim verifies that this
@@ -37,8 +37,8 @@ The tool live under the company's name, usable by its customers, ready for its s
   agent door. Keep checks quiet: skip **Send test error**, sample ingest, form submissions, test alerts and other
   actions that can notify.
   In Spool, use `spool.projects.list` to verify the configured project. End-to-end ingest remains unproved without
-  real traffic or a quiet intake check. If a required check has no quiet path, name what remains unproved and report
-  the gap to its publisher. Keep the tool's real mail and alert settings.
+  real traffic or a quiet intake check. Record unproved checks in the runbook and flag any that affect readiness in
+  the structured tool report. Report missing quiet checks to the publisher. Keep the tool's real mail and alert settings.
 - HappyToHelp, once paired: `rer business call mail.mailbox --address <its workers.dev address> --json > <private
   file>` (never to the screen). Add its settings and both secrets to the env file and apply them with `rer deploy
   --set-secret <their names>`, which builds nothing. Once the secrets are accepted and your other tool work is
@@ -48,4 +48,5 @@ The tool live under the company's name, usable by its customers, ready for its s
 - Report `open: true` as soon as the signed-out customer path is usable, the owner claim is verified and the
   agent door read works. Include the release's `sign_in_path` when declared. Set `sign_in_door: true` once the
   claim is verified and the release supports the first-owner sign-in door. The Business makes that link when
-  the owner asks to sign in. Hand back these check results, the address and runbook paths, and any named waits.
+  the owner asks to sign in. Hand back check results, the address, runbook paths and waits to the manager. For
+  `session.report`'s `words` or tool `note`, say what the owner can use, for example “You can open Uptime and see your monitors.”

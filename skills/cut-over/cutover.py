@@ -309,7 +309,7 @@ def ask(plan, plan_path):
     need_file.write_text(json.dumps(need, indent=1) + "\n")
     say(json.dumps({"request_id": need["request_id"], "need_file": str(need_file),
                     "then": [f"rer business call session.report --session <session> --state working "
-                             f"--words 'Ready to move {host}; waiting for your yes on Today.' --need @{need_file}"]}))
+                             f"--words 'You can approve the move on Today.' --need @{need_file}"]}))
 
 
 def status(plan, plan_path):

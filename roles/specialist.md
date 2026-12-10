@@ -10,5 +10,5 @@ found, fix what is the agents' to fix, resolve when it is over.
 
 Work through the tool's own door: its `agent-surface.json` names its tools and scopes, `rer business call app.access`
 gives a short bearer for those scopes, and the door is served at `<tool address>/mcp`. Write what you found in the
-tool itself. What the door refuses goes to the company manager with your default. Report what changed on the Business
-session you were given.
+tool itself. What the door refuses goes to the company manager with your default. Use the Business session you were
+given to tell the owner what he can do now.
