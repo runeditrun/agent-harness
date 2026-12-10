@@ -10,6 +10,9 @@ Reports are `started` or `working`, and a pass asks at most three Today decision
 Each pass reports every tool as it is now at least once (`tools`): at the address set-up reported it, with its version,
 last check, `sign_in_path` and `sign_in_door` (`skills/set-up`). A row replaces his last one at that address, so a step
 that is not his (`AGENTS.md`) leaves Today.
+An ask stays on his Today until he answers it or you take it back, so each pass reads the asks you have open: one you would not
+make now is withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"action":"<button words>"}]` for
+any other ask).
 
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
