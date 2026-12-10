@@ -83,7 +83,10 @@ async function run(file) {
  // A pass acknowledges its own wake and every handover wake it was also named (one pass reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
  const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt }, paused = false) => {
-  if (next) await saveProgress(paused ? { ...next, paused: true } : next);
+  if (next) {
+   const progress = kind === 'setup' ? { ...next, firstManagementPending: true } : next;
+   await saveProgress(paused ? { ...progress, paused: true } : progress);
+  }
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
@@ -91,7 +94,8 @@ async function run(file) {
  };
  const stopWorker = async (paused = false) => {
   // Only acknowledge a wake that succeeded before cancellation, even if a worker handles TERM and exits zero.
-  const running = [beside, worker].filter(Boolean).map(active => ({ active, finished: active.done && active.code === 0 && (active.event || active.toolEvents) }));
+  const running = [beside, worker].filter(Boolean).map(active => ({ active,
+   finished: active.done && active.code === 0 && (active.event || active.toolEvents || active.firstManagement) }));
   for (const { active } of running) active.stop();
   // Both end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
   for (const { active, finished } of running) {
@@ -188,7 +192,7 @@ async function run(file) {
      beside = undefined;
     }
     if (worker?.done) {
-     const { kind, session, code, next } = worker;
+     const { kind, session, code } = worker;
      if (kind === 'setup') {
       const reported = terminal.has(sessions.find(row => row.session === session)?.state);
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
@@ -242,10 +246,13 @@ async function run(file) {
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      if (!setup && !beside && toolEvents.length) beside = begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
      if (worker) continue;
-     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
+     // A finished setup can already be in the Business when a starter restarts before saving its local snapshot.
+     const firstManagement = previous?.firstManagementPending || (!previous && !setup);
+     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || (watchConfigured && !firstManagement)));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
      const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
+     if (firstManagement) reasons.push('First management after setup: read back the company work each tool started and finish what is available');
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
@@ -261,7 +268,7 @@ async function run(file) {
      } else if (event || reasons.length) {
       // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, reasons, event, also, daily), { event, also, next });
+       worker = begin('pass', runPass(config, reasons, event, also, daily), { event, also, next, firstManagement });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (Date.now() >= nextRelease && watchConfigured) {

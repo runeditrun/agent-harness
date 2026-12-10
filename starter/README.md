@@ -2,8 +2,8 @@
 
 The company computer's one scheduler. It reads the Business handover every 30 seconds without a model, runs the
 company manager's set-up session until set-up is done, then wakes a guarded manager pass
-(`skills/manage-on-schedule/run-pass.sh`) for the day, a Business wake, an owner's answer or request, a health or
-access change, or an answer to the company's own reported fault. The daily pass reads verified releases and holds
+(`skills/manage-on-schedule/run-pass.sh`) right after setup and on the daily, Business, owner, health and access
+wakes. The daily pass reads verified releases and holds
 together. Set `releaseIntake` to `immediate` for a test company to also wake on verified releases and publisher
 `release-answer` lines matching held releases. It reads each paired tool's door every minute and wakes the specialist for
 an Uptime check down, an Oncall incident or recovery, or a new or regressed Spool issue.

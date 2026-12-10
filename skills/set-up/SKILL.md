@@ -5,7 +5,7 @@ description: Put one of the company's chosen tools live at its own address, with
 
 # set-up
 
-The tool live under the company's name, usable by its customers, ready for its specialist, from one deploy.
+The tool live under the company's name and doing its main job from the first time the owner opens it.
 
 - `rer clone <listing>` in the company folder clones the seed's catalogue release, checks its commit and prints its
   setup fields. Keep any code change in `DIVERGENCE.md` so the next release merges.
@@ -36,8 +36,9 @@ The tool live under the company's name, usable by its customers, ready for its s
 - Read the release's health endpoint and customer page signed out. Use `app.access` and a read action through the
   agent door. Keep checks quiet: skip **Send test error**, sample ingest, form submissions, test alerts and other
   actions that can notify.
-  In Spool, use `spool.projects.list` to verify the configured project. End-to-end ingest remains unproved without
-  real traffic or a quiet intake check. Record unproved checks in the runbook and flag any that affect readiness in
+  In Spool, use `spool.projects.list` to verify the configured project. When a release and build are registered,
+  its quiet intake check can verify the key and receiver. Real application traffic proves capture from the app.
+  Record unproved checks in the runbook and flag any that affect readiness in
   the structured tool report. Report missing quiet checks to the publisher. Keep the tool's real mail and alert settings.
 - HappyToHelp, once paired: `rer business call mail.mailbox --address <its workers.dev address> --json > <private
   file>` (never to the screen). Add its settings and both secrets to the env file and apply them with `rer deploy
@@ -45,8 +46,13 @@ The tool live under the company's name, usable by its customers, ready for its s
   done, hand back with the managed customer mail route pending. The manager reads it at close-out. Keep replies
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
-- Report `open: true` as soon as the signed-out customer path is usable, the owner claim is verified and the
-  agent door read works. Include the release's `sign_in_path` when declared. Set `sign_in_door: true` once the
-  claim is verified and the release supports the first-owner sign-in door. The Business makes that link when
-  the owner asks to sign in. Hand back check results, the address, runbook paths and waits to the manager. For
+- Use the paired door for the first real work, with the company's handover, site and record as your facts.
+  `agent-surface.json` names the operations and scopes to request through `app.access`. Write and read back
+  what the owner should find, such as checks for its real endpoints or help drafts about its actual product.
+  Leave customer sends, owner sign-ins, payments and public publishing with the owner. Hand back a refused
+  operation with the seed's exact answer and what work is waiting on it.
+- Report `open: true` once the signed-out customer path is usable, the owner claim and agent door read work, and
+  you have made the first contribution or recorded what prevents it. Include the release's `sign_in_path` when
+  declared. Set `sign_in_door: true` once the claim is verified and the release supports first-owner sign-in.
+  The Business makes that link when the owner asks to sign in. Hand back the checks, address, runbook paths and waits. For
   `session.report`'s `words` or tool `note`, say what the owner can use, for example “You can open Uptime and see your monitors.”
