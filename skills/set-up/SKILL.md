@@ -33,25 +33,22 @@ The tool live under the company's name and doing its main job from the first tim
   submitting the page. During setup, leave every sign-in link unissued: skip `rer signin` (including `--mail`),
   sign-in forms and confirmation links. If the claim door is missing or refuses, record its exact answer and
   report the gap to the seed publisher or platform. Keep the runbook's normal owner sign-in instructions.
-- Read the release's health endpoint and customer page signed out. Use `app.access` and a read action through the
-  agent door. Keep checks quiet: skip **Send test error**, sample ingest, form submissions, test alerts and other
-  actions that can notify.
-  In Spool, use `spool.projects.list` to verify the configured project. When a release and build are registered,
-  its quiet intake check can verify the key and receiver. Real application traffic proves capture from the app.
-  Record unproved checks in the runbook and flag any that affect readiness in
-  the structured tool report. Report missing quiet checks to the publisher. Keep the tool's real mail and alert settings.
+- Read the release's health endpoint and customer page signed out, and verify reads through the paired door.
+  Keep verification quiet and leave live mail and alert settings in place. In Spool, connect and verify the
+  company's project. Use quiet intake for a registered release and build, and record its receipt and what still
+  needs real app traffic to prove. Flag gaps that affect readiness and report missing quiet checks to the publisher.
 - HappyToHelp, once paired: `rer business call mail.mailbox --address <its workers.dev address> --json > <private
   file>` (never to the screen). Add its settings and both secrets to the env file and apply them with `rer deploy
   --set-secret <their names>`, which builds nothing. Once the secrets are accepted and your other tool work is
   done, hand back with the managed customer mail route pending. The manager reads it at close-out. Keep replies
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
-- Save the tool's first real company work through its paired door, using the handover, site and record.
-  Ask `app.access` for the `installation_id` from `installations.list` and the `agent-surface.json` scopes for
-  saving and reading that work. Give each write an `idempotency_key` and keep it on retry.
-  Read the saved work back through the paired door and say where the owner can find it.
-  Leave customer sends, owner sign-ins, payments and public publishing with the owner. If blocked, hand back
-  the exact request and refusal and who can fix it.
+- Save and read back the tool's first real work from the company's handover, site and record, and say where the
+  owner can find it. Use the paired `app.access` grant's `resource` (`--seed` is the catalogue `listing`,
+  `--installation-id` is the paired `installation_id` from `installations.list`, and scopes come from
+  `agent-surface.json`). Give writes an `idempotency_key` and reuse it on retry. Leave customer sends, owner
+  sign-ins, payments and public publishing with the owner. Hand back any refusal with the operation, exact
+  answer, what is waiting and who can fix it.
 - Report `open: true` once the signed-out customer path is usable, the owner claim and agent door read work, and
   you have made the first contribution or recorded what prevents it. Include the release's `sign_in_path` when
   declared. Set `sign_in_door: true` once the claim is verified and the release supports first-owner sign-in.
