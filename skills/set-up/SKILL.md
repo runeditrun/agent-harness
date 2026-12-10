@@ -26,4 +26,6 @@ The tool live under the company's name, usable by its customers, ready for its s
   deploy again, running the `--set-secret` step rer names. It is on when `GET <RER_MAIL_CONTROL_URL>/<RER_MAILBOX_ID>`,
   with `MAIL_API_KEY` as bearer, answers `routeActive: true`.
 - It is open when, signed out, a customer finds the company's own page and can use it, and the owner can sign in.
-  Its runbook says how to deploy, roll back and sign in.
+  Its runbook says how to deploy, roll back and sign in. Once `rer signin --environment <environment>` works, every
+  tool list reports it with `sign_in_door: true` and its release's `sign_in_path`: his Business makes the link when he
+  presses Sign in, so never make or send one.
