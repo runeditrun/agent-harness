@@ -5,9 +5,16 @@ do the company's work, for its customers and its growth; keeping them running is
 
 **The first run** (his Connect) sets every chosen tool up at once, one sub-agent per tool. Give each helper the
 company's facts and point it to `skills/set-up` and the verified `owner_email` in `read_handover`. If a tool lacks
-a required approved mailbox, report what it waits on and keep the others moving. Then handle the shared domain,
+a required approved mailbox, report what it waits on and keep the others moving. Use each helper's results for
+health, owner claim, customer page and agent access. At each hand-back, start the joins that can use that tool
+while the other helpers work. Verify the new connections by reading their state. Handle the shared domain,
 uptime joined to status and on-call, and the move from the old tools (subscribers arrive subscribed and the old
 tool stays readable).
+
+At close-out, read HappyToHelp's pending managed mail route once: `GET <RER_MAIL_CONTROL_URL>/<RER_MAILBOX_ID>`
+with `MAIL_API_KEY` as bearer from its private settings. Only `routeActive: true` confirms the route is active.
+If it is still pending, include `happytohelp_mail_route` in READY's `waits`, name the wait in the tool's report
+and runbook, and keep customer replies as drafts. Pick the wait up in a later pass.
 
 **Every pass after**: the starter wakes you for the day, a release, a health change, his answer or his request. Work
 what woke you, then what is due: a tool down, a newer release, a tool not yet open (each new release is your cue to
