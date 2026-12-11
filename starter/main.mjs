@@ -6,12 +6,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
-import { nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
+import { catalogueRelease, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes, releaseWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
-const busy = 75, exhausted = 76, restart = 77;
+const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78;
 const handoverWakes = new Set(['owner_answer', 'new_work']);
 // A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
 const tellLimitMs = 20 * 60_000;
@@ -72,6 +72,7 @@ async function run(file) {
  // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
  // event starts while a routine manager pass runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
+ let launcherRetryAt = 0;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -111,6 +112,7 @@ async function run(file) {
  const settle = async active => {
   const { kind, code, event } = active;
   if (code === 0) await finishPass(active);
+  else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
   else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) retryAt = Date.now() + retryMs;
  };
@@ -118,6 +120,17 @@ async function run(file) {
   const manifest = await read(join(dirname(config.rer), '..', 'package.json'));
   const noted = queueRerVersion(manifest?.version, events);
   if (noted !== events) await saveEvents(noted);
+ };
+ const launcherReady = async () => {
+  if (Date.now() < launcherRetryAt) return false;
+  const check = updateRer(config, '--request-latest');
+  const cancel = () => check.stop();
+  stop.signal.addEventListener('abort', cancel, { once: true });
+  try {
+   if (await check.completed === 0) return true;
+   launcherRetryAt = Date.now() + retryMs;
+   return false;
+  } finally { stop.signal.removeEventListener('abort', cancel); }
  };
  try {
   if (immediateReleases) await noteRer();
@@ -199,16 +212,16 @@ async function run(file) {
      // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
      if (kind === 'setup') continue;
     }
-    // Between passes, apply a newer rer the manager asked for. Each request is tried once; a rewritten one is new.
+    // The installer consumes a request after its attempt. A request left behind by a busy lock is still due.
     const asked = worker || beside ? null : await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
-    if (asked?.isFile() && asked.mtimeMs !== events.seen.rer_request) {
+    if (asked?.isFile()) {
      const unlock = await takeLock(config);
      if (unlock) {
       await unlock();
-      await saveEvents({ ...events, seen: { ...events.seen, rer_request: asked.mtimeMs } });
       // A sealed starter cannot write sandbox/rer: it ends here and the service starts it again through seal.py.
       if (process.env.STARTER_SEALED) { process.exitCode = restart; return; }
       await updateRer(config).completed;
+      launcherRetryAt = 0;
       if (immediateReleases) await noteRer();
      }
     }
@@ -242,10 +255,20 @@ async function run(file) {
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      if (!setup && !beside && toolEvents.length) beside = begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
      if (worker) continue;
-     const event = events.pending.find(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
+     const pending = events.pending.filter(row => row.reason !== 'tool_event' && (row.reason !== 'release' || watchConfigured));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
      const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
+     const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending);
+     const watchDue = watchConfigured && Date.now() >= nextRelease;
+     const ready = !setup && (watchDue || intakeDue || pending.length || reasons.length) && await launcherReady();
+     if (stop.signal.aborted) break;
+     const event = pending.find(row => ready || !releaseWakes.has(row.reason));
+     const passReasons = ready ? reasons : reasons.filter(reason => reason !== catalogueRelease);
+     if (!ready && immediateReleases && previous) next.releases = previous.releases;
+     // Daily company work can finish on schedule. Keep release intake due until its own pass succeeds.
+     if (intakeDue && !ready) next.releaseIntakePending = true;
+     if (intakeDue && ready && !daily) passReasons.push('Daily tool release intake is due');
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
       const unlock = await takeLock(config);
@@ -258,13 +281,13 @@ async function run(file) {
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
-     } else if (event || reasons.length) {
+     } else if (event || passReasons.length) {
       // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, reasons, event, also, daily), { event, also, next });
+      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready), { event, also, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
-      if (Date.now() >= nextRelease && watchConfigured) {
+      if (watchDue && ready) {
        nextRelease = Date.now() + releaseMs;
        worker = begin('release', watchReleases(config));
       }

@@ -49,6 +49,17 @@ if [ "$trigger" = --release ]; then
 fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 readonly release_intake=${RER_RELEASE_INTAKE:-daily}
+launcher_ready=${RER_RELEASE_LAUNCHER_READY:-}
+# A dispatched release can spend time in proof verification. Recheck at the locked pass before showing it.
+if [ "$trigger" != --specialist ] && { [ -z "$launcher_ready" ] || [ "$trigger" = --release ]; }; then
+  launcher_ready=no
+  settings=${starter_settings:-creds/rer-business/starter.json}
+  if [ -f "$settings" ] && python3 -I -B "$here/../../starter/rer_update.py" "$settings" --request-latest 2>> passes/release-intake.log; then
+    launcher_ready=yes
+  fi
+fi
+readonly launcher_ready
+if [ "$trigger" = --release ] && [ "$launcher_ready" != yes ]; then exit 78; fi
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
@@ -73,7 +84,9 @@ else
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
 If $record/manager-jobs.md exists, read it on its own through the end at the start of this pass.
 Take up each open job and record its outcome or wait as the scheduled skill says, whatever woke you."
-  if [ "$release_intake" = daily ]; then
+  if [ "$launcher_ready" != yes ]; then
+    prompt+=$'\n'"Tool releases, including fault fixes, wait until the starter verifies the company launcher is current. Leave release decisions open and carry on with company work."
+  elif [ "$release_intake" = daily ]; then
     prompt+=$'\n'"Routine releases and publisher prerequisites wait for daily intake. Work on a release early only if its signed release fixes this company's own reported fault or current outage. Follow the scheduled skill."
   fi
   if [ -f launch/launch-brief.md ]; then
@@ -86,19 +99,17 @@ Take it, or hold it, as the scheduled skill says. A chosen tool that is not open
 elif [ "$trigger" = --wake ] || [ "$trigger" = --daily ]; then
   prompt+=$'\n'"The Business starter woke this pass: $starter_wake."
   case $starter_wake in *owner_answer*)
-    prompt+=$'\n'"Read new Today answers and this company's fault_answers in read_handover. Act on each new answer once, before other work. Verify the exact tool and release that answers the fault before taking a fix early." ;;
+    prompt+=$'\n'"Read new Today answers and this company's fault_answers in read_handover. Act on each new answer once, before other work."
+    if [ "$launcher_ready" = yes ]; then
+      prompt+=$'\n'"Verify the exact tool and release that answers the fault before taking a fix early."
+    fi ;;
   esac
 fi
-if [ "$trigger" = --daily ] && [ "$release_intake" = daily ]; then
-  if [ -f release-watch.json ]; then
-    releases=$(python3 -I "$here/release-watch.py" "$company" --daily-intake 2>> passes/release-intake.log) || true
-    if [ -n "$releases" ]; then
-      prompt+=$'\n'"Daily release intake (tool, publisher, tag, verified commit, proof run). Work through these together under the scheduled skill:
+if [ "$trigger" = --daily ] && [ "$release_intake" = daily ] && [ "$launcher_ready" = yes ] && [ -f release-watch.json ]; then
+  releases=$(python3 -I "$here/release-watch.py" "$company" --daily-intake 2>> passes/release-intake.log) || true
+  if [ -n "$releases" ]; then
+    prompt+=$'\n'"Daily release intake (tool, publisher, tag, verified commit, proof run). Work through these together under the scheduled skill:
 $releases"
-    fi
-  fi
-  if [ -n "$starter_settings" ]; then
-    python3 -I -B "$here/../../starter/rer_update.py" "$starter_settings" --request-latest 2>> passes/release-intake.log || true
   fi
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac

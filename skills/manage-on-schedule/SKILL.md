@@ -44,8 +44,9 @@ holds it with what the evidence showed. `--hold-release TOOL TAG COMMIT <UTC>` s
 company's reach (a publisher's answer, a running build), never a way to wait. The owner's go is for a tool's switch and
 what his policy in the Business names, not for each update of a tool running beside the old one.
 
-**rer.** Use the `rer` on PATH. The daily pass requests the settled newer npm release and the starter checks its npm
-signature and installs it between passes. For an early fix to this company's own rer fault, put the exact fixed version
+**rer.** Use the `rer` on PATH. If the pass says tool releases must wait for the launcher, keep working on company
+business and leave release decisions open. The harness requests the settled npm version when the company is behind.
+The starter checks its npm signature and installs it between passes. For an early fix to this company's own rer fault, put the exact fixed version
 from the fault answer in `work/rer-update` and end the pass. Read `work/rer-update.result` if work depends on that install.
 Use `rer` in operational instructions and `rer --version` when evidence requires it. Keep restore points and historical
 receipts. A test company can still request an exact release and get a pass after installation.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,18 @@ async function until(check, signal) {
   await delay(50, undefined, { signal });
  }
 }
+
+async function launcher(rer, version) {
+ const global = dirname(rer);
+ await mkdir(join(global, 'update'), { recursive: true });
+ await writeFile(join(global, 'update', 'latest.mjs'), 'console.log("1.2.3");\n');
+ await writeFile(join(global, '..', 'package.json'), JSON.stringify({ version }));
+}
+const rerPath = folder => join(folder, 'sandbox/rer/node_modules/@runeditrun/rer/global/rer.mjs');
+const versionCommand = `if (process.argv[2] === '--version') {
+ console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
+ process.exit(0);
+}`;
 
 test('the starter queues owner answers behind the pass lock and runs one pass for all of them', { timeout: 85_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-wake-'));
@@ -176,7 +188,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
 test('a publisher answer to a held release queues one pass, once across repeats and a restart', { timeout: 30_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-answer-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
- const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ const settings = join(root, 'starter.json'), rer = rerPath(folder), agent = join(bin, 'claude');
  const calls = join(folder, 'calls'), prompts = join(folder, 'prompts'), jobs = join(folder, 'operations', 'manager-jobs.md');
  const lock = join(folder, 'passes', '.lock'), eventFile = join(root, 'starter-events.json');
  let service, exited;
@@ -198,7 +210,9 @@ test('a publisher answer to a held release queues one pass, once across repeats 
  const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
  await writeFile(join(folder, 'handover.json'), JSON.stringify(baseline));
  await writeFile(join(root, 'starter-wakes.json'), JSON.stringify(nextWork(baseline, {}, null).next));
+ await launcher(rer, '1.2.3');
  await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
+${versionCommand}
 const [, , area, command, tool, ...args] = process.argv;
 if (area !== 'business' || command !== 'call' || args.join() !== '--json') process.exit(1);
 appendFileSync('calls', tool + '\\n');
@@ -221,7 +235,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  start();
  await until(() => stat(calls), t.signal);
  await afterPolls(3);
- await assert.rejects(stat(eventFile), { code: 'ENOENT' });
+ assert.deepEqual((await queue()).pending, []);
  await writeFile(jobs, line(), { flag: 'a' });
  await until(async () => (await queue()).pending.length, t.signal);
  const [row] = (await queue()).pending;
@@ -247,7 +261,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
 test('routine release and rer signals wait for the daily pass while the company fault answer wakes once', { timeout: 30_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-daily-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
- const settings = join(root, 'starter.json'), rer = join(root, 'package', 'global', 'rer.mjs'), agent = join(bin, 'claude');
+ const settings = join(root, 'starter.json'), rer = rerPath(folder), agent = join(bin, 'claude');
  const calls = join(folder, 'calls'), prompts = join(folder, 'prompts'), wakeFile = join(root, 'starter-wakes.json');
  const eventFile = join(root, 'starter-events.json'), handover = join(folder, 'handover.json');
  let service, exited;
@@ -257,7 +271,6 @@ test('routine release and rer signals wait for the daily pass while the company 
   await rm(root, { recursive: true, force: true });
  });
  await mkdir(bin);
- await mkdir(join(root, 'package', 'global'), { recursive: true });
  await mkdir(join(folder, 'passes'), { recursive: true });
  await mkdir(join(folder, 'operations'));
  const at = new Date().toISOString();
@@ -280,8 +293,9 @@ test('routine release and rer signals wait for the daily pass while the company 
  await writeFile(eventFile, JSON.stringify({ rer: '1.2.2', seen: {}, pending: [release,
   { reason: 'release_answer', at, releases: [releaseKey] }, { reason: 'rer_updated', at, version: '1.2.3' },
  ] }));
- await writeFile(join(root, 'package', 'package.json'), JSON.stringify({ version: '1.2.3' }));
+ await launcher(rer, '1.2.3');
  await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
+${versionCommand}
 const tool = process.argv[4];
 appendFileSync('calls', tool + '\\n');
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
@@ -317,6 +331,9 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
 
  const previous = JSON.parse(await readFile(wakeFile, 'utf8'));
  await writeFile(wakeFile, JSON.stringify({ ...previous, dailyAt: Date.now() - 86_400_001 }));
+ await launcher(rer, '1.2.2');
+ await mkdir(join(folder, 'work'), { recursive: true });
+ await writeFile(join(folder, 'work', 'rer-update.result'), 'timestamp refused: registry unavailable\n');
  const before = await pollCount();
  start();
  await until(async () => (await readFile(prompts, 'utf8')).includes('Daily management pass') && await pollCount() >= before + 3, t.signal);
@@ -326,4 +343,14 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.ok(all.startsWith(first));
  assert.equal(all.split('Run one scheduled manager pass').length - 1, 2);
  assert.equal(all.split('Daily management pass').length - 1, 1);
+ assert.match(all.slice(first.length), /Tool releases, including fault fixes, wait/);
+ assert.equal(JSON.parse(await readFile(wakeFile, 'utf8')).releaseIntakePending, true);
+
+ await launcher(rer, '1.2.3');
+ start();
+ await until(async () => (await readFile(prompts, 'utf8')).includes('Daily tool release intake is due')
+  && !JSON.parse(await readFile(wakeFile, 'utf8')).releaseIntakePending, t.signal);
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ assert.equal((await readFile(prompts, 'utf8')).split('Run one scheduled manager pass').length - 1, 3);
 });
