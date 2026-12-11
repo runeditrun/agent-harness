@@ -28,7 +28,7 @@ case $kind in
       --append-system-prompt-file "$here/SKILL.md" --settings "$settings"
     ;;
   codex)
-    args=(exec --disable apps --model "${model:-gpt-6.2-astra}" --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never
+    args=(exec --disable apps --model "${model:-gpt-6.3-astra}" --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never
       -C "$company" --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings")
     if [ "${4:-}" = --pool ]; then args+=(--json); fi
     policy=$(cat "$here/SKILL.md")

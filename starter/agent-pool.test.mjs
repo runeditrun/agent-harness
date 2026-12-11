@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { businessFixture, rer } from './fixtures/business.mjs';
 
-test('a rate-limited manager pass continues on Codex and a later wake skips Claude after restart', { timeout: 60_000 }, async t => {
+test('a manager tries Codex first and skips both limited homes on a later wake after restart', { timeout: 60_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;
  const stop = async () => {
@@ -35,12 +35,16 @@ test('a rate-limited manager pass continues on Codex and a later wake skips Clau
  ];
  const agents = [
   { kind: 'claude', bin: join(root, 'claude'), home: join(root, 'claude-home'), model: 'opus' },
-  { kind: 'codex', bin: join(root, 'codex'), home: join(root, 'codex-home'), model: 'gpt-6.2-astra' },
+  { kind: 'codex', bin: join(root, 'codex'), home: join(root, 'codex-home'), model: 'custom-model' },
+  { kind: 'claude', bin: join(root, 'claude-next'), home: join(root, 'claude-next-home'), model: 'opus' },
  ];
  const path = name => join(root, name);
  await Promise.all(agents.map(async ({ kind, bin, home }) => {
   await mkdir(home);
-  const events = kind === 'claude' ? rejected : [{ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }];
+  const limited = home !== agents[2].home;
+  const events = kind === 'codex'
+   ? [{ type: 'turn.failed', error: { code: 'usage_limit_reached', resets_at: resetsAt } }]
+   : limited ? rejected : [{ type: 'result', is_error: false }];
   await writeFile(bin, `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const kind = ${JSON.stringify(kind)};
@@ -50,7 +54,7 @@ appendFileSync('agent-attempts.jsonl', JSON.stringify({
  kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
 for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
-process.exitCode = kind === 'claude' ? 1 : 0;
+process.exitCode = ${limited} ? 1 : 0;
 `, { mode: 0o700 });
  }));
  await writeFile(path('pass.env'), "export CLAUDE_CONFIG_DIR='./stale-claude-home' CODEX_HOME='./stale-codex-home'\n", { mode: 0o600 });
@@ -93,15 +97,17 @@ process.exitCode = kind === 'claude' ? 1 : 0;
  };
 
  start();
- const firstPass = await completedPass(2);
- assert.deepEqual(firstPass.map(attempt => attempt.kind), ['claude', 'codex']);
- const [claude, codex] = firstPass;
+ const firstPass = await completedPass(3);
+ assert.deepEqual(firstPass.map(attempt => attempt.kind), ['codex', 'claude', 'claude']);
+ const [codex, claude, next] = firstPass;
+ assert.equal(next.home, agents[2].home);
  assert.equal(claude.home, agents[0].home);
  assert.equal(codex.home, agents[1].home);
  assert.equal(codex.args[codex.args.indexOf('--model') + 1], agents[1].model);
  const passId = claude.prompt.match(/Use pass id (\S+)\./)?.[1];
  assert.ok(passId);
  assert.ok(codex.prompt.includes(passId));
+ assert.ok(next.prompt.includes(passId));
  for (const attempt of firstPass) {
   assert.equal(attempt.locked, true);
   assert.equal(attempt.replyKind, attempt.kind);
@@ -120,11 +126,11 @@ process.exitCode = kind === 'claude' ? 1 : 0;
  const nextWake = { reason: 'new_work', at: new Date().toISOString() };
  handover.wake.push(nextWake);
  start();
- const allAttempts = await completedPass(3);
- assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['claude', 'codex', 'codex']);
- assert.ok(allAttempts[2].prompt.includes(JSON.stringify(nextWake)));
- assert.equal(allAttempts[2].home, agents[1].home);
- assert.equal(allAttempts[2].replyKind, 'codex');
+ const allAttempts = await completedPass(4);
+ assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['codex', 'claude', 'claude', 'claude']);
+ assert.ok(allAttempts[3].prompt.includes(JSON.stringify(nextWake)));
+ assert.equal(allAttempts[3].home, agents[2].home);
+ assert.equal(allAttempts[3].replyKind, 'claude');
  assert.ok(Date.now() / 1000 < resetsAt);
  assert.deepEqual(await stop(), [0, null]);
 });
