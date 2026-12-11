@@ -58,6 +58,9 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  config.settingsFile = resolve(file);
+ // Managed companies share this install between Business calls and bare rer on the helpers' PATH.
+ // A joined computer can instead supply its own launcher, which the company installer cannot replace.
+ const companyLauncher = config.rer === join(config.folder, 'sandbox/rer/node_modules/@runeditrun/rer/global/rer.mjs');
  const immediateReleases = config.releaseIntake === 'immediate';
  const eventFile = join(dirname(file), 'starter-events.json');
  // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
@@ -216,6 +219,9 @@ async function run(file) {
      // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
      if (kind === 'setup') continue;
     }
+    // Request before the setup lock so the usual installer can run this turn. A failed check leaves setup due.
+    const setupDeferred = setup && companyLauncher && !worker && !await launcherReady();
+    if (stop.signal.aborted) break;
     // The installer consumes a request after its attempt. A request left behind by a busy lock is still due.
     const asked = worker || beside ? null : await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
     if (asked?.isFile()) {
@@ -229,6 +235,7 @@ async function run(file) {
       if (immediateReleases) await noteRer();
      }
     }
+    if (setupDeferred) continue;
     if ((!worker || !beside) && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
       if (apps) health = await watchTools(apps);

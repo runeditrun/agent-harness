@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +13,8 @@ test('setup alone wakes first management, and a restart retries it until it succ
  const harness = fileURLToPath(new URL('..', import.meta.url));
  const env = { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
  const settings = join(folder, 'starter.json');
- const rer = join(folder, 'rer.mjs');
+ const pkg = join(folder, 'sandbox/rer/node_modules/@runeditrun/rer');
+ const rer = join(pkg, 'global/rer.mjs');
  const agent = join(folder, 'claude');
  const wanted = ['vane', 'pencil', 'happytohelp', 'lamp', 'uptime', 'spool', 'penny'];
  let service, exited, output = '';
@@ -28,8 +29,17 @@ test('setup alone wakes first management, and a restart retries it until it succ
   try { await stop(); } finally { await rm(folder, { recursive: true, force: true }); }
  });
 
- // Only the Business and provider are simulated. The public starter and guarded manager runner work on the same lock.
+ // Simulate the registry, Business and provider.
+ await mkdir(join(pkg, 'global/update'), { recursive: true });
+ const install = version => writeFile(join(pkg, 'package.json'), JSON.stringify({ version }));
+ await install('1.0.0');
+ await writeFile(join(pkg, 'global/update/latest.mjs'), 'console.log("1.1.0")');
+ // The public starter and guarded manager runner work on the same lock.
  await writeFile(rer, `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+if (process.argv[2] === '--version') {
+ console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
+ process.exit(0);
+}
 const tool = process.argv[4], arg = name => process.argv[process.argv.indexOf(name) + 1];
 let body = { apps: [] };
 if (tool === 'read_handover') {
@@ -37,6 +47,7 @@ if (tool === 'read_handover') {
  body = { stopped: false, hand_off: [], wake: [], wanted: ${JSON.stringify(wanted.map(listing => ({ listing })))},
   sessions: existsSync('setup-session') ? [{ session: readFileSync('setup-session', 'utf8'), state: 'finished' }] : [] };
 }
+if (tool === 'session.report' && arg('--state') === 'started') appendFileSync('starts', '.');
 if (tool === 'session.report' && arg('--state') === 'finished') writeFileSync('setup-session', arg('--session'));
 console.log(JSON.stringify(body));
 `);
@@ -57,9 +68,9 @@ if (process.argv.includes('--append-system-prompt-file')) {
 `, { mode: 0o700 });
  await writeFile(settings, JSON.stringify({ folder, harness, agent: { kind: 'claude', bin: agent }, node: process.execPath,
   rer, origin: 'https://business.example', env }), { mode: 0o600 });
- const start = () => {
+ const start = (environment = env) => {
   service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
-   join(harness, 'starter', 'main.mjs'), settings], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+   join(harness, 'starter', 'main.mjs'), settings], { env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
   service.stdout.on('data', chunk => { output += chunk; });
   service.stderr.on('data', chunk => { output += chunk; });
   exited = once(service, 'close');
@@ -80,6 +91,22 @@ if (process.argv.includes('--append-system-prompt-file')) {
   }
  };
 
+ // A sealed start must hand off to the installer before announcing setup or holding the pass lock.
+ start({ ...env, STARTER_SEALED: '1', CLAUDE_CODE_TMPDIR: folder });
+ assert.deepEqual(await exited, [77, null]);
+ service = undefined;
+ assert.equal((await read('work/rer-update')).trim(), '1.1.0');
+ assert.equal(await read('starts'), '');
+ assert.equal(await read('turns'), '');
+ await rm(join(folder, 'work/rer-update'));
+ await writeFile(join(folder, 'work/rer-update.result'), 'timestamp refused: registry unavailable');
+ const before = (await read('polls')).length;
+ start();
+ await until('setup waits after refusal', async () => (await read('polls')).length >= before + 3);
+ await stop();
+ assert.equal(await read('starts'), '');
+ assert.equal(await read('turns'), '');
+ await install('1.1.0');
  start();
  await until('first manager starts', async () => (await read('turns')).includes('manager'));
  const failedPolls = (await read('polls')).length;
