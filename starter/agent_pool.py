@@ -63,8 +63,10 @@ def save_limit(path, key, reset, now):
 def setup_command(kind, binary, model):
     option = ["--model", model] if model else []
     if kind == "claude":
-        return [binary, "-p", *option, "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
-    return [binary, "exec", "--model", model or "gpt-6.2-astra", "--json", "--skip-git-repo-check",
+        return [binary, "-p", *option, "--strict-mcp-config", "--settings",
+                '{"disableClaudeAiConnectors":true,"syncClaudeAiPlugins":false}',
+                "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
+    return [binary, "exec", "--disable", "apps", "--model", model or "gpt-6.2-astra", "--json", "--skip-git-repo-check",
             "--sandbox", "danger-full-access", "-c", "approval_policy=never", "-"]
 
 
