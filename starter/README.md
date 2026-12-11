@@ -17,8 +17,9 @@ connection its sign-in alone. In a Claude home that is the managed policy files,
 the locks Claude holds to renew the sign-in. A Codex connection's `home` is `<company>/.seal/codex-<name>` and its
 `auth` the host's `auth.json`, the one file of that Codex home the seal opens (Codex renews it there).
 
-The company keeps one rer in `sandbox/rer`. The daily pass requests the settled npm release in `work/rer-update`.
-The starter verifies the registry signature and installs it between passes (`rer_update.py`). A sealed starter restarts
-for the install. Only immediate intake wakes a pass after the version changes.
+The company keeps one rer in `sandbox/rer`. Before tool release intake the harness checks it against the settled npm
+version and requests that version in `work/rer-update` if needed. The starter verifies the registry signature and
+installs it between passes (`rer_update.py`). A sealed starter restarts for the install. Queued releases and due daily
+intake wait for a verified installation while company work continues.
 
 Tests: `npm ci --prefix starter/fixtures --ignore-scripts && node --test starter/*.test.mjs`.
