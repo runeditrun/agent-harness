@@ -8,7 +8,7 @@ pass may write it. A pass supplies only a version number. The package, its regis
 nothing of the package is run before npm has checked its registry signature, and only a newer version is installed. The
 outcome goes to work/rer-update.result and the request is removed, whatever the outcome. The caller holds nothing: this
 takes the pass lock itself and, while another holds it, leaves the request for later.
-The daily pass can request npm's latest stable version under its own lock without replacing an outstanding request.
+--request-latest checks whether the installed launcher can take tool releases and requests the settled version if needed.
 """
 import argparse
 import json, os, re, shutil, signal, stat, subprocess, sys, tempfile, time
@@ -17,6 +17,7 @@ PACKAGE = '@runeditrun/rer'
 REGISTRY = 'https://registry.npmjs.org/'
 VERSION = re.compile(r'[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}')
 REQUEST, RESULT = 'rer-update', 'rer-update.result'
+RETRY_SECONDS = 300
 
 
 class Refused(Exception):
@@ -49,22 +50,38 @@ def asked(work):
 
 def request_latest(config):
     folder = config['folder']
-    request = os.path.join(folder, 'work', REQUEST)
-    if os.path.lexists(request):
-        return
+    current = installed(os.path.join(folder, 'sandbox', 'rer'))
+    env = {'npm_config_registry': REGISTRY}
+    done = subprocess.run([config['node'], config['rer'], '--version'], cwd=folder, env=env,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=True)
+    if not VERSION.fullmatch(current) or done.stdout.strip() != current:
+        raise Refused('the company launcher does not answer with its installed version')
     latest = os.path.join(os.path.dirname(config['rer']), 'update', 'latest.mjs')
-    done = subprocess.run([config['node'], latest], cwd=folder, env={'npm_config_registry': REGISTRY},
+    done = subprocess.run([config['node'], latest], cwd=folder, env=env,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10, check=True)
     version = done.stdout.strip()
     if not VERSION.fullmatch(version):
         raise Refused('npm did not report a settled stable rer release')
-    if parts(version) <= parts(installed(os.path.join(folder, 'sandbox', 'rer'))):
-        return
+    if parts(version) <= parts(current):
+        return True
+    work = os.path.join(folder, 'work')
+    os.makedirs(work, mode=0o700, exist_ok=True)
+    # A sealed starter restarts to install. Throttle automatic retries across those restarts too.
+    result = os.path.join(work, RESULT)
     try:
-        with open(request, 'x') as output:
+        with os.fdopen(os.open(result, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as previous:
+            info = os.fstat(previous.fileno())
+            if (stat.S_ISREG(info.st_mode) and time.time() - info.st_mtime < RETRY_SECONDS
+                    and b' refused: ' in previous.read(128)):
+                return False
+    except FileNotFoundError:
+        pass
+    try:
+        with open(os.path.join(work, REQUEST), 'x') as output:
             output.write(version + '\n')
     except FileExistsError:
-        return
+        pass
+    return False
 
 
 def install(node, version, stage):
@@ -125,10 +142,10 @@ def main(settings, latest=False):
         config = json.load(file)
     if latest:
         try:
-            request_latest(config)
+            return 0 if request_latest(config) else 78
         except (OSError, ValueError, TypeError, KeyError, Refused, subprocess.SubprocessError) as error:
-            print(f'rer_update.py: daily release check failed ({type(error).__name__})', file=sys.stderr)
-        return
+            print(f'rer_update.py: launcher release check failed ({type(error).__name__})', file=sys.stderr)
+            return 78
     folder = config['folder']
     try:
         work = os.open(os.path.join(folder, 'work'), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -167,4 +184,4 @@ if __name__ == '__main__':
     parser.add_argument('settings')
     parser.add_argument('--request-latest', action='store_true')
     options = parser.parse_args()
-    main(options.settings, options.request_latest)
+    sys.exit(main(options.settings, options.request_latest))

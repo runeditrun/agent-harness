@@ -366,6 +366,22 @@ class ReleaseWatchTest(WatchCompany):
         config = self.company / "release-watch.json"
         watched_targets = config.read_bytes()
         config.unlink()
+        package = self.company / "sandbox/rer/node_modules/@runeditrun/rer"
+        latest = package / "global/update/latest.mjs"
+        latest.parent.mkdir(parents=True)
+        latest.write_text('console.log("1.2.3");\n')
+        rer = package / "global/rer.mjs"
+        rer.write_text('import fs from "node:fs"; console.log(JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url))).version);')
+        installed = package / "package.json"
+        installed.write_text('{"version":"1.2.2"}')
+        settings = self.company / "creds/rer-business/starter.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"folder": str(self.company), "node": self.node, "rer": str(rer)}))
+        deferred = subprocess.run(args, env=env, capture_output=True)
+        self.assertEqual(deferred.returncode, 78, deferred.stderr)
+        self.assertFalse(self.model_log.exists())
+        self.assertEqual((self.company / "work/rer-update").read_text().strip(), "1.2.3")
+        installed.write_text('{"version":"1.2.3"}')
         subprocess.run(args, env=env, check=True)  # A hosted wake can call the runner without the watcher.
         self.assertTrue(self.model_log.read_text())
         self.model_log.unlink()

@@ -4,7 +4,8 @@ const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
-const releaseWakes = new Set(['release', 'release_answer', 'rer_updated']);
+export const releaseWakes = new Set(['release', 'release_answer', 'rer_updated']);
+export const catalogueRelease = 'A tool’s published release changed';
 // A tool door the starter cannot read for a reason the company manager fixes, and the wake reason it gives.
 const closedStates = {
  seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events cannot wake its specialist',
@@ -114,7 +115,7 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  if (previous && access !== previous.access) reasons.push('Business access changed');
  // An old snapshot had only a catalogue-derived intent hash. Independent owner work still has its saved cursor.
  if (previous?.choices && choices !== previous.choices) reasons.push('The Business’s tool choices changed');
- if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push('A tool’s published release changed');
+ if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push(catalogueRelease);
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
  // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily pass retries it).
  const closed = Object.keys(doors).filter(app => closedStates[doors[app]]).map(app => `${app}:${doors[app]}`);

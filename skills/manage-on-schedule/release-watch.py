@@ -39,6 +39,7 @@ FIELDS = {
 REQUIRED = {"tool", "repository", "after"}
 BUSY = 75
 EXHAUSTED = 76
+LAUNCHER_DEFERRED = 78
 DECIDED = 77
 
 
@@ -208,6 +209,9 @@ def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
                     "/bin/bash", str(runner), str(company), agent, "--user",
                     "--release", tool, repository, tag, sha, run_url,
                 ]).returncode
+                if result == LAUNCHER_DEFERRED:
+                    runs.save()
+                    return LAUNCHER_DEFERRED
                 if result == EXHAUSTED:
                     defer_passes = waiting = True
                     continue
