@@ -9,16 +9,23 @@ The tool live under the company's name and doing its main job from the first tim
 
 - `rer clone <listing>` in the company folder clones the seed's catalogue release, checks its commit and prints its
   setup fields. Keep any code change in `DIVERGENCE.md` so the next release merges.
-- Your files (answers, env, access, scratch) go in `work/<tool>/`, not `$TMPDIR`: the helpers beside you share it and
-  use the same names.
-- Make a private JSON answers file (mode `0600`) from the handover. Use `rer-setup.json` field names and a `company`
-  object (`name`, `timeZone`, `website`, `offers`, `people`, `hours`). Use the seed's own field for colour. If supplied,
-  `company.offers` takes up to 50 objects, each with a `name`, as in `{"company":{"offers":[{"name":"Website monitoring"}]}}`.
+- Helpers work in parallel. Keep answers, env, access and scratch private in `work/<tool>/` (mode `0600` for
+  files, absolute paths). Avoid the shared `$TMPDIR`.
+- Make JSON answers from the handover using `rer-setup.json` field names and a `company` object (`name`,
+  `timeZone`, `website`, `offers`, `people`, `hours`). Use the seed's own field for colour. `company.offers` takes
+  up to 50 objects, each with a `name`, as in `{"company":{"offers":[{"name":"Website monitoring"}]}}`.
+  Omit `company.hours` if unknown. Otherwise use an object keyed by `mon` through `sun`,
+  e.g. `{"mon":"09:00-17:00","tue":["08:00-12:00","13:00-17:00"],"sun":"closed"}`.
 - Before queueing the first deploy, put the approved plain owner mailbox in the seed's declared top-level field
   (`OPERATOR_EMAIL` for Penny, `OWNER_EMAIL` for Uptime). If you cannot confirm a required mailbox, hold that deploy
-  and record that it waits for `owner_email`. Pass the private file with `--answers` on the deploy itself, using absolute paths.
-- Deploy settings (`MAIL_*`, passwords) go only in the private `--env-file`; `rer business call mail.sender` gives
-  the mail ones. Spool lists `MAIL_PROVIDER` and `MAIL_RECIPIENTS` in `rer-setup.json`; both are deploy settings.
+  and record that it waits for `owner_email`. Pass `--answers` on the deploy itself. If a hook refuses the flag,
+  hand back the exact refusal as a publisher issue. Never drop required answers.
+- Deploy settings (`MAIL_*`, `TEXT_RELAY_URL`, passwords) go only in the private `--env-file`, even Spool's
+  `MAIL_PROVIDER` and `MAIL_RECIPIENTS` listed in `rer-setup.json`.
+- For a relay sender, `rer business call mail.sender --tool <name> --address <https-url> --env-file <file>` writes
+  the settings. Reissuing can replace the key. For a sender change after deploy, give that call its own private file.
+  Under the same grant, run `rer deploy --environment <environment> --env-file <same-file> --set-secret <set_secret>`
+  with the entire returned comma-separated list, including unchanged and optional names. Never build it from a diff.
 - Deploy once, with no dry run (a deploy checks its inputs before it builds): `rer business run --grant <id> -- rer
   deploy --environment <environment> --answers <file> --env-file <file>`, where `hand_off` gives the environment and
   full command on Run Edit Run's hosting (`production` in the company's own account). A first deploy's migrations outlast
