@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_limits import usage_refusal
 
 EXHAUSTED = 76
+CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 
 
@@ -30,12 +31,18 @@ def connections(config):
         agents = [agents]
     if not isinstance(agents, list) or not agents:
         raise ValueError("expected one or more agent connections")
-    for agent in agents:
+    # Older settings can list Claude first. Keep each provider's home order.
+    for agent in sorted(agents, key=lambda entry: entry["kind"] != "codex"):
         kind = agent["kind"]
         home = agent.get("home") or (config["env"].get(HOME_KEY[kind], "") if legacy else "")
         model = agent.get("model", "")
         if not legacy and (not os.path.isabs(home) or not isinstance(model, str) or not model.strip()):
             raise ValueError("each connection needs an absolute home and a model")
+        # A harness update can retain settings written by the old setup host.
+        # Only its sealed Codex homes carried this default as an explicit model.
+        if (kind == "codex" and model == "gpt-6.2-astra" and agent.get("auth")
+                and Path(home).parent == Path(config["folder"]) / ".seal"):
+            model = CODEX_MODEL
         yield agent, kind, home, model
 
 
@@ -66,7 +73,7 @@ def setup_command(kind, binary, model):
         return [binary, "-p", *option, "--strict-mcp-config", "--settings",
                 '{"disableClaudeAiConnectors":true,"syncClaudeAiPlugins":false}',
                 "--permission-mode", "bypassPermissions", "--output-format", "stream-json", "--verbose"]
-    return [binary, "exec", "--disable", "apps", "--model", model or "gpt-6.2-astra", "--json", "--skip-git-repo-check",
+    return [binary, "exec", "--disable", "apps", "--model", model or CODEX_MODEL, "--json", "--skip-git-repo-check",
             "--sandbox", "danger-full-access", "-c", "approval_policy=never", "-"]
 
 
