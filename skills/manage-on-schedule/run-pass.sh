@@ -49,6 +49,23 @@ if [ "$trigger" = --release ]; then
 fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 readonly release_intake=${RER_RELEASE_INTAKE:-daily}
+# Every pass reads the company's own key store and route table (paths only): the hand-over's access names them, as the launcher's
+# ENV.sh did, else they are the company folder's creds/store.env and creds/routes.json. The caller's values never reach the pass,
+# so a key lookup never falls back to the owner's own table.
+creds_paths=$(python3 -I - "$company" <<'PY'
+import json, os, sys
+company = sys.argv[1]
+try:
+    access = json.load(open(os.path.join(company, 'handover.json'))).get('access') or {}
+except (OSError, ValueError, AttributeError):
+    access = {}
+for key, name in (('credsStore', 'store.env'), ('credsRoutes', 'routes.json')):
+    path = access.get(key) if isinstance(access, dict) else None
+    print(path if isinstance(path, str) and os.path.isabs(path) and '\n' not in path else os.path.join(company, 'creds', name))
+PY
+)
+{ read -r ORCH_CREDS_STORE; read -r ORCH_CREDS_ROUTES; } <<< "$creds_paths"
+export ORCH_CREDS_STORE ORCH_CREDS_ROUTES
 if [ -e pass.env ] || [ -L pass.env ]; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
