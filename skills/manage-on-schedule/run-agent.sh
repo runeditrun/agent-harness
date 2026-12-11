@@ -16,7 +16,7 @@ mode, *args = sys.argv[1:]
 guard = " ".join(map(shlex.quote, ["python3", "-I", *args]))
 hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
 if mode == "claude":
-    print(json.dumps({"hooks": {"PreToolUse": hook}}))
+    print(json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "hooks": {"PreToolUse": hook}}))
 else:
     print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
 PY
@@ -28,7 +28,7 @@ case $kind in
       --append-system-prompt-file "$here/SKILL.md" --settings "$settings"
     ;;
   codex)
-    args=(exec --model "${model:-gpt-6.2-astra}" --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never
+    args=(exec --disable apps --model "${model:-gpt-6.2-astra}" --skip-git-repo-check --sandbox danger-full-access -c approval_policy=never
       -C "$company" --ignore-user-config --ephemeral --dangerously-bypass-hook-trust -c "$settings")
     if [ "${4:-}" = --pool ]; then args+=(--json); fi
     policy=$(cat "$here/SKILL.md")
