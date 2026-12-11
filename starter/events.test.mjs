@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -317,9 +317,10 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  await assert.rejects(stat(prompts), { code: 'ENOENT' });
 
  const answer = { reason: 'owner_answer', at: new Date().toISOString() };
- await writeFile(handover, JSON.stringify({ ...notice, wake: [release, answer],
+ await writeFile(handover + '.new', JSON.stringify({ ...notice, wake: [release, answer],
   fault_answers: [{ id: 1, tool: 'seed:penny', fixed_in: '1.1.0', at: answer.at }],
  }));
+ await rename(handover + '.new', handover);
  await until(() => stat(prompts), t.signal);
  await until(async () => !(await pending()).length, t.signal);
  service.kill('SIGTERM');
@@ -334,9 +335,8 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  await launcher(rer, '1.2.2');
  await mkdir(join(folder, 'work'), { recursive: true });
  await writeFile(join(folder, 'work', 'rer-update.result'), 'timestamp refused: registry unavailable\n');
- const before = await pollCount();
  start();
- await until(async () => (await readFile(prompts, 'utf8')).includes('Daily management pass') && await pollCount() >= before + 3, t.signal);
+ await until(async () => JSON.parse(await readFile(wakeFile, 'utf8')).releaseIntakePending, t.signal);
  service.kill('SIGTERM');
  assert.equal(await exited, 0);
  const all = await readFile(prompts, 'utf8');
