@@ -18,12 +18,14 @@ pass_id=$(grep -o 'pass id [a-z]*-[0-9TZ]*' | head -1 | cut -d' ' -f3)
 [ -f "$PWD/lines.json" ] && cp "$PWD/lines.json" "passes/$pass_id.account.json"
 exit "$(cat "$PWD/agent-exit" 2>/dev/null || echo 0)"
 """
-# The Business: records each account.post's arguments; refuses with a door code while door-closed exists.
+# Record attempts by day and accepted requests in full. The door can refuse one date or all writes.
 RER = """#!/bin/bash
 [ "$1 $2 $3" = "business call account.post" ] || exit 9
 [ "$4" = --args ] || exit 9
-printf '%s\\n' "$3" >> "$PWD/attempts"
+day=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["date"])' < "${5#@}") || exit 9
+printf '%s\\n' "$day" >> "$PWD/attempts"
 if [ -f "$PWD/door-closed" ]; then echo '{"code":"tool_unknown"}'; exit 1; fi
+if [ -f "$PWD/$day.full" ]; then echo '{"code":"account_full"}'; exit 1; fi
 tr -d '\n' < "${5#@}" >> "$PWD/posted.jsonl"; echo >> "$PWD/posted.jsonl"
 echo '{"added":1}'
 """
@@ -107,6 +109,33 @@ class DailyAccountTest(unittest.TestCase):
         words = [item["words"] for call in self.posted() for item in call["items"]]
         self.assertEqual(sum(w.startswith("Checked all five tools") for w in words), 1)
         self.assertEqual(len(words), 3)
+        self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+
+    def test_full_day_waits_without_blocking_newer_passes(self):
+        folder = self.company / "passes/account"
+        folder.mkdir(parents=True)
+        yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+        day = yesterday.isoformat()
+        older = folder / f"{day}.json"
+        items = [{"key": seat, "kind": "outcome", "words": f"Checked the {seat} queue.",
+                  "pass": f"{seat}-{yesterday:%Y%m%d}T120000Z", "published_at": None}
+                 for seat in ("manager", "specialist")]
+        older.write_text(json.dumps({"date": day, "items": items}))
+        attempts = self.company / "attempts"
+        self.admit()
+        closed = self.company / "door-closed"
+        closed.touch()
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual(attempts.read_text().splitlines(), [day])
+        self.assertEqual(self.posted(), [])
+
+        closed.unlink()
+        (self.company / f"{day}.full").touch()
+        self.assertEqual(self.run_pass(), 0)
+        today = self.ledger()["date"]
+        self.assertEqual(attempts.read_text().splitlines(), [day, day, today, today])
+        self.assertEqual(json.loads(older.read_text())["items"], items)
+        self.assertEqual([call["date"] for call in self.posted()], [today, today])
         self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
 
     def test_held_passes_collect_without_attempting_and_admission_drains_eligible_days(self):

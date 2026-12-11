@@ -31,7 +31,7 @@ KINDS = ("did", "outcome", "decision", "evidence")
 WORDS_MAX = 200
 EVIDENCE_MAX = 120
 ITEMS_PER_PASS = 20
-ITEMS_PER_DAY = 60
+POST_DAY_MAX = 60  # The Business limits published keys, not the private ledger.
 POST_BATCH = 40
 # The Business accepts writes for this inclusive window around the current UTC day.
 POST_DAYS_PAST = 2
@@ -134,16 +134,13 @@ def write_json(path, data):
     os.replace(temporary, path)
 
 
-def merge(ledger_path, day, lines, log):
+def merge(ledger_path, day, lines):
     ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {"date": day, "items": []}
     known = {entry["key"] for entry in ledger["items"]}
     added = 0
     for entry in lines:
         if entry["key"] in known:
             continue
-        if len(ledger["items"]) >= ITEMS_PER_DAY:
-            log({"refused": "day_full", "date": day})
-            break
         ledger["items"].append(entry)
         known.add(entry["key"])
         added += 1
@@ -181,17 +178,54 @@ def post(company, folder, day, pass_id, entries):
         answer = {}
     if done.returncode == 0:
         return True, "ok", ""
-    code = answer.get("code") or answer.get("error")
-    if code:
-        return False, re.sub(r"[^a-z0-9_.-]", "", str(code).lower())[:60], str(answer.get("path", ""))[:40]
+    code = answer.get("code") if isinstance(answer, dict) else None
+    if isinstance(code, str) and re.fullmatch(r"[a-z0-9_.-]{1,60}", code):
+        return False, code, str(answer.get("path", ""))[:40]
     # A door the Business does not serve yet is an MCP parameter error with no code: keep rer's own first line, cut short.
     said = re.sub(r"[^A-Za-z0-9 :._-]", "", (done.stderr.strip().splitlines() or [""])[0])[:80].strip()
     return False, f"exit_{done.returncode}" + (f": {said}" if said else ""), ""
 
 
+def publish_day(company, ledger_path, stamp, log):
+    """Return whether to continue to later days. Only a broader refusal stops the sweep."""
+    day = ledger_path.stem
+    folder = ledger_path.parent
+    ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+    accepted = {entry["key"] for entry in ledger["items"] if entry.get("published_at")}
+    by_pass = {}
+    for entry in ledger["items"]:
+        if not entry.get("published_at") and not entry.get("refused"):
+            by_pass.setdefault(entry["pass"], []).append(entry)
+    for pass_id, entries in by_pass.items():
+        while entries:
+            room = POST_DAY_MAX - len(accepted)
+            if room <= 0:
+                log({"date": day, "skipped": "account_full"})
+                return True
+            batch = entries[:min(POST_BATCH, room)]
+            ok, code, path = post(company, folder, day, pass_id, batch)
+            log({"date": day, "posted": len(batch), "result": code, **({"path": path} if path else {})})
+            line = re.fullmatch(r"items\[(\d+)\](?:\.\w+)?", path)
+            if ok:
+                for entry in batch:
+                    entry["published_at"] = stamp
+                    accepted.add(entry["key"])
+                entries = entries[len(batch):]
+            elif code == "account_arguments_invalid" and line and int(line[1]) < len(batch):
+                batch[int(line[1])]["refused"] = path
+                entries = [entry for entry in entries if not entry.get("refused")]
+            elif code == "account_arguments_invalid":
+                break
+            elif code == "account_full":
+                # The whole batch was declined. No individual key is known to be invalid.
+                return True
+            else:
+                return False
+            write_json(ledger_path, ledger)
+    return True
+
+
 def publish(company, folder, now, log):
-    """Post each day's pending lines, a pass at a time. A refused line is set aside by reason and the rest retried; a refused
-    pass waits; any other refusal (the door, the computer, a pause) stops until the next pass."""
     oldest = (now - timedelta(days=POST_DAYS_PAST)).strftime("%Y-%m-%d")
     newest = (now + timedelta(days=POST_DAYS_AHEAD)).strftime("%Y-%m-%d")
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -199,30 +233,8 @@ def publish(company, folder, now, log):
         day = ledger_path.stem
         if not oldest <= day <= newest:
             continue
-        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-        by_pass = {}
-        for entry in ledger["items"]:
-            if not entry.get("published_at") and not entry.get("refused"):
-                by_pass.setdefault(entry["pass"], []).append(entry)
-        for pass_id, entries in by_pass.items():
-            while entries:
-                batch = entries[:POST_BATCH]
-                ok, code, path = post(company, folder, day, pass_id, batch)
-                log({"date": day, "posted": len(batch), "result": code, **({"path": path} if path else {})})
-                line = re.fullmatch(r"items\[(\d+)\](?:\.\w+)?", path)
-                if ok:
-                    for entry in batch:
-                        entry["published_at"] = stamp
-                    entries = entries[len(batch):]
-                elif code == "account_arguments_invalid" and line and int(line[1]) < len(batch):
-                    batch[int(line[1])]["refused"] = path
-                    entries = [entry for entry in entries if not entry.get("refused")]
-                elif code == "account_arguments_invalid":
-                    break
-                else:
-                    write_json(ledger_path, ledger)
-                    return
-                write_json(ledger_path, ledger)
+        if not publish_day(company, ledger_path, stamp, log):
+            break
 
 
 def main(argv):
@@ -247,7 +259,7 @@ def main(argv):
     lines += agent_lines(company, pass_id, at, log)
     with (folder / ".ledger.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        added = merge(folder / f"{day}.json", day, lines, log)
+        added = merge(folder / f"{day}.json", day, lines)
         log({"date": day, "added": added})
         if publication_admitted(company):
             publish(company, folder, now, log)
