@@ -5,6 +5,11 @@ description: A scheduled pass over the company's tools - what the starter wakes,
 
 # manage-on-schedule
 
+For company data, use only this Business’s handover, record, workspace and explicitly authorised
+sources and connections. Use only its record for memory. Never search, read or use personal or subscription
+memory, agent session histories or another Business’s data. Report missing sources or access and carry on
+with independent work. Start every helper brief with this paragraph verbatim, even in a fresh context.
+
 One manager pass runs at a time. A specialist can run alongside it. Respect the guard on every command.
 Use your assigned pass ID as `--session` on every report. Use only `started` or `working` for `session.report`. The runner closes
 the session after you exit. Ask at most three new Today decisions daily with `--need @<file>`
@@ -96,6 +101,11 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
    refresh the handover. If still yours, retry only the identical reply. Never repeat the work.
 
 ## Switches
+
+A one-time export is a snapshot. Before recommending a switch or promising a way back, verify ongoing
+access to both tools, how to catch up until the switch and how to return later changes, including new
+entries, to the old tool. Check without writing to the old tool. Record the evidence. If any part is
+unproved, name the gap, hold that recommendation and keep other tools moving.
 
 You own getting the company onto each tool. For each one running alongside an old one, keep a plain
 verdict in the company's record, ready for real work or what's missing. Close every gap the agents can. When ready,
