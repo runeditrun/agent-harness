@@ -34,13 +34,28 @@ mkdir -p passes work
 # routine manager pass instead of waiting it out; one specialist pass runs at a time.
 lock=passes/.lock
 [ "$trigger" != --specialist ] || lock=passes/.specialist-lock
-if ! mkdir "$lock" 2>/dev/null; then
-  [ -d "$lock" ] || refuse "cannot acquire the pass lock"
+# The holder may leave between mkdir and inspection. Preserve EEXIST as busy even then.
+if python3 -IS - "$lock" <<'PY'
+import os, stat, sys
+lock = sys.argv[1]
+try:
+    os.mkdir(lock)
+except FileExistsError:
+    try:
+        if not stat.S_ISDIR(os.lstat(lock).st_mode):
+            sys.exit(3)
+    except FileNotFoundError:
+        pass
+    sys.exit(75)
+PY
+then
+  trap 'rmdir "$company/$lock"' EXIT
+else
+  [ "$?" -eq 75 ] || refuse "cannot acquire the pass lock"
   echo "$(date -u +%FT%TZ) a ${trigger#--}${trigger:+ }pass is already running" >> passes/skipped.log
   [ -z "$trigger" ] || exit 75
   exit 0
 fi
-trap 'rmdir "$company/$lock"' EXIT
 if [ "$trigger" = --release ]; then
   python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
     [ "$?" -eq 77 ] && exit 77

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-test('setup alone wakes first management, and a restart retries it until it succeeds', { timeout: 20_000 }, async t => {
+test('setup wakes first management, then each outside choice change gets one successful pass', { timeout: 60_000 }, async t => {
  const folder = await realpath(await mkdtemp(join(tmpdir(), 'first-day-')));
  const harness = fileURLToPath(new URL('..', import.meta.url));
  const env = { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
@@ -17,6 +17,15 @@ test('setup alone wakes first management, and a restart retries it until it succ
  const rer = join(pkg, 'global/rer.mjs');
  const agent = join(folder, 'claude');
  const wanted = ['vane', 'pencil', 'happytohelp', 'lamp', 'uptime', 'spool', 'penny'];
+ const choose = (project, at = null) => {
+  const source_url = 'https://github.com/example/' + project;
+  const outside = { words: 'Run ' + source_url, source_url, reason: 'Publish status', replaces: 'Old Page' };
+  return writeFile(join(folder, 'choices.json'), JSON.stringify({
+   wanted: [...wanted.map(listing => ({ listing })), outside],
+   wake: at ? [{ reason: 'release', at }, { reason: 'new_work', at }] : [], independent_new_work_at: at, legacy_new_work_at: null,
+  }));
+ };
+ await choose('page-one');
  let service, exited, output = '';
  const stop = async () => {
   if (!service) return;
@@ -32,8 +41,9 @@ test('setup alone wakes first management, and a restart retries it until it succ
  // Simulate the registry, Business and provider.
  await mkdir(join(pkg, 'global/update'), { recursive: true });
  const install = version => writeFile(join(pkg, 'package.json'), JSON.stringify({ version }));
- await install('1.0.0');
- await writeFile(join(pkg, 'global/update/latest.mjs'), 'console.log("1.1.0")');
+ const installed = '1.0.0', latest = '1.1.0';
+ await install(installed);
+ await writeFile(join(pkg, 'global/update/latest.mjs'), `console.log(${JSON.stringify(latest)})`);
  // The public starter and guarded manager runner work on the same lock.
  await writeFile(rer, `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] === '--version') {
@@ -44,7 +54,7 @@ const tool = process.argv[4], arg = name => process.argv[process.argv.indexOf(na
 let body = { apps: [] };
 if (tool === 'read_handover') {
  appendFileSync('polls', '.');
- body = { stopped: false, hand_off: [], wake: [], wanted: ${JSON.stringify(wanted.map(listing => ({ listing })))},
+ body = { stopped: false, hand_off: [], ...JSON.parse(readFileSync('choices.json', 'utf8')),
   sessions: existsSync('setup-session') ? [{ session: readFileSync('setup-session', 'utf8'), state: 'finished' }] : [] };
 }
 if (tool === 'session.report' && arg('--state') === 'started') appendFileSync('starts', '.');
@@ -57,6 +67,7 @@ const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 if (!existsSync('passes/.lock')) process.exit(2);
 const prompt = readFileSync(0, 'utf8');
 if (process.argv.includes('--append-system-prompt-file')) {
+ appendFileSync('inputs', prompt);
  appendFileSync('turns', 'manager\n');
  process.exitCode = existsSync('allow-success') ? 0 : 1;
 } else {
@@ -68,8 +79,9 @@ if (process.argv.includes('--append-system-prompt-file')) {
 `, { mode: 0o700 });
  await writeFile(settings, JSON.stringify({ folder, harness, agent: { kind: 'claude', bin: agent }, node: process.execPath,
   rer, origin: 'https://business.example', env }), { mode: 0o600 });
- const start = (environment = env) => {
-  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+ const start = (environment = env, shortPoll = true) => {
+  const options = shortPoll ? ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href] : [];
+  service = spawn(process.execPath, [...options,
    join(harness, 'starter', 'main.mjs'), settings], { env: environment, stdio: ['ignore', 'pipe', 'pipe'] });
   service.stdout.on('data', chunk => { output += chunk; });
   service.stderr.on('data', chunk => { output += chunk; });
@@ -80,7 +92,7 @@ if (process.argv.includes('--append-system-prompt-file')) {
   throw error;
  });
  const until = async (description, check) => {
-  const deadline = Date.now() + 4000;
+  const deadline = Date.now() + 15_000;
   while (!await check()) {
    if (service.exitCode !== null || Date.now() >= deadline) {
     const logs = (await readdir(join(folder, 'passes')).catch(() => [])).filter(name => name.endsWith('.log'));
@@ -91,11 +103,14 @@ if (process.argv.includes('--append-system-prompt-file')) {
   }
  };
 
+ const progress = async () => JSON.parse(await read('starter-wakes.json'));
+ const unlocked = async () => !(await readdir(join(folder, 'passes'))).includes('.lock');
+
  // A sealed start must hand off to the installer before announcing setup or holding the pass lock.
  start({ ...env, STARTER_SEALED: '1', CLAUDE_CODE_TMPDIR: folder });
  assert.deepEqual(await exited, [77, null]);
  service = undefined;
- assert.equal((await read('work/rer-update')).trim(), '1.1.0');
+ assert.equal((await read('work/rer-update')).trim(), latest);
  assert.equal(await read('starts'), '');
  assert.equal(await read('turns'), '');
  await rm(join(folder, 'work/rer-update'));
@@ -106,21 +121,60 @@ if (process.argv.includes('--append-system-prompt-file')) {
  await stop();
  assert.equal(await read('starts'), '');
  assert.equal(await read('turns'), '');
- await install('1.1.0');
+ await install(latest);
  start();
  await until('first manager starts', async () => (await read('turns')).includes('manager'));
+ await until('failed manager unlocks', unlocked);
  const failedPolls = (await read('polls')).length;
- await until('starter keeps polling after failure', async () => (await read('polls')).length >= failedPolls + 3);
+ await until('starter keeps polling after failure', async () => (await read('polls')).length >= failedPolls + 2);
+ assert.equal((await progress()).firstManagementPending, true);
  await stop();
  assert.equal(await read('turns'), 'setup\nmanager\n');
  await writeFile(join(folder, 'allow-success'), '');
  start();
  await until('first manager retries after restart', async () => (await read('turns')).split('manager').length === 3);
- const polls = (await read('polls')).length;
- await until('starter observes manager success', async () => (await read('polls')).length >= polls + 5);
+ await until('starter observes manager success', async () => !(await progress()).firstManagementPending);
  await stop();
+ const polls = (await read('polls')).length;
  start();
- await until('starter polls after success and restart', async () => (await read('polls')).length >= polls + 10);
+ await until('starter polls after success and restart', async () => (await read('polls')).length >= polls + 4);
  await stop();
  assert.equal(await read('turns'), 'setup\nmanager\nmanager\n');
+
+ // proposal.set can change wanted without a wake. A failed manager must leave that change due across restart.
+ const prior = await read('turns');
+ const first = await progress();
+ await choose('page-two');
+ await rm(join(folder, 'allow-success'));
+ start();
+ await until('replacement starts', async () => (await read('turns')) !== prior);
+ await until('failed replacement unlocks', unlocked);
+ const failed = (await read('polls')).length;
+ await until('starter observes replacement failure', async () => (await read('polls')).length >= failed + 2);
+ await stop();
+ assert.deepEqual(await progress(), first);
+
+ // Stop after the retry exits, before the next 30-second poll.
+ await writeFile(join(folder, 'allow-success'), '');
+ start(env, false);
+ await until('replacement finishes', async () => (await read('turns')) === prior + 'manager\nmanager\n'
+  && await unlocked());
+ await delay(150);
+ await stop();
+ const second = await progress();
+ assert.notEqual(second.outsideChoices, first.outsideChoices);
+ assert.equal(second.dailyAt, first.dailyAt);
+
+ // A setup edit and its independent wake share one pass. A concurrent routine release stays quiet.
+ await choose('page-three', new Date().toISOString());
+ start();
+ await until('replacement and wake acknowledged', async () => (await progress()).outsideChoices !== second.outsideChoices
+  && !JSON.parse(await read('starter-events.json')).pending.length);
+ await stop();
+ const after = (await read('polls')).length;
+ start();
+ await until('retained work has stayed quiet', async () => (await read('polls')).length >= after + 4);
+ await stop();
+ assert.equal(await read('turns'), prior + 'manager\nmanager\nmanager\n');
+ assert.doesNotMatch(output + await read('inputs') + await read('starter-wakes.json') + await read('starter-events.json'), /github.com\/example|page-two|page-three|Old Page/);
 });

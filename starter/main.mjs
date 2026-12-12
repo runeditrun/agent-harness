@@ -105,9 +105,9 @@ async function run(file) {
   if (pending.length !== events.pending.length) await saveEvents({ ...events, pending });
  };
  const stopWorker = async (paused = false) => {
-  // Only acknowledge a wake that succeeded before cancellation, even if a worker handles TERM and exits zero.
+  // A manager pass can have only a snapshot change. Save it too if it succeeded before cancellation, never on TERM.
   const running = [beside, worker].filter(Boolean).map(active => ({ active,
-   finished: active.done && active.code === 0 && (active.event || active.toolEvents || active.firstManagement) }));
+   finished: active.done && active.code === 0 && (active.event || active.toolEvents || active.kind === 'pass') }));
   for (const { active } of running) active.stop();
   // Both end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
   for (const { active, finished } of running) {
@@ -306,7 +306,7 @@ async function run(file) {
      } else if (event || passReasons.length) {
       // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready), { event, also, next, firstManagement });
+      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready), { event, also, next });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && ready) {
