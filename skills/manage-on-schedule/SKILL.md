@@ -64,6 +64,8 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
    ```
 
    Give every match a distinct stable ID (`^[a-z][a-z0-9_-]{0,31}$`). Labels are buttons (≤100 characters).
+   Use single ordinary spaces only between words. Keep substrings matching `bz_[a-z]+_[A-Za-z0-9_-]+`
+   out of both IDs and labels because the CLI masks them even in JSON.
    Use distinguishing facts beyond case or punctuation. Omit private data, links and internal IDs.
    Today adds Decline. Limit `action` to 60 characters. Give `default` as `<option>, because <reason>`.
    First save the exact need and each option’s record ID and state privately across passes. Save the
@@ -72,7 +74,7 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
 5. Each pass check `read_handover.decision_answers`. One `owner_answer` wake can cover several answers.
    Match `id` to the decision, `request_id` to the original request and `class` and `words` to the saved need.
    For clarification require the owner’s `answered_by.id`, `answer: selected` and both `selected.id` and
-   `selected.label` matching one saved option. Recheck intent and records before acting only on that target
+   `selected.label` exactly matching one saved option. Recheck intent and records before acting only on that target
    under step 6. A choice grants no approval or access. Yes, Always, rules and defaults select nothing.
    A matched owner `no` declines all options. Change nothing and reply `declined` once under step 7.
    Never re-ask an answered choice. Replace a stale pending card only after confirmed withdrawal

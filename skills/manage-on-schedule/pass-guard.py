@@ -76,6 +76,11 @@ def valid_clarification(need):
                 or any(unicodedata.category(c) in {"Cc", "Cf"} for c in label)
                 or re.search(r"(?i)https?://|\bbearer\s+\S|\bcfat_", label)):
             return False
+        # The saved pair must survive Today's whitespace folding and CLI JSON redaction exactly.
+        if label != " ".join(label.split()):
+            return False
+        if any(re.search(r"bz_[a-z]+_[A-Za-z0-9_-]+", value) for value in (key, label)):
+            return False
         words = re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", label).lower()).strip()
         if not words or words in labels:
             return False
