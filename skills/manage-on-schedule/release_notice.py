@@ -1,6 +1,7 @@
 """Resolve the GitHub Actions proof named by an authenticated public release."""
 
 import base64
+from functools import cache
 import gzip
 import io
 import json
@@ -11,7 +12,7 @@ import subprocess
 import tarfile
 import zlib
 
-from release_github import Held, read
+from release_github import Held, RateLimited, read
 
 
 def site_document(archive, tag):
@@ -35,11 +36,26 @@ def site_document(archive, tag):
         return found
 
 
+@cache
+def public_keys():
+    # One snapshot for this watcher invocation, never reused by a later pass.
+    try:
+        data, _ = read("https://runeditrun.com/agents/release-keys.json", 1024 * 1024)
+    except (OSError, ValueError, RateLimited):
+        raise Held("public publisher keys unavailable") from None
+    return base64.b64encode(data).decode("ascii")
+
+
 def anchors_at(company):
+    desktop = os.environ.get("RER_DESKTOP_AGENT") == "1"
     try:
         policy = json.loads((company / "pass-policy.json").read_bytes())
     except FileNotFoundError:
-        raise Held("the company has no pass-policy.json naming its publisher_anchors") from None
+        if not desktop:
+            raise Held("the company has no pass-policy.json naming its publisher_anchors") from None
+        policy = {}
+    if desktop and isinstance(policy, dict) and "publisher_anchors" not in policy:
+        return None
     anchor = policy.get("publisher_anchors") if isinstance(policy, dict) else None
     if not isinstance(anchor, str) or not anchor:
         raise Held("pass-policy.json names no publisher_anchors")
@@ -56,9 +72,11 @@ def verify(company, repository, tag, sha, path, document, envelope):
         raise Held("the starter gave the watcher no paired rer (RER_STARTER_NODE, RER_STARTER_RER)")
     packed = {key: base64.b64encode(data).decode("ascii")
               for key, data in (("document", document), ("envelope", envelope))}
+    if anchors is None:
+        packed["publicKeys"] = public_keys()
     result = subprocess.run([
         node, str(Path(__file__).with_name("release-notice.mjs")), rer,
-        str(anchors), "https://github.com/" + repository, tag, sha, path,
+        str(anchors or ""), "https://github.com/" + repository, tag, sha, path,
     ], input=json.dumps(packed), text=True, capture_output=True, timeout=15,
         env={"PATH": os.defpath}, cwd=company)
     if result.returncode:

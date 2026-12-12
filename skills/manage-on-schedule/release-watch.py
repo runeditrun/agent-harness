@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Find verified releases and holds that are due for the daily pass or an immediate test-company pass.
 
-A release counts when the publisher's signed notice verifies against the company's publisher_anchors with the paired
+A release counts when the publisher's signed notice verifies against the company's or site's publisher keys with the paired
 rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. A named run
 that GitHub no longer keeps (a definite 404, after its retention window) does not hold: the signed notice is the proof. Other runs at
 the same commit (a demo or site deploy, a scan) are not evidence about the release a company installs and are not read.
@@ -22,9 +22,10 @@ import sys
 # The starter runs Python in isolated mode. Import only from the installed pack.
 sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release_desktop
 import release_notice
 from release_github import Held, Metadata, ProofRuns, RateLimited
-from release_state import COMMIT, TAG, Dispositions, due, save_state
+from release_state import COMMIT, TAG, Dispositions, due, save_state, version
 
 
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
@@ -43,9 +44,9 @@ LAUNCHER_DEFERRED = 78
 DECIDED = 77
 
 
-def log(words):
+def log(words, file=None):
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    print(f"{timestamp} release watch: {words}", flush=True)
+    print(f"{timestamp} release watch: {words}", file=file, flush=True)
 
 
 def targets_at(company):
@@ -64,10 +65,6 @@ def targets_at(company):
             raise ValueError(f"duplicate tool in release target {index}")
         tools.add(target["tool"])
     return targets
-
-
-def version(tag):
-    return tuple(map(int, TAG.fullmatch(tag).groups()))
 
 
 def remote_refs(repository, pattern):
@@ -258,11 +255,12 @@ def verify_release(company, repository, tag):
     return 0 if release else 1
 
 
-def release_target(targets, tool, tag, sha, existing):
+def release_target(targets, tool, tag, sha, existing, installed=False):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
         raise ValueError("give a watched tool, stable tag and exact commit")
     if (version(tag) <= version(target["after"])
+            and not (installed and tag == target["after"])
             and Dispositions.key(tool, target["repository"], tag) not in existing):
         raise ValueError("release must be newer than the watch baseline")
     return target
@@ -293,20 +291,30 @@ def main():
             disposition = dispositions.read().get(Dispositions.key(tool, repository, tag))
             # Another manager pass may have settled or extended the hold before the runner got its lock.
             return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
+        desktop = os.environ.get("RER_DESKTOP_AGENT") == "1"
         if args.verify_release:
+            if desktop:
+                release_desktop.handover(company)
             os.umask(0o077)
             passes.mkdir(exist_ok=True)
             return verify_release(company, *args.verify_release)
-        targets = targets_at(company)
+        decision = args.hold_release or args.finish_release
+        if desktop and (args.daily_intake or decision):
+            targets = release_desktop.targets(company)
+            if args.daily_intake and not targets:
+                return 0
+        else:
+            targets = targets_at(company)
         if args.check_config:
             return 0
         os.umask(0o077)
         passes.mkdir(exist_ok=True)
-        decision = args.hold_release or args.finish_release
         if decision:
             tool, tag, sha = decision[:3]
             retry_at = args.hold_release[3] if args.hold_release else None
-            target = release_target(targets, tool, tag, sha, dispositions.read())
+            # The manager may have already reported the new running version before finishing it.
+            target = release_target(targets, tool, tag, sha, dispositions.read(),
+                                    installed=desktop and args.finish_release is not None)
             dispositions.record(tool, target["repository"], tag, sha, retry_at, datetime.now(timezone.utc))
             return 0
         if args.daily_intake:
@@ -319,8 +327,11 @@ def main():
             except BlockingIOError:
                 return 0
             return poll(company, args.agent, targets, passes / "release-watch.json", args.defer_passes)
+    except release_desktop.Stopped:
+        log("Business management stopped", file=sys.stderr)
+        return 79
     except (OSError, ValueError) as error:
-        log(f"check failed ({error})")
+        log(f"check failed ({error})", file=sys.stderr if args.daily_intake else None)
         return 1
 
 

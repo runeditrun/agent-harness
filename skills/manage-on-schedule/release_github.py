@@ -62,6 +62,8 @@ def rate_limit_reset(error):
 
 def read(url, limit, previous=None):
     headers = {"Accept": "application/vnd.github+json"} if urlsplit(url).netloc == "api.github.com" else {}
+    if urlsplit(url).netloc == "runeditrun.com":
+        headers["User-Agent"] = "RunEditRun-Release-Verifier/1.0"
     if previous is not None:
         headers["If-None-Match"] = previous["etag"]
     try:

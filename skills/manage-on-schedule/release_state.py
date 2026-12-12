@@ -14,6 +14,10 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 UTC = "%Y-%m-%dT%H:%M:%SZ"
 
 
+def version(tag):
+    return tuple(map(int, TAG.fullmatch(tag).groups()))
+
+
 def save_state(path, state):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as output:
         scratch = Path(output.name)

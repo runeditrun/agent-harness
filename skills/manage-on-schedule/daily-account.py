@@ -9,7 +9,7 @@ beside a manager pass, so the ledger is read and written under passes/account/.l
 2. The agent's lines from passes/<PASS_ID>.account.json, {"items": [{"kind", "words", "evidence"?}]}, each checked here.
 3. Both merge into passes/account/<YYYY-MM-DD>.json (the pass's UTC day), keyed by kind and words: a repeated pass, a
    resumed pass or a restart that writes the same line adds nothing.
-4. If company policy admits publication, eligible pending lines go to the Business's account door.
+4. A paired desktop posts this pass's lines unless policy holds them. Elsewhere explicit admission drains pending days.
    The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
 
 The log records counts and refusal codes, never the words.
@@ -22,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
@@ -100,11 +101,15 @@ def runner_line(pass_id, cause, status, started):
     return f"{seat} pass at {started:%H:%M} UTC, woken by {woke}, {ending}."
 
 
-def agent_lines(company, pass_id, at, log):
+def agent_lines(company, pass_id, at, log, locked_at):
     path = company / "passes" / f"{pass_id}.account.json"
     if not path.is_file() or path.is_symlink():
         return []
     try:
+        # Pass names resolve to seconds. A reused folder can already have a file with this name.
+        if locked_at is not None and path.stat().st_mtime_ns <= locked_at:
+            log({"refused": "old_account_file"})
+            return []
         raw = json.loads(path.read_text(encoding="utf-8"))
         items = raw.get("items") if isinstance(raw, dict) else None
         if not isinstance(items, list):
@@ -145,28 +150,32 @@ def merge(ledger_path, day, lines):
         known.add(entry["key"])
         added += 1
     write_json(ledger_path, ledger)
-    return added
+    return ledger, added
 
 
-def publication_admitted(company):
+def publication_admitted(company, desktop):
     policy = company / "pass-policy.json"
-    if policy.is_symlink() or not policy.is_file():
-        return False
     try:
+        if not stat.S_ISREG(policy.lstat().st_mode):
+            return False
         settings = json.loads(policy.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return desktop
     except (OSError, ValueError):
         return False
-    return isinstance(settings, dict) and settings.get("publish_daily_account") is True
+    return isinstance(settings, dict) and settings.get("publish_daily_account", desktop) is True
 
 
-def post(company, folder, day, pass_id, entries):
+def post(company, folder, day, pass_id, entries, desktop=False):
     """One account.post call through the company's paired rer; returns (ok, code, refused path)."""
     args = {"date": day, "pass": pass_id,
             "items": [{k: e[k] for k in ("key", "kind", "words", "evidence") if k in e} for e in entries]}
     request = folder / f".post-{pass_id}.json"
     write_json(request, args)
     try:
-        done = subprocess.run([os.environ.get("RER_BIN", "rer"), "business", "call", ACCOUNT_TOOL, "--args", f"@{request}", "--json"],
+        rer = ([os.environ["RER_STARTER_NODE"], os.environ["RER_STARTER_RER"]] if desktop
+               else [os.environ.get("RER_BIN", "rer")])
+        done = subprocess.run([*rer, "business", "call", ACCOUNT_TOOL, "--args", f"@{request}", "--json"],
                               cwd=company, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return False, "rer_unavailable", ""
@@ -177,6 +186,10 @@ def post(company, folder, day, pass_id, entries):
     except ValueError:
         answer = {}
     if done.returncode == 0:
+        if desktop and not (isinstance(answer, dict) and answer.get("date") == day
+                            and all(type(answer.get(k)) is int and answer[k] >= 0 for k in ("added", "unchanged"))
+                            and answer["added"] + answer["unchanged"] == len(entries)):
+            return False, "account_unconfirmed", ""
         return True, "ok", ""
     code = answer.get("code") if isinstance(answer, dict) else None
     if isinstance(code, str) and re.fullmatch(r"[a-z0-9_.-]{1,60}", code):
@@ -184,6 +197,21 @@ def post(company, folder, day, pass_id, entries):
     # A door the Business does not serve yet is an MCP parameter error with no code: keep rer's own first line, cut short.
     said = re.sub(r"[^A-Za-z0-9 :._-]", "", (done.stderr.strip().splitlines() or [""])[0])[:80].strip()
     return False, f"exit_{done.returncode}" + (f": {said}" if said else ""), ""
+
+
+def publish_pass(company, ledger_path, ledger, lines, stamp, log):
+    # Only fresh objects, even if a previous pairing left the same key with different evidence.
+    # One pass fits in one request. Only lines actually appended to the ledger can acquire a stamp.
+    current = {}
+    for entry in lines:
+        current.setdefault(entry["key"], entry)
+    day = ledger_path.stem
+    ok, code, _ = post(company, ledger_path.parent, day, lines[0]["pass"], list(current.values()), desktop=True)
+    log({"date": day, "posted": len(current), "result": code})
+    if ok:
+        for entry in current.values():
+            entry["published_at"] = stamp
+        write_json(ledger_path, ledger)
 
 
 def publish_day(company, ledger_path, stamp, log):
@@ -255,16 +283,30 @@ def main(argv):
         with (folder / "publish.log").open("a", encoding="utf-8") as handle:
             print(json.dumps({"at": at, "pass": pass_id, **record}), file=handle)
 
+    # Legacy joined computers use the same starter file without the desktop flag.
+    settings = os.environ.get("RER_STARTER_SETTINGS")
+    desktop = (os.environ.get("RER_DESKTOP_AGENT") == "1"
+               or bool(settings) and Path(settings).resolve() == company / ".rer-home/business/starter.json")
+    pass_lock = company / "passes" / (".specialist-lock" if pass_id.startswith("specialist-") else ".lock")
+    locked_at = pass_lock.stat().st_mtime_ns if desktop and pass_lock.is_dir() else None
     lines = [item("evidence", runner_line(pass_id, cause, status, started), pass_id, pass_id, at, own=pass_id)]
-    lines += agent_lines(company, pass_id, at, log)
+    lines += agent_lines(company, pass_id, at, log, locked_at)
     with (folder / ".ledger.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        added = merge(folder / f"{day}.json", day, lines)
+        ledger_path = folder / f"{day}.json"
+        ledger, added = merge(ledger_path, day, lines)
         log({"date": day, "added": added})
-        if publication_admitted(company):
-            publish(company, folder, now, log)
-        else:
+        if not publication_admitted(company, desktop):
             log({"publication": "held"})
+        elif not desktop:
+            publish(company, folder, now, log)
+        elif not settings or locked_at is None or os.environ.get("RER_PASS_ACTIVE") != "yes":
+            log({"publication": "inactive"})
+        elif not Path(settings).is_file() or Path(settings).stat().st_mtime_ns > locked_at:
+            # Disconnect removes this file. A replacement pairing writes its own.
+            log({"publication": "starter_changed"})
+        else:
+            publish_pass(company, ledger_path, ledger, lines, at, log)
     return 0
 
 

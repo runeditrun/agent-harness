@@ -137,8 +137,12 @@ elif [ "$trigger" = --wake ] || [ "$trigger" = --daily ]; then
     fi ;;
   esac
 fi
-if [ "$trigger" = --daily ] && [ "$release_intake" = daily ] && [ "$launcher_ready" = yes ] && [ -f release-watch.json ]; then
-  releases=$(python3 -I "$here/release-watch.py" "$company" --daily-intake 2>> passes/release-intake.log) || true
+if [ "$trigger" = --daily ] && [ "$release_intake" = daily ] && [ "$launcher_ready" = yes ] &&
+    { [ "${RER_DESKTOP_AGENT:-}" = 1 ] || [ -f release-watch.json ]; }; then
+  releases=$(python3 -I "$here/release-watch.py" "$company" --daily-intake 2>> passes/release-intake.log) || {
+    [ "$?" -ne 79 ] || exit 79  # Stop reached the paired read before the starter's next poll.
+    echo "$pass_id: release intake incomplete" >> passes/release-intake.log
+  }
   if [ -n "$releases" ]; then
     prompt+=$'\n'"Daily release intake (tool, publisher, tag, verified commit, proof run). Work through these together under the scheduled skill:
 $releases"
@@ -155,7 +159,7 @@ else
 fi
 # Only the locked runner knows how the whole pass ended. Use its selected launcher, never a session name or
 # final report supplied by the agent. Pool exit 76 means every connection was unavailable before work.
-if ! python3 -I - "$pass_id" "$status" <<'PYTHON'
+if ! account_active=$(python3 -I - "$pass_id" "$status" <<'PYTHON'
 import json, os, subprocess, sys
 
 session, status = sys.argv[1:]
@@ -189,10 +193,15 @@ try:
         saved = call("session.report", "--session", session, "--state", state, "--words", words)
         if saved.get("session") != session or saved.get("state") != state or not saved.get("reported_at"):
             raise ValueError
+    # An active Business can take this pass's account even when there was no open report to close.
+    if handover["stopped"] is False:
+        print("yes")
 except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
     sys.exit(1)
 PYTHON
+)
 then
+  account_active=
   echo "$pass_id: could not confirm the end of the Business session." >> passes/session-errors.log || true
 fi
 # The day's account takes the runner's own line and the agent's checked lines, still under this pass's lock (daily-account.py
@@ -204,5 +213,5 @@ case "$trigger" in
   --wake) cause=wake ;;
   --daily) cause=daily ;;
 esac
-python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
+RER_PASS_ACTIVE="$account_active" python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
 exit "$status"

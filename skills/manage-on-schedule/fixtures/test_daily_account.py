@@ -20,6 +20,10 @@ exit "$(cat "$PWD/agent-exit" 2>/dev/null || echo 0)"
 """
 # Record attempts by day and accepted requests in full. The door can refuse one date or all writes.
 RER = """#!/bin/bash
+if [ "$1 $2 $3" = "business call read_handover" ]; then
+  cat "$PWD/handover-reply.json"
+  exit
+fi
 [ "$1 $2 $3" = "business call account.post" ] || exit 9
 [ "$4" = --args ] || exit 9
 day=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["date"])' < "${5#@}") || exit 9
@@ -27,7 +31,7 @@ printf '%s\\n' "$day" >> "$PWD/attempts"
 if [ -f "$PWD/door-closed" ]; then echo '{"code":"tool_unknown"}'; exit 1; fi
 if [ -f "$PWD/$day.full" ]; then echo '{"code":"account_full"}'; exit 1; fi
 tr -d '\n' < "${5#@}" >> "$PWD/posted.jsonl"; echo >> "$PWD/posted.jsonl"
-echo '{"added":1}'
+python3 -c 'import json, sys; a=json.load(sys.stdin); print(json.dumps(dict(date=a["date"], added=len(a["items"]), unchanged=0)))' < "${5#@}"
 """
 
 
@@ -64,6 +68,33 @@ class DailyAccountTest(unittest.TestCase):
     def ledger(self):
         days = sorted((self.company / "passes/account").glob("????-??-??.json"))
         return json.loads(days[-1].read_text())
+
+    def test_desktop_posts_only_fresh_lines_through_its_launcher_and_obeys_stop(self):
+        line = {"kind": "did", "words": "Checked the queue."}
+        self.lines([{**line, "evidence": "tools/old.md"}])
+        self.assertEqual(self.run_pass(), 0)
+        previous = self.ledger()["items"]
+
+        settings = self.company / "starter.json"
+        settings.write_text(json.dumps({"folder": str(self.company), "env": {},
+                                        "agent": {"kind": "claude", "bin": str(self.company / "bin/claude")}}))
+        self.env.update(RER_DESKTOP_AGENT="1", RER_STARTER_SETTINGS=str(settings), RER_RELEASE_LAUNCHER_READY="no",
+                        RER_STARTER_NODE="/bin/bash", RER_STARTER_RER=str(self.company / "bin/rer"), RER_BIN="/missing")
+        handover = self.company / "handover-reply.json"
+        handover.write_text('{"stopped":false,"sessions":[]}')
+        self.lines([{**line, "evidence": "tools/current.md"}])
+        self.assertEqual(self.run_pass(status=3), 3)
+        [sent] = self.posted()
+        self.assertEqual([row["evidence"] for row in sent["items"]], [sent["pass"], "tools/current.md"])
+        rows = self.ledger()["items"]
+        self.assertEqual(rows[:-1], previous)
+        self.assertTrue(rows[-1]["published_at"])
+
+        self.admit()
+        handover.write_text('{"stopped":true,"sessions":[]}')
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual(self.posted(), [sent])
+        self.assertIsNone(self.ledger()["items"][-1]["published_at"])
 
     def test_pass_lines_reach_the_account_once_and_private_lines_stay_out(self):
         self.admit()

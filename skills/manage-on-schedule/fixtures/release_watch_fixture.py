@@ -144,6 +144,11 @@ fi
             self.assertEqual((url.scheme, url.query), ("https", ""))
             self.assertEqual(request.get_method(), "GET")
             self.assertIsNone(request.get_header("Authorization"))
+            if request.full_url == "https://runeditrun.com/agents/release-keys.json":
+                keys = json.loads(self.anchors)
+                keys["schemaVersion"] = 2
+                keys["keys"][0]["projects"] = [REPOSITORY]
+                return reply(request, json.dumps(keys).encode())
             releases = f"/repos/{REPOSITORY}/releases/tags/"
             if url.netloc == "api.github.com" and url.path.startswith(releases):
                 tag = url.path.removeprefix(releases)

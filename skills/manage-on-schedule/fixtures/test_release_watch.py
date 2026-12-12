@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from threading import Thread
 import unittest
+from unittest.mock import patch
 
 from release_watch_fixture import (
     COMMIT, ENVELOPE, NEWER_RUN, NEWER_TAG, OTHER_COMMIT, OTHER_TAG_OBJECT,
@@ -19,6 +20,33 @@ BEFORE_CLEAR = CLEAR_AT - timedelta(minutes=1)
 
 
 class ReleaseWatchTest(WatchCompany):
+    def test_desktop_daily_uses_current_installs_and_public_signatures(self):
+        (self.company / "pass-policy.json").unlink()
+        (self.company / "release-watch.json").unlink()
+        choice = {"listing": "tool", "repository": f"https://github.com/{REPOSITORY}", "version": "9.0.0"}
+        app = {"listing": "tool", "version": "v1.10.0", "open": True}
+        replies = {"read_handover": {"stopped": False, "catalogue": "fresh", "wanted": [choice]},
+                   "installations.list": {"apps": [app, {"reported": {**app, "version": "1.1.0"}}]}}
+
+        def daily():
+            edge = WATCH.with_name("fixtures") / "release-business.mjs"
+            with patch.dict(os.environ, RER_DESKTOP_AGENT="1", NODE_OPTIONS="--import=" + edge.as_uri(),
+                            WATCH_FOLDER=str(self.company), WATCH_REPLIES=json.dumps(replies)):
+                return self.run_watch(self.verify(), command=("--daily-intake",))
+
+        code, output = daily()
+        self.assertEqual(code, 0)
+        self.assertEqual(output.split()[:4], ["tool", REPOSITORY, TAG, COMMIT])
+        self.notices[TAG] = self.assets["untrusted"]
+        self.assertEqual(daily(), (0, ""))
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
+        self.notice_calls.clear()
+        replies["installations.list"]["apps"] = [app]
+        self.assertEqual(daily(), (0, ""))
+        replies["installations.list"]["apps"] = []
+        self.assertEqual(daily(), (0, ""))
+        self.assertFalse(self.notice_calls or self.model_log.exists())
+
     def test_host_reader_checks_the_same_signed_release_and_fails_closed(self):
         requests = []
         _, run = self.verify()
