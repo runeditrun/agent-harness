@@ -6,7 +6,8 @@ description: A scheduled pass over the company's tools - what the starter wakes,
 # manage-on-schedule
 
 The company's starter wakes one pass at a time. A guard checks each command; when it refuses, its words say what to do.
-Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
+Use your assigned pass ID as `--session` on every report. Report only `started` or `working`. The runner closes
+the session after you exit. A pass asks at most three Today decisions a day, each as `--need @<file>`.
 Each pass reports each running tool as in `skills/set-up`. Keep its address, choice, version, last check and verified
 sign-in fields current. Use `note` for what the owner can use now and `unproved` for what remains to verify.
 A row replaces his last one at that address, so a step that is not his (`AGENTS.md`) leaves Today.

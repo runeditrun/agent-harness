@@ -88,10 +88,10 @@ export PLAYWRIGHT_BROWSERS_PATH="$company/.pw-browsers"
 export MANAGER_RUNNER_PID=$$
 record="$company/record"
 if [ ! -d "$record" ] && [ -d "$company/operations" ]; then record="$company/operations"; fi
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
+stamp=$(command -p date -u +%Y%m%dT%H%M%SZ)
 seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
-pass_id="$seat-$stamp"
+readonly pass_id="$seat-$stamp"
 if [ "$trigger" = --specialist ]; then
   prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md and pack/roles/specialist.md.
 The company record is $record. Use Business session $pass_id. Work each of these tool events:
@@ -137,6 +137,48 @@ if [ -n "$starter_settings" ]; then
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
+fi
+# Only the locked runner knows how the whole pass ended. Use its selected launcher, never a session name or
+# final report supplied by the agent. Pool exit 76 means every connection was unavailable before work.
+if ! python3 -I - "$pass_id" "$status" <<'PYTHON'
+import json, os, subprocess, sys
+
+session, status = sys.argv[1:]
+if os.environ.get("RER_STARTER_SETTINGS"):
+    if status == "76":
+        sys.exit()
+    rer = [os.environ.get("RER_STARTER_NODE", ""), os.environ.get("RER_STARTER_RER", "")]
+elif os.environ.get("RER_BUSINESS_STATE_DIR") or os.environ.get("RER_HOME"):
+    rer = [os.environ.get("RER_BIN", "rer")]
+else:
+    sys.exit()  # No company pairing selected for this standalone run.
+
+def call(tool, *args):
+    result = subprocess.run([*rer, "business", "call", tool, *args, "--json"], stdin=subprocess.DEVNULL,
+                            capture_output=True, timeout=10, check=True)
+    answer = json.loads(result.stdout)
+    if not isinstance(answer, dict) or "status" in answer or "code" in answer:
+        raise ValueError
+    return answer
+
+try:
+    handover = call("read_handover")
+    # This executor's latest state per session. Never start one, reopen one or sweep old work.
+    states = [row["state"] for row in handover["sessions"] if row["session"] == session]
+    if handover["stopped"] is False and states in (["started"], ["working"]):
+        seat = session.partition("-")[0]
+        state = "finished" if status == "0" else "stopped"
+        words = (f"Your {seat} finished this pass." if status == "0"
+                 else f"Your {seat} stopped early because the agent exited with an error.")
+        # Omit tools entirely. A closing list replaces inventory and can supersede another pass's newer check.
+        saved = call("session.report", "--session", session, "--state", state, "--words", words)
+        if saved.get("session") != session or saved.get("state") != state or not saved.get("reported_at"):
+            raise ValueError
+except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+    sys.exit(1)
+PYTHON
+then
+  echo "$pass_id: could not confirm the end of the Business session." >> passes/session-errors.log || true
 fi
 # The day's account takes the runner's own line and the agent's checked lines, still under this pass's lock (daily-account.py
 # locks the ledger against a pass beside it); its outcome never changes the pass's exit, which the starter reads.

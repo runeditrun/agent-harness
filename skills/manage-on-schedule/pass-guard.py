@@ -238,7 +238,8 @@ class Guard:
             scanned = scanned.replace(match[0], " ")
         if MESSAGE_TOOLS.search(compact) or MAIL.search(scanned):
             return "scheduled passes do not send messages or mail"
-        reports = re.findall(r"\brer\s+business\s+call\s+session\.report\b([^;&|\n]*)", compact)
+        # The same restrictions apply through the paired Node entry point and the rer command on PATH.
+        reports = re.findall(r"""\bbusiness\s+call\s+['"]?session\.report\b['"]?([^;&|\n]*)""", compact)
         for report in reports:
             if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]*)?\s*", report):
                 continue

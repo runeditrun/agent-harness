@@ -20,6 +20,8 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, "rer business call session.report --state working --words 'Updated five rows'"), 0)
             for command in (
                 "rer business call session.report --state finished",
+                'node "$RER_STARTER_RER" business call session.report --session other --state stopped',
+                "node /bin/rer.mjs business call 'session.report' --args-file report.json",
                 "rer business call session.report --state working --state=stopped",
                 "rer business call session.report --state working --sign-in @link.json",
                 "rer business call mail.sender --tool Lamp",

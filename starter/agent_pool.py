@@ -114,8 +114,13 @@ def run(settings, prefix, command):
         binary = agent.get("bin") or shutil.which(kind, path=env["PATH"])
         if not binary or not os.path.isabs(binary):
             raise ValueError("agent binary must resolve to an absolute path")
+        # rer attributes replies to this attempt. Only the scheduled wrapper needs the launch details.
+        env["RER_AGENT_KIND"] = kind
         if command:
-            env.update(RER_AGENT_KIND=kind, RER_AGENT_BIN=binary, RER_AGENT_MODEL=model)
+            env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=model)
+        else:
+            env.pop("RER_AGENT_BIN", None)
+            env.pop("RER_AGENT_MODEL", None)
         with attempt_log(prefix, kind) as log:
             result = subprocess.run(command or setup_command(kind, binary, model, config.get("desktop") is True),
                                     input=prompt, stdout=log, stderr=subprocess.STDOUT, env=env)

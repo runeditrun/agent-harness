@@ -8,6 +8,38 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { businessFixture, rer } from './fixtures/business.mjs';
+import { startSetup, takeLock } from './processes.mjs';
+
+test('setup attributes replies to each selected agent across home and provider changes', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-setup-pool-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ const bin = join(folder, 'provider');
+ const agent = ['codex', 'codex', 'claude'].map((kind, i) => ({ kind, bin, home: join(folder, 'home-' + i), model: 'chosen' }));
+ const env = { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+  RER_AGENT_KIND: 'claude', RER_AGENT_BIN: 'stale', RER_AGENT_MODEL: 'stale' };
+ const config = { folder, harness: fileURLToPath(new URL('..', import.meta.url)), settingsFile: join(folder, 'starter.json'),
+  agent, env, node: process.execPath, rer, origin: 'https://business.invalid' };
+ await writeFile(config.settingsFile, JSON.stringify(config), { mode: 0o600 });
+ await writeFile(bin, `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs');
+readFileSync(0);
+const { CODEX_HOME, CLAUDE_CONFIG_DIR, RER_AGENT_KIND, RER_AGENT_BIN, RER_AGENT_MODEL, RER_STARTER_SETTINGS } = process.env;
+appendFileSync('attempts', JSON.stringify({ CODEX_HOME, CLAUDE_CONFIG_DIR, RER_AGENT_KIND,
+ RER_AGENT_BIN, RER_AGENT_MODEL, RER_STARTER_SETTINGS }) + '\\n');
+if (process.argv[2] === 'exec') {
+ console.log(JSON.stringify({ type: 'turn.failed', error: { code: 'usage_limit_reached' } }));
+ process.exitCode = 1;
+}
+`, { mode: 0o700 });
+ const setup = startSetup(config, 'setup-test', [], await takeLock(config));
+ assert.equal(await setup.completed, 0);
+ const attempts = (await readFile(join(folder, 'attempts'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+ assert.deepEqual(attempts, [
+  { CODEX_HOME: agent[0].home, RER_AGENT_KIND: 'codex' },
+  { CODEX_HOME: agent[1].home, RER_AGENT_KIND: 'codex' },
+  { CLAUDE_CONFIG_DIR: agent[2].home, RER_AGENT_KIND: 'claude' },
+ ]);
+});
 
 test('a manager tries Codex first and skips both limited homes on a later wake after restart', { timeout: 60_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
