@@ -104,7 +104,7 @@ Take up each open job and record its outcome or wait as the scheduled skill says
   if [ "$launcher_ready" != yes ]; then
     prompt+=$'\n'"Tool releases, including fault fixes, wait until the starter verifies the company launcher is current. Leave release decisions open and carry on with company work."
   elif [ "$release_intake" = daily ]; then
-    prompt+=$'\n'"Routine releases and publisher prerequisites wait for daily intake. Work on a release early only if its signed release fixes this company's own reported fault or current outage. Follow the scheduled skill."
+    prompt+=$'\n'"Routine releases wait for daily intake. Work on a release early only if its signed release fixes this company's own reported fault or current outage. Follow the scheduled skill."
   fi
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
