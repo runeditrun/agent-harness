@@ -1,8 +1,10 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
@@ -58,7 +60,13 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  config.settingsFile = resolve(file);
- // Managed companies share this install between Business calls and bare rer on the helpers' PATH.
+ // Keep the desktop service settings pinned while scheduled calls and the PATH launcher both follow the current package.
+ if (config.desktop === true) {
+  const { stdout } = await promisify(execFile)('python3',
+   ['-I', '-B', join(config.harness, 'starter', 'rer_update.py'), config.settingsFile, '--desktop-launcher'],
+   { cwd: config.folder, env: config.env, timeout: 10_000 });
+  config.rer = stdout.trim();
+ }
  // A joined computer can instead supply its own launcher, which the company installer cannot replace.
  const companyLauncher = config.rer === join(config.folder, 'sandbox/rer/node_modules/@runeditrun/rer/global/rer.mjs');
  const immediateReleases = config.releaseIntake === 'immediate';

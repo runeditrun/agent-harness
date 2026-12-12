@@ -19,11 +19,14 @@ connection its sign-in alone. In a Claude home that is the managed policy files,
 the locks Claude holds to renew the sign-in. A Codex connection's `home` is `<company>/.seal/codex-<name>` and its
 `auth` the host's `auth.json`, the one file of that Codex home the seal opens (Codex renews it there).
 
-Managed companies keep one rer in `sandbox/rer`. Before first setup and tool release intake the harness checks it
-against the settled npm version and requests that version in `work/rer-update` if needed. Setup waits for the check
-to pass before the manager starts, so every helper and its grant child inherit the same launcher on PATH.
+Managed companies keep one rer in `sandbox/rer`. Desktop companies select their launcher through
+`.rer-home/data/rer/current` and retain the immutable version that runs the system service.
+The harness checks the selected launcher against the settled npm version before tool release intake and requests that
+version in `work/rer-update` if needed. Managed setup also waits for this check before the manager starts.
+The manager and its grant child inherit the selected launcher on PATH.
 The starter verifies the registry signature and installs the release between passes (`rer_update.py`). A sealed
-starter restarts for the install. Queued releases and due daily intake wait for a verified installation while company
+starter restarts for the install. On desktop, the previous selection remains available and a failed activation
+restores it. Queued releases and due daily intake wait for a verified installation while company
 work continues.
 
 Tests: `npm ci --prefix starter/fixtures --ignore-scripts && node --test starter/*.test.mjs`.
