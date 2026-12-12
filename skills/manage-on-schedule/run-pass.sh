@@ -204,8 +204,7 @@ then
   account_active=
   echo "$pass_id: could not confirm the end of the Business session." >> passes/session-errors.log || true
 fi
-# The day's account takes the runner's own line and the agent's checked lines, still under this pass's lock (daily-account.py
-# locks the ledger against a pass beside it); its outcome never changes the pass's exit, which the starter reads.
+# Log the pass privately and collect any agent entries under the pass lock. Preserve the agent's exit status.
 cause=scheduled
 case "$trigger" in
   --release) cause=release ;;

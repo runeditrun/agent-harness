@@ -50,8 +50,10 @@ process.exitCode = ${exit};
  assert.equal(existsSync(lock), false);
  if (reports.length) {
   const day = reports[0].session.split('-')[1].slice(0, 8).replace(/^(....)(..)/, '$1-$2-');
-  const account = JSON.parse(await readFile(join(folder, 'passes/account', day + '.json')));
-  assert.deepEqual(account.items.map(item => item.pass), [reports[0].session]);
+  assert.equal(existsSync(join(folder, 'passes/account', day + '.json')), false);
+  const log = await readFile(join(folder, 'passes/account/publish.log'), 'utf8');
+  const runs = log.trim().split('\n').map(line => JSON.parse(line)).filter(row => 'exit' in row);
+  assert.deepEqual(runs.map(row => [row.pass, row.exit]), [[reports[0].session, exit]]);
  }
  return { reports, folder };
 }

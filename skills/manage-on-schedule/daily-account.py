@@ -1,18 +1,18 @@
-"""The company's daily account: what its manager did, what came of it, what waits and the evidence, one dated account a day.
+"""The company's daily account of changed results and new decisions.
 
 run-pass.sh runs this after each pass's agent ends, still holding its pass lock, without a model. A specialist pass runs
 beside a manager pass, so the ledger is read and written under passes/account/.ledger.lock:
 
     python3 -I daily-account.py COMPANY PASS_ID CAUSE AGENT_EXIT
 
-1. The runner's own line: the pass ran, what woke it and how it ended (observed here, never written by the agent).
-2. The agent's lines from passes/<PASS_ID>.account.json, {"items": [{"kind", "words", "evidence"?}]}, each checked here.
-3. Both merge into passes/account/<YYYY-MM-DD>.json (the pass's UTC day), keyed by kind and words: a repeated pass, a
-   resumed pass or a restart that writes the same line adds nothing.
-4. A paired desktop posts this pass's lines unless policy holds them. Elsewhere explicit admission drains pending days.
-   The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
+The runner records the wake and exit privately in publish.log, even without an account file.
+Only checked items from passes/<PASS_ID>.account.json merge into passes/account/<YYYY-MM-DD>.json
+for the pass's UTC day, keyed by kind and words.
 
-The log records counts and refusal codes, never the words.
+A paired desktop posts this pass's lines unless policy holds them. Elsewhere explicit admission drains pending days.
+The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
+
+The log also records counts and refusal codes, never the words.
 """
 
 from datetime import datetime, timedelta, timezone
@@ -43,8 +43,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"(?<![\w.,])\+?\d(?:[ ()-]?\d){8,}(?![\w,])")
 TOKEN = re.compile(r"[A-Za-z0-9_+/=-]{24,}")
 EVIDENCE_PART = re.compile(r"^(?:(?:manager|specialist)-\d{8}T\d{6}Z|[0-9a-f]{7,40}|[A-Za-z0-9_][A-Za-z0-9._/-]{0,100})$")
-CAUSES = {"daily": "the daily check", "wake": "a change in the Business or a tool", "specialist": "a tool's event",
-          "release": "a new release", "scheduled": "its schedule"}
+CAUSES = {"daily", "wake", "specialist", "release", "scheduled"}
 
 
 class Refused(ValueError):
@@ -91,13 +90,6 @@ def item(kind, words, evidence, pass_id, at, own=""):
     if evidence:
         entry["evidence"] = evidence
     return entry
-
-
-def runner_line(pass_id, cause, status, started):
-    woke = CAUSES.get(cause, "the runner")
-    ending = "ran to its end" if status == 0 else f"stopped early with exit {status}; the next pass picks up"
-    seat = "Specialist" if pass_id.startswith("specialist-") else "Manager"
-    return f"{seat} pass at {started:%H:%M} UTC, woken by {woke}, {ending}."
 
 
 def agent_lines(company, pass_id, at, log, locked_at):
@@ -148,7 +140,8 @@ def merge(ledger_path, day, lines):
         ledger["items"].append(entry)
         known.add(entry["key"])
         added += 1
-    write_json(ledger_path, ledger)
+    if added:
+        write_json(ledger_path, ledger)
     return ledger, added
 
 
@@ -282,8 +275,8 @@ def main(argv):
                or bool(settings) and Path(settings).resolve() == company / ".rer-home/business/starter.json")
     pass_lock = company / "passes" / (".specialist-lock" if pass_id.startswith("specialist-") else ".lock")
     locked_at = pass_lock.stat().st_mtime_ns if desktop and pass_lock.is_dir() else None
-    lines = [item("evidence", runner_line(pass_id, cause, status, started), pass_id, pass_id, at, own=pass_id)]
-    lines += agent_lines(company, pass_id, at, log, locked_at)
+    log({"cause": cause if cause in CAUSES else "unknown", "exit": status})
+    lines = agent_lines(company, pass_id, at, log, locked_at)
     with (folder / ".ledger.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         ledger_path = folder / f"{day}.json"
@@ -298,7 +291,7 @@ def main(argv):
         elif not Path(settings).is_file() or Path(settings).stat().st_mtime_ns > locked_at:
             # Disconnect removes this file. A replacement pairing writes its own.
             log({"publication": "starter_changed"})
-        else:
+        elif lines:
             publish_pass(company, ledger_path, ledger, lines, at, log)
     return 0
 

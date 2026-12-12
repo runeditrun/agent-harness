@@ -129,6 +129,9 @@ from the fault answer in `work/rer-update` and end the pass. Read `work/rer-upda
 Use `rer` in operational instructions and `rer --version` when evidence requires it. Keep restore points and historical
 receipts. A test company can still request an exact release and get a pass after installation.
 
-**Before you end**, write the day's account to `passes/<pass id>.account.json`:
-`{"items": [{"kind": "did|outcome|decision", "words": "<one plain sentence about what the owner can do now>"}]}`.
-When today's work leaves something the owner can use or decide, put that in the account and keep waits and evidence in the record.
+**Daily account (manager and specialist).** Write one entry per changed result the owner can use or new decision
+they face. Report it once across steps, passes and both roles. Keep checks, evidence, waits and unchanged status
+in the private record. If nothing changed, omit the file. Otherwise use your Business session ID and write
+`passes/<pass id>.account.json` with one plain sentence per item (up to 200 characters). Use `outcome` or `decision`.
+
+`{"items":[{"kind":"outcome","words":"You can now review draft replies in the support queue."}]}`
