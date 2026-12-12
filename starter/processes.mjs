@@ -105,8 +105,11 @@ Start a helper per wanted choice in parallel with skills/set-up/SKILL.md. Begin 
 Use signed releases and pairing for catalogue seeds, authorised native interfaces for outside software. Verify keep read-only. Issue no sign-ins.
 Have helpers save and read back authorised quiet work. Keep test data out of business records even temporarily.
 Leave repeatable steps or a precise block in the record. Keep other tools moving.
-Report local software without verified HTTPS in words only. List only verified HTTPS installations in tools.
-The starter reported session ${session} started. Use that name for session.report updates and end it with finished or stopped.
+The starter reported session ${session} started. Use that name for session.report updates. Only you close it with finished or stopped.
+Gather helpers' checks and follow skills/set-up/SKILL.md for local_results at close. Use words only for a local choice without a clear current selection_id and words.
+Check the session.report --json echo per choice. Never infer success or blindly resend.
+On session_selection_changed reread the handover and verify current instructions against native state without replaying the move.
+Only verified HTTPS installations can have a tools row, address or Open.
 Keep legal commitments, provider sign-ins, payments and company-risk decisions with the owner. Respect Stop and use only the Business's grants for provider work.`;
  const args = ['-I', join(config.harness, 'starter', 'agent_pool.py'), config.settingsFile,
   join(config.folder, 'passes', session), '--setup'];

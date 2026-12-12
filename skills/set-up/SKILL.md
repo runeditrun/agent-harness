@@ -20,9 +20,27 @@ Carry out authorised setup, quiet work and requested changes, then read back wha
 
 ## Report and hand back
 
-Report progress in `session.report` words. For local software without a verified HTTPS address, describe
-the local result in `words` and keep connection details in the runbook. Omit its row. Never invent an
-address or claim Open for it. Omit `tools` entirely when there are no rows.
+Report local progress in `session.report` words. Without verified HTTPS, keep connection details in the
+runbook. Give no address, `tools` row, Open or owner access claim. Keep verified HTTPS siblings in `tools`
+and omit `tools` when empty. Hand native checks and precise blocks to the manager.
+
+Only the manager closes Setup. On the selected desktop refresh `rer business call read_handover --json`.
+End unless `stopped` is false. For each local outside choice copy the same current `wanted[]` item's
+`words` to `requested_for` and opaque `selection_id` to `selection_id` exactly. If either is missing,
+masked (`[credential]`), clipped or uncertain, use words only. Never guess or reuse an old pair.
+
+Close with `rer business call session.report --json`, `session`, `state`, `words` and `--local-results @<file>`
+(private JSON array, one row per verified choice, omit flag if empty). Set `outcome` to `completed` only
+on `finished` after native readback proves the current request, or `failed` for confirmed failure on
+`finished` or `stopped`. For failures name the missing input when known in an optional `note` of one plain
+sentence up to 200 characters. Omit links, addresses, paths, connection details, secrets and personal data.
+
+Check JSON stdout even on failure. Count a choice accepted only on exit zero with matching `session` and
+`state` and one `local_results` row for it echoing the exact pair, outcome and any note. Record missing,
+different or uncertain replies as unconfirmed. Never infer success or resend an uncertain report.
+On `code` `session_selection_changed`, reread the JSON handover. End unless `stopped` is false. For any
+selection change discard stale pairs and verify current instructions against native state read-only
+before reporting with fresh pairs. Never replay the move or reuse an outcome. Omit unverified choices.
 
 As soon as you independently verify a running tool's HTTPS `address`, send a working report with a `tools` row
 for that address, `name`, `product` and known `version`. Include `checked_at` and `answered` together
