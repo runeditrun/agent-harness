@@ -24,9 +24,10 @@ PY
 case $kind in
   claude)
     permission=bypassPermissions
-    [ "${RER_DESKTOP_AGENT:-}" != 1 ] || permission=dontAsk
+    sources=(--setting-sources "")
+    if [ "${RER_DESKTOP_AGENT:-}" = 1 ]; then permission=dontAsk; sources=(); fi
     exec "$binary" -p --model "${model:-opus}" --permission-mode "$permission" --output-format stream-json --verbose \
-      --setting-sources "" --strict-mcp-config --no-session-persistence \
+      ${sources[@]+"${sources[@]}"} --strict-mcp-config --no-session-persistence \
       --append-system-prompt-file "$here/SKILL.md" --settings "$settings"
     ;;
   codex)

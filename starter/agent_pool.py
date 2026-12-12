@@ -72,6 +72,7 @@ def setup_command(kind, binary, model, desktop=False):
     if desktop:
         if kind == "claude":
             return [binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
+                    "--settings", '{"disableClaudeAiConnectors":true,"syncClaudeAiPlugins":false}',
                     "--output-format", "stream-json", "--verbose"]
         return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
     if kind == "claude":
