@@ -5,8 +5,57 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { nextWork } from './wakes.mjs';
+import { catalogueRelease, nextWork } from './wakes.mjs';
 import { publicAddress, watchTools } from './health.mjs';
+
+test('outside project, source and keep edits each wake once without disclosing the choice', () => {
+ const now = Date.now();
+ const original = { words: 'Uptime Kuma', reason: 'Monitor uptime', replaces: 'Old Watch' };
+ const baseline = { wanted: [original] };
+ // Existing installations have the purpose digest but no outside identities.
+ const installed = nextWork(baseline, {}, null, now).next;
+ delete installed.outsideChoices;
+ const upgraded = nextWork(baseline, {}, installed, now + 1000);
+ assert.deepEqual(upgraded.reasons, []);
+ assert.equal(upgraded.next.dailyAt, now);
+ const saved = JSON.parse(JSON.stringify(upgraded.next));
+ const source = 'https://github.example/checks';
+ const linked = { ...original, source_url: source };
+ for (const [from, to] of [
+  [original, { ...original, words: 'Gatus' }],
+  [original, { keep: original.words, reason: original.reason, replaces: original.replaces }],
+  [{ keep: 'Alpha' }, { keep: 'Beta' }], [linked, { ...linked, source_url: source + '-fork' }],
+  [original, { ...original, replaces: 'Other Watch' }],
+ ]) {
+  const previous = from === original ? saved : nextWork({ wanted: [from] }, {}, null, now).next;
+  const work = nextWork({ wanted: [to] }, {}, previous, now + 2000, false, {}, true);
+  assert.equal(work.reasons.length, 1);
+  assert.equal(work.next.releases, previous.releases);
+  assert.ok(!work.reasons.includes(catalogueRelease));
+  assert.doesNotMatch(JSON.stringify(work), /Kuma|Gatus|Watch|Alpha|Beta|github|Monitor uptime/);
+  assert.deepEqual(nextWork({ wanted: [to] }, {}, work.next, now + 3000).reasons, []);
+ }
+ // A change detectable by the old digest still wakes on the first upgraded poll.
+ assert.equal(nextWork({ wanted: [] }, {}, installed, now + 1000).reasons.length, 1);
+});
+
+test('choice identity ignores order, catalogue churn and report state but keeps each purpose with its tool', () => {
+ const seed = { listing: 'lamp', version: 'before', source_revision: 'one', name: 'Lamp' };
+ const check = { words: 'Gatus', reason: 'Monitor uptime' }, page = { words: 'Cachet', reason: 'Publish status' };
+ const before = nextWork({ wanted: [seed, check, page] }, {}, null).next;
+ const rolled = { ...seed, version: 'after', source_revision: 'two', name: 'Lamp Status', repository: 'changed',
+  run_url: 'https://example.test/new', release_signature: { signature: 'new' }, selection_held: true };
+ const current = { wanted: [page, rolled, check], sessions: [{ session: 'manager', words: 'Checked', state: 'finished' }] };
+ assert.deepEqual(nextWork(current, {}, before).reasons, []);
+ assert.deepEqual(nextWork(current, {}, before, Date.now(), false, {}, true).reasons, [catalogueRelease]);
+ const swapped = [rolled, { ...check, reason: page.reason }, { ...page, reason: check.reason }];
+ const work = nextWork({ wanted: swapped }, {}, before);
+ assert.equal(work.reasons.length, 1);
+ assert.ok(!work.reasons.includes(catalogueRelease));
+ assert.equal(work.next.choices, before.choices);
+ assert.notEqual(work.next.outsideChoices, before.outsideChoices);
+ assert.deepEqual(nextWork({ wanted: swapped }, {}, work.next).reasons, []);
+});
 
 test('due owner work, one health transition and a changed release each wake a pass once across restarts', () => {
  const now = Date.parse('2026-12-04T01:00:00Z');

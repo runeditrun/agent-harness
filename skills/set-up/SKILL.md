@@ -5,26 +5,50 @@ description: Set up a chosen tool and verify the company's first work through th
 
 # set-up
 
-The tool live under the company's name and doing its main job from the first time the owner opens it.
+Read [access and owner limits](../../AGENTS.md) first. Match the exact `wanted` choice and purpose.
+Verify `keep` read-only and stop there. Use separate runbooks and `work/<tool>/` folders per choice
+(absolute paths, private files mode `0600`). Follow [Move the work](../process-move/SKILL.md) for replacements.
 
-Start from the choice in `read_handover` and what the company needs to keep working. Keep access and scratch
-private under `work/<tool>/` (absolute paths, files mode `0600`). Avoid the shared `$TMPDIR`.
+Keep checks quiet and live routes, mail and alerts unchanged. Issue no sign-in links. Skip `rer signin`
+(including `--mail`), sign-in forms and confirmation links. Leave customer sends, owner sign-ins, payments
+and publication with the owner. For a private trial use made-up details only, including during moves.
 
-Keep verification quiet and leave live mail and alert settings in place. During setup, leave every sign-in link
-unissued. Skip `rer signin` (including `--mail`), sign-in forms and confirmation links. Leave customer sends,
-owner sign-ins, payments and public publishing with the owner.
+## Report and hand back
+
+Report progress in `session.report` words. As soon as a tool runs, send a working report with a `tools` row
+for its HTTPS `address`, `name`, `product` and known `version`. Include `checked_at` and `answered` together
+after checking, plus any `unproved` checks and verified public `sign_in_path`. Copy exact `wanted[].words`
+to `requested_for` on each outside row and its provider need. Verify the running address independently. Never report a repository as the installation.
+Use distinct real workspace addresses where available. One address holds one row. Omit `tools` on close
+to retain all working reports, or include the complete list.
+
+Keep `open` false until the check answers, the signed-out customer path works and the checks below pass.
+For a healthy, verified private trial report `answered: true`, `rehearsal_ready: true` and `open: false`.
+Say in `note` whether a gate enforces it or the owner requested rehearsal without a gate.
+Hand back the checks, saved work, address, runbook and any precise block with who can clear it.
 
 ## Other software
 
-Use the project's supported installation and management interfaces within the company's grants. Check the actual
-business behaviour, including exceptions, against the old service. Record the result, any differences and how to
-resume, update and undo changes in the tool's runbook. Leave the old service in place until the owner authorises a switch.
+Identify the project from `words` and any `source_url`. Infer the job from `reason`, `replaces`, the
+company site, record and `handover.jobs`.
 
-Use `session.report` to report progress. Until there is a running HTTPS address, use session words and keep the
-details in the runbook. Then give the tool's address, product name and last check. For a choice supplied as `words`,
-use those exact words as `requested_for` on the tool or its provider request. A repository link identifies the source
-only. For a private trial use `rehearsal_ready` and leave `open` false. Report only verified sign-in capabilities.
-The deployment and pairing steps below are for catalogue releases.
+- Find the installation through the record, `installations.list` and authorised provider inventory.
+  If absent, use the project's supported install method for a verified release only where this company’s
+  hosting and grants cover its runtime and storage. Managed seed access cannot deploy outside projects.
+- Discover native API, CLI or import operations, auth and side effects from the running version's docs,
+  schema or client source. Verify the workspace by authenticated read. Keep credentials out of arguments,
+  logs and redirects. List and match objects before writing or retrying.
+- Save the first authorised quiet work from company practice, such as a private draft. Read it back by ID
+  and compare normal and exception behaviour with the old service before reporting open.
+- In the record’s `tools/<tool>.md`, leave source, version, workspace, object IDs, runtime and API addresses,
+  scoped access by reference, repeatable lookup, write and verification calls with safe placeholders,
+  expected and observed results, next action, update and undo.
+
+Only in the Connect setup session, if the owner’s provider sign-in or consent unlocks work now, ask once
+with `session.report --need @<file>`. Give `kind: provider_sign_in`, `requested_for`, `words` naming permission
+and task, a distinct stable `action` (60 characters max), `because` explaining why only the owner can act
+and a verified `page` (`/business/<id>/…` or `https://dash.cloudflare.com/…`). Without a valid route or
+in a scheduled pass, report the block and record how to resume.
 
 ## Catalogue releases
 
@@ -46,13 +70,14 @@ The deployment and pairing steps below are for catalogue releases.
   Under the same grant, run `rer deploy --environment <environment> --env-file <same-file> --set-secret <set_secret>`
   with the entire returned comma-separated list, including unchanged and optional names. Never build it from a diff.
 - Deploy once, with no dry run (a deploy checks its inputs before it builds): `rer business run --grant <id> -- rer
-  deploy --environment <environment> --answers <file> --env-file <file>`, where `hand_off` gives the environment and
-  full command on Run Edit Run's hosting (`production` in the company's own account). A first deploy's migrations outlast
-  a shell call: start it from the company folder with `<env settings> python3 -I
+  deploy --environment <environment> --answers <file> --env-file <file>`, using `environment` and
+  the command in the matching `hand_off[].prompt` for managed hosting (`production` in the company’s own
+  account). A first deploy's migrations outlast a shell call: start it from the company folder with `<env settings> python3 -I
   pack/skills/manage-on-schedule/long-run.py start <tool>-deploy -- …` (it runs no shell), then `long-run.py wait
   <tool>-deploy` until `exit N`. Change a deployed Worker only through rer, and never rename its ids.
-- Report the tool's address in `session.report`'s structured `tools` row so `app.pair` can find it. Put `app.pair`'s
-  `trust_env_file` lines in the tool's env file and apply them with `rer deploy --pair --env-file <file>` under the
+- Report the tool's address in `session.report`'s structured `tools` row so `app.pair` can find it. For a custom domain include
+  `worker_deployment` with `service` and `version_id` from the installing checkout on each report.
+  Put `app.pair`'s `trust_env_file` lines in the tool's env file and apply them with `rer deploy --pair --env-file <file>` under the
   grant, which builds nothing (a rer without `--pair` takes the full redeploy `app.pair`'s `next` names).
 - After pairing, use `app.verify_owner` on either hosting option. A successful owner claim verifies that this
   Business's owner is admitted. Read the release's sign-in support and declared public sign-in path without
@@ -68,13 +93,11 @@ The deployment and pairing steps below are for catalogue releases.
   done, hand back with the managed customer mail route pending. The manager reads it at close-out. Keep replies
   as drafts until the route is active.
 - `app.setup_answers`, `app.prepare_host` and `app.check_health` are for planned apps, not a tool you set up.
-- Save and read back the tool's first real work from the company's handover, site and record, and say where the
+- Save and read back the tool's first quiet work from the company's handover, site and record, and say where the
   owner can find it. Use the paired `app.access` grant's `resource` (`--seed` is the catalogue `listing`,
   `--installation-id` is the paired `installation_id` from `installations.list`, and scopes come from
   `agent-surface.json`). Give writes an `idempotency_key` and reuse it on retry. Hand back any refusal with
   the operation, exact answer, what is waiting and who can fix it.
-- Report `open: true` once the signed-out customer path is usable, the owner claim and agent door read work, and
-  you have made the first contribution or recorded what prevents it. Include the release's `sign_in_path` when
-  declared. Set `sign_in_door: true` once the claim is verified and the release supports first-owner sign-in.
-  The Business makes that link when the owner asks to sign in. Hand back the checks, address, runbook paths and waits. For
-  `session.report`'s `words` or tool `note`, say what the owner can use, for example “You can open Uptime and see your monitors.”
+- For customer use, report open only after the owner claim and paired read succeed and you have made
+  the first contribution or recorded what prevents it. Set `sign_in_door: true` only for a verified claim
+  with declared first-owner sign-in. The Business makes that link when the owner asks to sign in.
