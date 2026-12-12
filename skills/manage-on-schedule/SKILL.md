@@ -19,11 +19,10 @@ on its own. If the reader limits output, continue in order through the end. Use 
 for context and search older entries or the relevant tool notes for a job's prior outcome. Keep the intake as filed.
 
 Each job stays open until its outcome is recorded. Take up every open company job even when something else woke you.
-In daily intake mode, pick up routine release jobs and saved publisher prerequisites in the daily pass. Fleet tests run
-on the test company. Check prior receipts or current state before repeating an action. Before ending, record each job you took up
+In daily intake mode, pick up routine release jobs in the daily pass. Fleet tests run on the test company.
+Check prior receipts or current state before repeating an action. Before ending, record each job you took up
 under this pass in `manager-daily.md`, keyed by the filing timestamp and job title or ID. Record what you did and verified
-(or point to the existing receipt), or what it waits for and who or what can clear the wait. Revisit waiting jobs when
-their conditions change.
+(or point to the existing receipt), or what it waits for. Revisit waiting jobs when their conditions change.
 
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
@@ -36,8 +35,8 @@ once. Never switch without his Yes to that switch. Let it run a few days before 
 customers already use, follow `skills/cut-over`, including the month of read access.
 
 **Releases.** In daily intake mode, the existing daily pass presents the newest verified candidate for each watched tool
-and recorded holds due for recheck. Read the current installation and reconcile older holds without downgrading. Apply the
-recorded release conditions and take the eligible updates together, one tool at a time. Outside the daily pass, take up
+and recorded holds due for recheck. Read the current installation and reconcile older holds without downgrading.
+Take the eligible updates together, one tool at a time. Outside the daily pass, take up
 only a fix for a fault this company reported (`fault_answers` in `read_handover`) or a tool outage it is experiencing.
 Match the affected tool and the exact release that fixes the problem. Check a release yourself with
 `python3 -I pack/skills/manage-on-schedule/release-watch.py . --verify-release OWNER/NAME TAG`. Immediate intake is for
@@ -45,10 +44,10 @@ test companies. Before a deploy, write
 `Manager restore point <pass id>: <running version>; <restore point>; <undo>` in the tool's runbook and start the deploy
 with `MANAGER_ROLL=<tool id>`. A deploy past ten minutes runs through `long-run.py start` and `wait`. End with
 `release-watch.py . --finish-release TOOL TAG COMMIT`, or hold it. A hold names in the record the evidence that clears
-it and who or what produces it. Evidence the company can produce (a second agent of its own reading the exact signed
+it. Evidence the company can produce (a second agent of its own reading the exact signed
 commit, a scratch install under its own grant, a put-back run) starts in this pass, which then finishes the release or
 holds it with what the evidence showed. `--hold-release TOOL TAG COMMIT <UTC>` sets a recheck for what is outside the
-company's reach (a publisher's answer, a running build), never a way to wait. The owner's go is for a tool's switch and
+company's reach (a running build), never a way to wait. The owner's go is for a tool's switch and
 what his policy in the Business names, not for each update of a tool running beside the old one.
 
 **rer.** Use the `rer` on PATH. If the pass says tool releases must wait for the launcher, keep working on company
