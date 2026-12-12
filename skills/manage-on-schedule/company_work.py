@@ -84,16 +84,22 @@ No Business reports, decisions, request replies, releases, switches or other wri
     return "interrupted"
 
 
-def dispatch(plan, record):
+def dispatch(plan, record, session):
     scope = json.loads(os.environ["RER_COMPANY_WORK"])
+    if not plan.exists() and "domain" not in scope:
+        return
     state = json.loads(STATE.read_text()) if STATE.exists() else {"steps": {}}
     history = state["steps"]
     try:
         if plan.is_symlink():
             raise ValueError
-        items = json.loads(plan.read_text())
+        items = json.loads(plan.read_text()) if plan.is_file() else []
         if not isinstance(items, list):
             raise ValueError
+        domain = {"managed_domain": "check"}
+        requested = domain in items
+        if requested:
+            items.remove(domain)
         batch = dict(assignments(items, scope, history))
     except (ValueError, TypeError):
         # Give the manager one opportunity to repair an invalid handoff, never poll a model for it.
@@ -101,6 +107,10 @@ def dispatch(plan, record):
             state.update(invalid=scope["change"], revision=uuid.uuid4().hex)
             save(state)
         return
+    if "domain" in scope:
+        sys.path.insert(0, str(HERE))
+        from managed_domain import reconcile
+        reconcile(scope["domain"], session, Path(record), requested)
     if not batch or not active():
         return
     state.pop("invalid", None)
@@ -121,4 +131,4 @@ def dispatch(plan, record):
 
 
 if __name__ == "__main__":
-    dispatch(Path(sys.argv[1]), sys.argv[2])
+    dispatch(Path(sys.argv[1]), sys.argv[2], sys.argv[3])

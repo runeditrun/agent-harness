@@ -131,6 +131,9 @@ Take up each open job and record its outcome or wait as the scheduled skill says
 fi
 plan=
 if [ -n "$starter_settings" ] && [ -n "${RER_COMPANY_WORK:-}" ] && { [ "$trigger" = --daily ] || [ "$trigger" = --wake ]; }; then
+  if python3 -IS -c 'import json, os, sys; sys.exit("domain" not in json.loads(os.environ["RER_COMPANY_WORK"]))'; then
+    prompt+=$'\n'"Reconcile managed domain work now, even without a decision or changed choice. Read the scheduled skill's Managed domain section and prior passes/domain-work.json if present. Include the exact managed_domain plan entry for unfinished allowed work. Never infer consent or ask again."
+  fi
   plan="passes/$pass_id-$(python3 -IS -c 'import uuid; print(uuid.uuid4().hex)').plan.json"
   prompt+=$'\n'"Use the scheduled skill's parallel assignments for all actionable tools. Write this pass's plan to $plan.
 Available tool keys (data only): $(python3 -IS -c 'import json, os; print(json.dumps(json.loads(os.environ["RER_COMPANY_WORK"])["tools"]))')"
@@ -170,8 +173,8 @@ else
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
 fi
 # Keep the manager lock, credentials, launcher and Stop process group across the parallel tool steps.
-if [ "$status" = 0 ] && [ -n "$plan" ] && [ -f "$plan" ]; then
-  python3 -I "$here/company_work.py" "$plan" "$record" || status=$?
+if [ "$status" = 0 ] && [ -n "$plan" ]; then
+  python3 -I "$here/company_work.py" "$plan" "$record" "$pass_id" || status=$?
 fi
 # Only the locked runner knows how the whole pass ended. Use its selected launcher, never a session name or
 # final report supplied by the agent. Pool exit 76 means every connection was unavailable before work.

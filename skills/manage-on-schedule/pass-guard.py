@@ -29,11 +29,12 @@ MAIL = re.compile(
     r"|(?:^|[;&|(\x60\n]\s*|\b(?:xargs|env|exec|command|nohup|sudo|time)\s+)(?:[\w./-]+/)?(?:mailx?|alert-send\.sh|alert_send\.py)\s)"
 )
 OWNER_ACTION = re.compile(
-    r"(?i)\b(?:cloudflare_dns_create|mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
+    r"(?i)\b(?:mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
     r"|\b(?:wrangler\s+)?(?:secret\s+(?:put|bulk|delete)|(?:api-)?token\s+create)\b"
     r"|/zones/[^\s'\"/]+/(?:dns_records|workers/routes)|/workers/domains\b"
     r"|/user/tokens\b|/accounts/[^\s'\"/]+/tokens\b"
 )
+DOMAIN = re.compile(r"(?i)cloudflare_dns_create|business[.\s]+domain[.\s]+(?:set|prove)")
 HTTP_MUTATION = re.compile(
     r"(?i)(?:^|\s)(?:-[A-Za-z]*X\s*|--(?:request|method)(?:=|\s+))['\"]?(?:POST|PUT|PATCH|DELETE|CONNECT|TRACE)\b"
     # curl's write flags are case-sensitive: -d -F -T -K write, -D -f -t -k only read.
@@ -281,9 +282,11 @@ class Guard:
         path = (cwd / Path(os.path.expanduser(os.path.expandvars(value)))).resolve()
         paths = [self.settings, self.company / "pass.env", self.company / "release-watch.json",
                  self.company / "pack", self.company / "passes/.lock", self.company / "passes/.specialist-lock",
-                 self.company / "passes/company-work.json",
+                 self.company / "passes/company-work.json", self.company / "passes/domain-work.json",
                  self.company / "passes/today-asks.json", self.company / "passes/today-asks.lock",
                  Path(__file__).resolve().parent.parent.parent]
+        if path.parent == self.company / "passes" and path.name.endswith(".plan.json") and not self.session.startswith("manager-"):
+            return True
         if self.session.startswith("helper-") or os.environ.get("RER_RELEASE_LAUNCHER_READY") == "no":
             paths.append(self.company / "work/rer-update")
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
@@ -295,13 +298,19 @@ class Guard:
                 or inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
-    def command(self, command, cwd, *, shell=True):
+    def command(self, command, cwd, *, shell=True, domain_step=None):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
         if self.sources.denied(compact, cwd) or (shell and self.sources.shell_denied(compact)):
             return "use only this Business and its permitted sources"
         if re.search(r"\b(?:rer_update\.py|release-watch\.py\b[^;&|\n]*--daily-intake)\b", compact):
             return "the starter owns launcher checks and daily intake"
+        # Only the locked runner can supply a stage. Hook JSON and shell input
+        # never select the stage, grant or command, even for a manager.
+        if DOMAIN.search(re.sub(r"""['"\\]""", "", compact)) or domain_step is not None:
+            from managed_domain import allowed
+            if not allowed(self.session, command, domain_step):
+                return "leave managed domain work to the scheduled manager plan"
         if OWNER.search(compact):
             return "leave sign-in, approvals, notifications and live switches to the owner"
         if self.session.startswith("helper-") and re.search(
@@ -330,7 +339,7 @@ class Guard:
                 return rule
         if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(sending):
             return "submit the scheduled report through rer business call so its state can be checked"
-        if re.search(r"\brer\s+business\s+mcp\b", compact):
+        if re.search(r"\bbusiness\s+mcp\b|\b(?:company_work|managed_domain)\.py\b", compact):
             return "use named rer business calls so the mail guard can check the tool"
         if ALWAYS_BLOCK.search(compact):
             return "keep the host's jobs and scheduler outside the pass"
@@ -382,6 +391,8 @@ class Guard:
         tool = event.get("tool_name", "")
         payload = event.get("tool_input") or {}
         cwd = self.company / (payload.get("workdir") or payload.get("cwd") or event.get("cwd") or ".")
+        if DOMAIN.search(tool.replace("__", ".")) or (tool.startswith("mcp__") and DOMAIN.search(json.dumps(payload))):
+            return "leave managed domain work to the scheduled manager plan"
         if MESSAGE_TOOLS.search(tool):
             return "scheduled passes do not send messages or mail"
         if tool in {"Bash", "exec_command", "Shell"}:

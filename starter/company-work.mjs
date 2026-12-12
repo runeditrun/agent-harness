@@ -77,5 +77,15 @@ export async function companyWork(folder, record, handover, apps, previous, next
  const change = digest([sources, progress, input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
   requests, next.health, next.closedDoors, handover.independent_new_work_at,
   answers.map(row => row.at).sort()]);
+ // Connect advances only owner_answer. A pre-upgrade starter may already have
+ // acknowledged it, including during setup. Discover that work once independently.
+ const at = rows(handover.wake).find(row => row.reason === 'owner_answer')?.at;
+ if (handover.hosting === 'managed' && handover.primary_domain && typeof at === 'string' &&
+     Number.isFinite(Date.parse(at)) && new Date(at).toISOString() === at) {
+  const site = digest(handover.primary_domain);
+  next.domain = digest([site, at, next.access, grants]);
+  if (previous?.domain !== next.domain) reasons.push('Reconcile managed domain work after owner_answer');
+  return { tools, change, domain: { at, site, input: next.domain, day: next.dailyAt } };
+ }
  return { tools, change };
 }

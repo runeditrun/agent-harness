@@ -43,6 +43,15 @@ class ScheduledSources(unittest.TestCase):
             check("Bash", 2, command="rer business call tool.switch")
             check("Bash", 2, command="python3 pack/skills/cut-over/cutover.py apply --plan plan.json")
             check("mcp__provider__connect", 2)
+            check("Bash", 0, command="rer business tools --json")
+            check("Bash", 2, command="rer business domain prove --method txt")
+            check("Bash", 2, command="rer business call business.domain.prove --method txt --json")
+            check("mcp__business__cloudflare_dns_create", 2, purpose="signing")
+            check("Write", 2, file_path="passes/domain-work.json")
+            create = "rer business call cloudflare_dns_create --grant-id 11111111-1111-4111-a111-111111111111 --purpose "
+            for args in ("proof --json", "signing --json", "proof --name other.example",
+                         "signing --args-file records", "proof --json && rer business call mail.send"):
+                check("exec_command", 2, cmd=create + args)
             binding.write_text(json.dumps({"hosts": ["old.example"], "paths": ["archive/source"],
                                            "literals": ["withheld-feed"]}))
             (home / "link").symlink_to(home / "archive/source")

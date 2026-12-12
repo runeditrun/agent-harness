@@ -1,0 +1,167 @@
+"""One manager request under the pass lock. Only Business can verify the dedicated consent."""
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import tempfile
+
+STATE = Path("passes/domain-work.json")
+CREATE = "cloudflare_dns_create"
+PROVE = "business.domain.prove"
+GRANT = r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
+# A lost answer is never permission to retry an addition.
+FINAL = {"signing_ready", "uncertain", "business_dns_name_exists", "managed_sender_dns_review",
+         "business_dns_creation_unconfirmed"}
+RECHECK = {"txt_pending", "signing_pending", "tools_unavailable", "policy_unavailable", "held",
+           "manager_review", "grant_unavailable"}
+REFUSALS = {"business_dns_connect_required", "business_dns_zone_edit_unavailable", "business_dns_zone_unavailable",
+            "business_dns_ownership_unconfirmed", "business_dns_authority_changed", "business_dns_name_unconfirmed",
+            "business_dns_creation_refused", "managed_sender_proof_unconfirmed", "managed_sender_provider_permission",
+            "managed_sender_not_configured", "managed_sender_dns_review", "business_dns_name_exists",
+            "business_dns_creation_unconfirmed"}
+
+
+class Wait(Exception):
+    pass
+
+
+def allowed(session, command, step):
+    if not re.fullmatch(r"manager-\d{8}T\d{6}Z", session):
+        return False
+    if step == "txt":
+        return command == f"rer business call {PROVE} --method txt --json"
+    return step in ("proof", "signing") and re.fullmatch(
+        rf"rer business call {CREATE} --grant-id {GRANT} --purpose {step} --json", command)
+
+
+def capabilities(response):
+    tools = response["tools"]
+
+    def accepts(name, field, value):
+        schema, = [t["inputSchema"] for t in tools if t["name"] == name]
+        args = schema["properties"]
+        return (schema["additionalProperties"] is False and isinstance(args[field]["enum"], list)
+                and value in args[field]["enum"]
+                and set(schema["required"]) <= ({"grant_id", "purpose"} if name == CREATE else {"method"})
+                and (name != CREATE or "grant_id" in args))
+
+    return (accepts(CREATE, "purpose", "proof"),
+            accepts(PROVE, "method", "txt"), accepts(CREATE, "purpose", "signing"))
+
+
+def authority(handover, scope):
+    if handover.get("stopped") is not False:
+        raise Wait("stopped")
+    domain = handover["primary_domain"]
+    site = hashlib.sha256(json.dumps(domain, ensure_ascii=False).encode()).hexdigest()
+    answers = [row["at"] for row in handover["wake"] if row["reason"] == "owner_answer"]
+    if (handover["hosting"] != "managed" or not domain or site != scope["site"] or answers != [scope["at"]]
+            or handover["website"]["address"] != "https://" + domain or not handover["website"]["read_by_start"]):
+        raise Wait("site_or_answer_changed")
+    grant, = [g for g in handover["grants"] if g["state"] != "revoked"]
+    handoff, = handover["hand_off"]
+    if (grant["state"] != "approved" or grant["transport"] != "managed_proxy" or grant["gap"] is not None
+            or grant["revoked_at"] is not None or not re.fullmatch(GRANT, grant["id"])
+            or handoff["grant_id"] != grant["id"] or handoff["state"] != "approved"):
+        raise Wait("grant_unavailable")
+    if not grant["executor_id"] or not grant["account_id"] or not grant["permissions"]:
+        raise Wait("grant_unavailable")
+    return domain, grant["id"], grant["executor_id"], grant["account_id"]
+
+
+def current_policy(data):
+    # Custom revisions need review. Never interpret provider consent as an autonomous action.
+    policy = data["policy"]
+    return (data["revision"] is None and policy["schema"] == "rer-agent-policy/1" and
+            policy["catalogue"] == "rer-agent-classes/1" and policy["rules"] == [
+                {"id": "company-tools", "class": "*", "do": "autonomous"},
+                {"id": "payment", "class": "money", "do": "approval", "approver": ["role:owner"], "wait": "P1D"},
+                {"id": "provider-consent", "class": "gated", "do": "blocked"}])
+
+
+def reconcile(scope, session, record, requested):
+    old = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if old.get("site") == scope["site"]:
+        if old["result"] in FINAL:
+            return
+        if old["input"] == scope["input"] and (old["day"] == scope["day"] or old["result"] not in RECHECK):
+            return
+    state = dict(scope, reason="owner_answer", session=session, stage="review")
+    if old.get("site") == scope["site"] and old.get("published"):
+        state["published"] = True
+
+    def save(result):
+        state.update(result=result, time=datetime.now(timezone.utc).isoformat())
+        with tempfile.NamedTemporaryFile(mode="w", dir=STATE.parent, delete=False) as staged:
+            json.dump(state, staged)
+        os.replace(staged.name, STATE)
+
+    def call(*args, step=None):
+        guard = Guard(Path.cwd(), record, session)
+        argv = ["business", *args, "--json"]
+        if guard.command("rer " + " ".join(argv), Path.cwd(), domain_step=step):
+            raise Wait("held")
+        if step:
+            if guard.sources.denied(domain, Path.cwd()):
+                raise Wait("held")
+            state["stage"] = step
+            state.setdefault("first", {"action": step, "time": datetime.now(timezone.utc).isoformat()})
+            save("uncertain")
+        reply = subprocess.run([os.environ["RER_STARTER_NODE"], os.environ["RER_STARTER_RER"], *argv],
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=45)
+        data = json.loads(reply.stdout)
+        if not isinstance(data, dict):
+            raise Wait(failure)
+        if reply.returncode or "code" in data or "status" in data:
+            code = data.get("code")
+            raise Wait(code if code in REFUSALS else failure)
+        return data
+
+    failure = "held"
+    try:
+        if not os.environ.get("RER_STARTER_SETTINGS") or not Path("passes/.lock").is_dir():
+            raise Wait("held")
+        if not requested:
+            raise Wait("manager_review")
+        Guard = runpy.run_path(str(Path(__file__).with_name("pass-guard.py")))["Guard"]
+        failure = "tools_unavailable"
+        proof, txt, signing = capabilities(call("tools"))
+        if not proof or not txt:
+            raise Wait(failure)
+        binding = None
+        for step in ("proof", "txt", "signing"):
+            if step == "proof" and state.get("published"):
+                continue
+            if step == "signing" and not signing:
+                raise Wait("tools_unavailable")
+            failure = "policy_unavailable"
+            if not current_policy(call("call", "read_policy")):
+                raise Wait(failure)
+            failure = "grant_unavailable"
+            current = authority(call("call", "read_handover"), scope)
+            if binding and current != binding:
+                raise Wait("grant_changed")
+            binding = current
+            domain, grant, _, _ = current
+            failure = "uncertain"
+            if step == "txt":
+                result = call("call", PROVE, "--method", "txt", step=step)["proof"]
+                if result["domain"] != domain or result["method"] != "txt" or result["proved"] is not True:
+                    raise Wait("txt_pending")
+                state["proved"] = True
+            else:
+                result = call("call", CREATE, "--grant-id", grant, "--purpose", step, step=step)["state"]
+                if step == "signing" and result in ("signing_ready", "signing_pending"):
+                    save(result)
+                    return
+                if step != "proof" or result != "completed":
+                    raise Wait("uncertain")
+                state["published"] = True
+    except Wait as wait:
+        save(str(wait))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+        save(failure)

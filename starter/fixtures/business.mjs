@@ -30,11 +30,13 @@ export async function businessFixture(t, root, handover) {
   if (method === 'notifications/initialized') return res.writeHead(204).end();
   let result;
   if (method === 'initialize') result = { protocolVersion: params.protocolVersion, capabilities: {} };
+  else if (method === 'tools/list' && business.tools) result = { tools: business.tools };
   else if (method === 'tools/call') {
    business.calls.push({ mode: business.mode, tool: params.name });
    if (params.name === 'read_handover') result = { structuredContent: { ...handover, stopped: business.mode === 'stopped' } };
    else if (params.name === 'session.report' && business.report) result = business.report(params.arguments);
    else if (params.name === 'installations.list') result = { structuredContent: { apps: [] } };
+   else if (business.call) result = business.call(params.name, params.arguments);
   }
   if (!result) return json(400, {});
   json(200, { jsonrpc: '2.0', id, result });
