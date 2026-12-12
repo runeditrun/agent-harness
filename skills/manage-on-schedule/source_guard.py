@@ -65,7 +65,14 @@ class Sources:
             data = {}
         if not isinstance(data, dict) or data.keys() - {"hosts", "paths", "literals", "relay_keys", "relay_paths"}:
             raise ValueError
-        self.hosts = entries(data, "hosts") + entries(policy, "untouched_hosts")
+        self.hosts = entries(data, "hosts")
+        self.literals = entries(data, "literals") + entries(policy, "held_calls")
+        # Installed policies can also exclude a literal host/path fragment.
+        for item in entries(policy, "untouched_hosts"):
+            if "/" in item:
+                self.literals.append(item)
+            else:
+                self.hosts.append(item)
         if any(not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", h) for h in self.hosts):
             raise ValueError
         self.paths = entries(data, "paths")
@@ -74,7 +81,6 @@ class Sources:
                 self.paths.extend(str(Path(os.environ[key]).expanduser() / name).casefold() for name in
                                   ("sessions", "archived_sessions", "projects", "memories", "history.jsonl",
                                    "session_index.jsonl"))
-        self.literals = entries(data, "literals") + entries(policy, "held_calls")
         self.relay_keys = set(entries(data, "relay_keys"))
         self.relay_paths = set(entries(data, "relay_paths"))
         # Older packs bound an entire command fragment. Retain its literal check too.
