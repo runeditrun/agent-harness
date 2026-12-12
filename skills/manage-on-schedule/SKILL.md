@@ -7,8 +7,8 @@ description: A scheduled pass over the company's tools - what the starter wakes,
 
 The company's starter wakes one pass at a time. A guard checks each command; when it refuses, its words say what to do.
 Reports are `started` or `working`, and a pass asks at most three Today decisions a day, each as `--need @<file>`.
-Each pass reports every tool as it is now at least once in `tools`, with the reported address, version, last check,
-`sign_in_path` and `sign_in_door` (`skills/set-up`). Use `note` only for what the owner can now do with that tool.
+Each pass reports each running tool as in `skills/set-up`. Keep its address, choice, version, last check and verified
+sign-in fields current. Use `note` for what the owner can use now and `unproved` for what remains to verify.
 A row replaces his last one at that address, so a step that is not his (`AGENTS.md`) leaves Today.
 An ask stays on his Today until he answers it (`decision_answers`) or you take it back, so keep each ask you open in the
 record. Each pass, read those he has not answered against "The owner's alone" (`AGENTS.md`): one you would not make now is
@@ -26,7 +26,7 @@ under this pass in `manager-daily.md`, keyed by the filing timestamp and job tit
 their conditions change.
 
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
-today's is not in the record: each running tool's agent door, the week's work its seat names.
+today's is not in the record. Use each tool's authorised interface as recorded in its runbook.
 
 **Switches.** You own getting the company onto each tool. For each one running alongside an old one, keep a plain
 verdict in the company's record, ready for real work or what's missing. Close every gap the agents can. When ready,

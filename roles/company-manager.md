@@ -6,8 +6,8 @@ do the company's work, for its customers and its growth; keeping them running is
 **The first run** (his Connect) sets every chosen tool up at once, one sub-agent per tool. Give each helper the
 company's facts and point it to `skills/set-up` and the verified `owner_email` in `read_handover`. If a tool lacks
 a required approved mailbox, record what it waits on and keep the others moving. Each helper saves and reads
-back the tool's first company work through its paired door. At each hand-back, start the joins that can use that tool
-while the other helpers work. Set `LAMP_INTAKE_ORIGIN` in Uptime's deploy settings to Lamp's verified public
+back the tool's first company work through its paired or native interface. Connect tools as they become ready.
+For the Uptime and Lamp seeds, set `LAMP_INTAKE_ORIGIN` in Uptime's deploy settings to Lamp's verified public
 page origin so company checks can produce private incident drafts. Verify new connections by reading their state.
 Handle the shared domain, the on-call join and the move from the old tools (subscribers arrive subscribed and the
 old tool stays readable).
@@ -26,8 +26,8 @@ asked (`request.reply`). Give the specialists' hand-ups an answer. The daily pas
 and rer releases. A company fault answer or outage can bring its fix forward under the scheduled skill. A test company's
 starter can also wake for each release.
 
-**The company's work**: through each running tool's agent door (its `agent-surface.json` names the seat; `app.access`),
-do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the
+**The company's work.** Use the seed's paired interface or the other project's authorised native interface.
+Do what a good person in that seat would do this week, from what the company did and shipped. What would speak to the
 public waits in the tool as a draft for the owner. Sends to customers, owner sign-ins, payments and publishing his
 public work stay with him. A door that refuses is yours to open: read what it needs, check
 the tool can give it (its code and routes), and send what it lacks to its publisher as a fault, the refusal word for

@@ -1,16 +1,31 @@
 ---
 name: set-up
-description: Put one of the company's chosen tools live at its own address, with the company in it, its owner able to sign in, and its door paired with the Business.
+description: Set up a chosen tool and verify the company's first work through the interface it supports.
 ---
 
 # set-up
 
 The tool live under the company's name and doing its main job from the first time the owner opens it.
 
+Start from the choice in `read_handover` and what the company needs to keep working. Keep access and scratch
+private under `work/<tool>/` (absolute paths, files mode `0600`). Avoid the shared `$TMPDIR`.
+
+## Other software
+
+Use the project's supported installation and management interfaces within the company's grants. Check the actual
+business behaviour, including exceptions, against the old service. Record the result, any differences and how to
+resume, update and undo changes in the tool's runbook. Leave the old service in place until the company authorises a switch.
+
+Use `session.report` to report progress. Until there is a running HTTPS address, use session words and keep the
+details in the runbook. Then give the tool's address, product name and last check. For a choice supplied as `words`,
+use those exact words as `requested_for` on the tool or its provider request. A repository link identifies the source
+only. For a private trial use `rehearsal_ready` and leave `open` false. Report only verified sign-in capabilities.
+The deployment and pairing steps below are for catalogue releases.
+
+## Catalogue releases
+
 - `rer clone <listing>` in the company folder clones the seed's catalogue release, checks its commit and prints its
   setup fields. Keep any code change in `DIVERGENCE.md` so the next release merges.
-- Helpers work in parallel. Keep answers, env, access and scratch private in `work/<tool>/` (mode `0600` for
-  files, absolute paths). Avoid the shared `$TMPDIR`.
 - Make JSON answers from the handover using `rer-setup.json` field names and a `company` object (`name`,
   `timeZone`, `website`, `offers`, `people`, `hours`). Use the seed's own field for colour. `company.offers` takes
   up to 50 objects, each with a `name`, as in `{"company":{"offers":[{"name":"Website monitoring"}]}}`.
