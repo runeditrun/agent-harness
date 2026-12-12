@@ -67,8 +67,13 @@ def save_limit(path, key, reset, now):
                 Path(out.name).unlink(missing_ok=True)
 
 
-def setup_command(kind, binary, model):
+def setup_command(kind, binary, model, desktop=False):
     option = ["--model", model] if model else []
+    if desktop:
+        if kind == "claude":
+            return [binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
+                    "--output-format", "stream-json", "--verbose"]
+        return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
     if kind == "claude":
         return [binary, "-p", *option, "--strict-mcp-config", "--settings",
                 '{"disableClaudeAiConnectors":true,"syncClaudeAiPlugins":false}',
@@ -111,7 +116,7 @@ def run(settings, prefix, command):
         if command:
             env.update(RER_AGENT_KIND=kind, RER_AGENT_BIN=binary, RER_AGENT_MODEL=model)
         with attempt_log(prefix, kind) as log:
-            result = subprocess.run(command or setup_command(kind, binary, model),
+            result = subprocess.run(command or setup_command(kind, binary, model, config.get("desktop") is True),
                                     input=prompt, stdout=log, stderr=subprocess.STDOUT, env=env)
             if result.returncode == 0:
                 return 0

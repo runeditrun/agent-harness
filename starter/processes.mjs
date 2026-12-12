@@ -56,7 +56,7 @@ export async function takeLock(config) {
 function startGroup(config, bin, args, { stdio = 'ignore', input, extraEnv = {} } = {}) {
  const primary = primaryAgent(config);
  // Every child gets the paired node and rer: the watcher verifies a signed release notice with them, and so can a pass that checks a release itself.
- const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer, ...extraEnv };
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer, ...extraEnv, ...(config.desktop ? { RER_DESKTOP_AGENT: '1' } : {}) };
  if (!sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore'], detached: true });
  if (input !== undefined) {

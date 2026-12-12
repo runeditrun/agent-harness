@@ -77,7 +77,7 @@ PY
 )
 { read -r ORCH_CREDS_STORE; read -r ORCH_CREDS_ROUTES; } <<< "$creds_paths"
 export ORCH_CREDS_STORE ORCH_CREDS_ROUTES
-if [ -e pass.env ] || [ -L pass.env ]; then
+if [ "${RER_DESKTOP_AGENT:-}" != 1 ] && { [ -e pass.env ] || [ -L pass.env ]; }; then
   [ "$user_mode" = --user ] || not_ours pass.env || refuse "$company/pass.env must be a plain file owned by another user (root) and not writable by $(id -un)"
   set -a; . ./pass.env; set +a
 fi
