@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -16,6 +17,7 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from policy_revision import valid_binding
+from source_guard import OWNER, Sources
 from release_commands import release_mutations
 from shell_text import executed, sending_flags
 
@@ -52,7 +54,25 @@ WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
 MESSAGE_TOOLS = re.compile(r"(?i)^(?:SendMessage|SendUserMessage|PushNotification|.*__(?:send|reply|publish)(?:_|$))")
 DECISION_FIELDS = {"kind", "class", "request_id", "words", "action", "because", "default"}
 DECISIONS_PER_DAY = 3
+SWITCHES = {"cutover", "tool.switch"}
 VENDOR_DOMAINS = {"pingdom.com", "pagerduty.com", "sentry.io", "zendesk.com", "sorryapp.com"}
+
+
+def switch_open(asked, key, day):
+    """Reserve even an uncertain submission today. Check older proposals on the paired Business."""
+    other = [name for name in asked if name.split(" ")[0] in SWITCHES and name != key]
+    if any(asked[name] == day for name in other):
+        return True
+    if not os.environ.get("RER_STARTER_RER"):
+        return bool(other)
+    try:
+        rer = [os.environ["RER_STARTER_NODE"], os.environ["RER_STARTER_RER"]]
+        result = subprocess.run([*rer, "business", "call", "decision.inventory", "--json"],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=True)
+        needs = json.loads(result.stdout)["needs"]
+        return not isinstance(needs, list) or any(row["class"] in SWITCHES for row in needs)
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return True
 
 
 def valid_clarification(need):
@@ -133,6 +153,7 @@ class Guard:
         self.session = session
         self.settings = company / "pass-policy.json"
         self.config = json.loads(self.settings.read_text()) if self.settings.exists() else {}
+        self.sources = Sources(company, self.config)
 
     def roll(self, command, cwd, context):
         selections = re.findall(r"(?:^|\s)MANAGER_ROLL=([A-Za-z0-9_-]+)(?=\s|$)", command)
@@ -241,34 +262,54 @@ class Guard:
             return "the company holds this decision; keep it in the record until the hold is lifted"
         ledger = self.company / "passes/today-asks.json"
         key, day = need["class"] + " " + need["request_id"], datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        # A specialist pass can run beside a manager pass: the day's count is read and written under one lock.
+        # Reserve the decision before submission, even if the manager loses the reply.
         with (self.company / "passes/today-asks.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             asked = json.loads(ledger.read_text()) if ledger.exists() else {}
+            if need["class"] in SWITCHES and switch_open(asked, key, day):
+                return "confirm Today has no pending switch and settle the prior proposal first"
             if key not in asked:
                 if sum(1 for first in asked.values() if first == day) >= DECISIONS_PER_DAY:
                     return f"at most {DECISIONS_PER_DAY} new Today decisions a day; keep the rest in the record for tomorrow"
                 asked[key] = day
-                ledger.write_text(json.dumps(asked, indent=1, sort_keys=True) + "\n")
+                with tempfile.NamedTemporaryFile(mode="w", dir=ledger.parent, delete=False) as staged:
+                    json.dump(asked, staged, indent=1, sort_keys=True)
+                os.replace(staged.name, ledger)
         return None
 
     def protected(self, value, cwd):
         path = (cwd / Path(os.path.expanduser(os.path.expandvars(value)))).resolve()
         paths = [self.settings, self.company / "pass.env", self.company / "release-watch.json",
                  self.company / "pack", self.company / "passes/.lock", self.company / "passes/.specialist-lock",
+                 self.company / "passes/company-work.json",
                  self.company / "passes/today-asks.json", self.company / "passes/today-asks.lock",
                  Path(__file__).resolve().parent.parent.parent]
+        if self.session.startswith("helper-") or os.environ.get("RER_RELEASE_LAUNCHER_READY") == "no":
+            paths.append(self.company / "work/rer-update")
         paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
         anchors = self.config.get("publisher_anchors")
         if isinstance(anchors, str) and anchors:
             paths.append(self.company / anchors)
         shared_host = Path.home() / ".orchestrator"
-        return (inside(path, shared_host) and not inside(path, self.company)
+        return (path.parent == self.company / "passes" and path.name.startswith(".tool-")
+                or inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
     def command(self, command, cwd):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
+        if self.sources.denied(compact, cwd):
+            return "use only this Business and its permitted sources"
+        if re.search(r"\b(?:rer_update\.py|release-watch\.py\b[^;&|\n]*--daily-intake)\b", compact):
+            return "the starter owns launcher checks and daily intake"
+        if OWNER.search(compact):
+            return "leave sign-in, approvals, notifications and live switches to the owner"
+        if self.session.startswith("helper-") and re.search(
+                r"\b(?:session\.report|request\.reply|account\.post|cutover\.py|long-run\.py|release-watch\.py)\b", compact):
+            return "hand the result to the manager and keep the work inside this tool step"
+        if self.session.startswith("specialist-") and re.search(
+                r"\brequest\.reply\b|\bsession\.report\b[^;&|\n]*--(?:need|withdraw|tools|choice[-_]statuses)\b", compact):
+            return "only the manager reports inventory, requests and decisions"
         sending = sending_flags(compact)
         scanned = compact
         for match in MAIL_SENDER.finditer(compact):
@@ -300,11 +341,6 @@ class Guard:
                 return "signal only a verified exact PID belonging to this pass"
         urls = re.findall(r"https?://[^\s'\"<>`]+", compact)
         domains = [hostname(url) for url in urls]
-        if any(matches_domain(host, self.config.get("untouched_hosts", [])) for host in domains) or any(
-            re.search(r"(?<![\w.-])" + re.escape(host) + r"(?![\w.-])", compact, re.IGNORECASE)
-            for host in self.config.get("untouched_hosts", [])
-        ):
-            return "leave the company's untouched live tool alone"
         old_service = any(matches_domain(host, VENDOR_DOMAINS | set(self.config.get("read_only_hosts", []))) for host in domains)
         http_write = bool(HTTP_MUTATION.search(sending))
         if old_service and http_write:
@@ -334,6 +370,8 @@ class Guard:
                 ):
                     return "use exact authorised capture paths; never list, move or remove the protected trees"
         for invocation, has_tool in release_mutations(compact, HTTP_MUTATION):
+            if self.session.startswith("helper-"):
+                return "the manager owns deployments"
             if not has_tool:
                 return "identify the tool with MANAGER_ROLL and record its restore point before deploying"
             if rule := self.roll(invocation, cwd, compact):
@@ -343,7 +381,7 @@ class Guard:
     def check(self, event):
         tool = event.get("tool_name", "")
         payload = event.get("tool_input") or {}
-        cwd = Path(payload.get("workdir") or event.get("cwd") or self.company)
+        cwd = self.company / (payload.get("workdir") or payload.get("cwd") or event.get("cwd") or ".")
         if MESSAGE_TOOLS.search(tool):
             return "scheduled passes do not send messages or mail"
         if tool in {"Bash", "exec_command", "Shell"}:
@@ -351,8 +389,10 @@ class Guard:
         if tool in WRITE_TOOLS:
             paths = [payload.get("file_path") or payload.get("notebook_path") or ""]
             paths += re.findall(r"(?m)^\*\*\* (?:Add|Update|Delete|Move to): (.+)$", payload.get("patch", ""))
-            if any(self.protected(p, cwd) for p in paths if p):
+            if any(self.protected(p, cwd) or self.sources.denied(p, cwd) for p in paths if p):
                 return "the runner, policy and host owner files are protected"
+        elif self.sources.denied(json.dumps(payload, ensure_ascii=False), cwd):
+            return "use only this Business and its permitted sources"
         if tool.startswith("mcp__"):
             return self.command(tool.replace("__", " ") + " " + json.dumps(payload), cwd)
         return None
@@ -363,7 +403,7 @@ def main():
     try:
         event = json.load(sys.stdin)
         rule = Guard(Path(company), Path(record), session).check(event)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
         rule = "the pass policy could not check this action"
     if rule:
         with (Path(company) / "passes/guard.log").open("a", encoding="utf-8") as log:

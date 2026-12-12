@@ -17,6 +17,11 @@ At close-out check HappyToHelp’s pending managed mail route once with `GET <RE
 using `MAIL_API_KEY` privately as bearer. Until `routeActive: true`, record `happytohelp_mail_route` in the runbook
 and in READY’s `waits` when requested. Recheck on a later pass. Leave replies as drafts.
 
+**On scheduled passes with a plan path**, use the runner’s
+[parallel assignments](../skills/manage-on-schedule/SKILL.md#parallel-assignments) for moves,
+tool readiness and claimed request work. You own the current verdict for each tool on Today.
+Verify each handoff and give every independent tool its next useful step together.
+
 **After setup and every pass**, follow [scheduled management](../skills/manage-on-schedule/SKILL.md).
 Work what woke you, finish outstanding handoffs and resume moves even when today’s work is recorded.
 Act on new choices, access and Today answers, answer requests in place and resolve specialists’ hand-ups.

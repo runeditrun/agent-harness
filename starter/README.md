@@ -3,7 +3,18 @@
 The company computer's one scheduler. It reads the Business handover every 30 seconds without a model, runs the
 company manager's set-up session until set-up is done, then wakes a guarded manager pass
 (`skills/manage-on-schedule/run-pass.sh`) right after setup and on the daily, Business, owner, health and access
-wakes. The daily pass reads verified releases and holds
+wakes. On upgrade it reconciles existing Business work from the handover and record without a new filing.
+The manager assigns one step per actionable tool. The runner starts those specialists in parallel under the
+same lock and Stop group. Event work shares the tool locks. The next poll hands changed results back to
+the manager. Blocked, uncertain and completed steps do not spin. See
+[parallel assignments](../skills/manage-on-schedule/SKILL.md#parallel-assignments).
+A reconciliation alone never requests a launcher change or advances the daily checkpoint.
+Private packs can exclude additional sources for every scheduled role by supplying
+`skills/manage-on-schedule/excluded-sources.json` beside the guard. Its optional arrays of strings are
+`hosts` (DNS names and their subdomains), `paths` (path components or sequences) and `literals` (case-insensitive
+substrings). Keep the file private and free of secrets. This hook checks explicit inputs. It cannot isolate code.
+
+The daily pass reads verified releases and holds
 together. Set `releaseIntake` to `immediate` for a test company to also wake on verified releases and publisher
 `release-answer` lines matching held releases. It reads each paired tool's door every minute and wakes the specialist for
 an Uptime check down, an Oncall incident or recovery, or a new or regressed Spool issue.

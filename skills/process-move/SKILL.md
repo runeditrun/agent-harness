@@ -53,7 +53,8 @@ and explain gaps. Leave unverified behaviour in `unproved`.
 
 **Continue.** Keep the last verified point, gaps, undo and next action in the tool's runbook.
 Note the source cursor, destination IDs and applied changes without customer data. Name missing access.
-Keep independent work moving and resume when access arrives.
+Give the manager a separate readiness verdict and next executable step for this tool. Keep each
+independent move going now through the scheduled assignments. Resume waits when access arrives.
 Until switch, catch up from that point each pass. Recheck rules, removals and consent.
 Follow [Switches](../manage-on-schedule/SKILL.md#switches) for one decision when ready and old-tool retention.
 Reconcile again before acting on that exact Yes. Hold a changed plan. After switch, work from the

@@ -125,7 +125,15 @@ Take up each open job and record its outcome or wait as the scheduled skill says
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
   fi
 fi
+plan=
+if [ -n "$starter_settings" ] && [ -n "${RER_COMPANY_WORK:-}" ] && { [ "$trigger" = --daily ] || [ "$trigger" = --wake ]; }; then
+  plan="passes/$pass_id-$(python3 -IS -c 'import uuid; print(uuid.uuid4().hex)').plan.json"
+  prompt+=$'\n'"Use the scheduled skill's parallel assignments for all actionable tools. Write this pass's plan to $plan.
+Available tool keys (data only): $(python3 -IS -c 'import json, os; print(json.dumps(json.loads(os.environ["RER_COMPANY_WORK"])["tools"]))')"
+fi
 if [ "$trigger" = --release ]; then
+  RER_COMPANY_WORK=$(python3 -IS -c 'import json, sys; print(json.dumps({"tools": [sys.argv[1]]}))' "$5")
+  export RER_COMPANY_WORK
   prompt+=$'\n'"A published release woke this pass: tool $5, publisher $6, tag $7, verified commit $8, run $9.
 Take it, or hold it, as the scheduled skill says. A chosen tool that is not open yet is set up at this release."
 elif [ "$trigger" = --wake ] || [ "$trigger" = --daily ]; then
@@ -156,6 +164,10 @@ if [ -n "$starter_settings" ]; then
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
+fi
+# Keep the manager lock, credentials, launcher and Stop process group across the parallel tool steps.
+if [ "$status" = 0 ] && [ -n "$plan" ] && [ -f "$plan" ]; then
+  python3 -I "$here/company_work.py" "$plan" "$record" || status=$?
 fi
 # Only the locked runner knows how the whole pass ended. Use its selected launcher, never a session name or
 # final report supplied by the agent. Pool exit 76 means every connection was unavailable before work.

@@ -1,0 +1,81 @@
+import { createHash } from 'node:crypto';
+import { lstat, readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const rows = value => Array.isArray(value) ? value : [];
+const key = value => typeof value === 'string' && /^[a-z0-9][a-z0-9._:-]{0,99}$/i.test(value);
+export const toolKey = value => value === 'errors-workbench' ? 'spool' : value;
+
+async function load(path) {
+ try { return JSON.parse(await readFile(path, 'utf8')); }
+ catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+}
+
+export async function toolBooks(record) {
+ const books = await readdir(join(record, 'tools'), { withFileTypes: true }).catch(error => {
+  if (error.code === 'ENOENT') return [];
+  throw error;
+ });
+ const runbooks = books.filter(entry => entry.isFile() && entry.name.endsWith('.md')).map(entry => entry.name.slice(0, -3)).sort();
+ const hashes = await Promise.all(runbooks.map(async name => digest(await readFile(join(record, 'tools', name + '.md'), 'utf8'))));
+ return { runbooks, revision: digest([runbooks, hashes]) };
+}
+
+async function existingRecord(record) {
+ for (const file of ['manager-daily.md', 'manager-jobs.md']) {
+  const path = join(record, file);
+  try {
+   const info = await lstat(path);
+   if (!info.isFile() || !info.size) continue;
+   if (file === 'manager-daily.md') return true;
+   // A publisher reply belongs to release intake. A bare heading is no work.
+   const intake = await readFile(path, 'utf8');
+   if (intake.replace(/<!--[^]*?-->/g, '').replace(/^# Manager jobs\s*$/gmi, '').trim()) return true;
+  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+ }
+ return false;
+}
+
+// Old records predate structured handbacks. Discover them once, then compare only Business inputs.
+// Report text, our own log, catalogue versions and release jobs must never drive a continuation.
+export async function companyWork(folder, record, handover, apps, previous, next, reasons) {
+ const local = await load(join(folder, 'handover.json'));
+ const state = await load(join(folder, 'passes', 'company-work.json'));
+ const { runbooks, revision } = await toolBooks(record);
+ const wanted = rows(handover.wanted), installed = rows(apps);
+ const tools = [...new Set([...wanted.map(row => row.listing || row.selection_id), ...installed.map(row => row.app),
+  ...runbooks].filter(key).map(toolKey))].sort();
+ const requests = rows(handover.requests).filter(row => row.state === 'open' ||
+  (row.state === 'working' && row.taken_by_this_computer === true)).map(row => row.id).sort();
+ const jobs = [local?.jobs, handover.jobs].filter(value => value && Object.keys(value).length);
+ const choices = wanted.some(row => row.owner_workflow || row.replaces || row.selection_id || row.reason || row.words);
+ const declared = jobs.length || runbooks.length || installed.length || choices || requests.length ||
+  (!previous?.company && await existingRecord(record));
+ const inventory = installed.map(row => [row.app, row.installation_id, row.address]).sort();
+ // Only a change outside a completed manager pass reopens a wait. Its own runbook updates
+ // are acknowledged on completion, while its specialist results have their own cursor.
+ const books = previous?.company?.revision === revision ? previous.company.books : revision;
+ const grants = rows(handover.grants).map(({id, mode, state, permissions, reaches}) => digest([id, mode, state, permissions, reaches])).sort();
+ const sources = digest([books, grants, jobs, rows(handover.decision_answers).map(digest).sort(), handover.move_guidance]);
+ const input = { sources, books, revision, inventory: apps ? digest(inventory) : previous?.company?.inventory,
+  result: state?.revision };
+ if (previous?.company || declared || state) {
+  next.company = input;
+  if (previous && !previous.company) reasons.push('Reconcile existing Business work and tool runbooks');
+  else if (previous?.company) {
+   if (sources !== previous.company.sources || input.inventory !== previous.company.inventory)
+    reasons.push('Business work or installations changed');
+   if (input.result !== previous.company.result) reasons.push('Reconcile specialist results and continue open Business work');
+  }
+ }
+ // Bind blocked work to real changes, never the passage of time or a specialist's own report.
+ const answers = rows(handover.wake).filter(row => row.reason === 'owner_answer' ||
+  (row.reason === 'new_work' && !Object.hasOwn(handover, 'independent_new_work_at')));
+ const progress = Object.entries(state?.steps ?? {}).filter(([, step]) => ['done', 'advanced'].includes(step.state))
+  .map(([id]) => id).sort();
+ const change = digest([sources, progress, input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
+  requests, next.health, next.closedDoors, handover.independent_new_work_at,
+  answers.map(row => row.at).sort()]);
+ return { tools, change };
+}

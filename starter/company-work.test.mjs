@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { nextWork } from './wakes.mjs';
+
+// Only the provider and Business transport are simulated. Leave each tool at a barrier so
+// a serialized runner cannot pass by eventually delivering the same set of assignments.
+const provider = String.raw`#!/usr/bin/env node
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const brief = readFileSync(0, 'utf8');
+const plan = brief.match(/passes\/[\w-]+\.plan\.json/)?.[0];
+const handover = JSON.parse(readFileSync('business.json'));
+if (!existsSync('passes/.lock') || handover.stopped) process.exit(2);
+if (plan) {
+ appendFileSync('managers', '.');
+ appendFileSync((existsSync('record') ? 'record' : 'operations') + '/tools/orders.md', ' Checked.');
+ const all = handover.wanted.map(({listing}) => ({tool:listing, work:'move', step:'stage'}));
+ const steps = existsSync('passes/company-work.json') ? JSON.parse(readFileSync('passes/company-work.json')).steps : {};
+ if (handover.decision_answers) all.find(row => row.tool === 'billing').resume = steps['billing/move/stage'].attempt;
+ if (steps['orders/move/stage']) all.push({tool:'orders', work:'move', step:'verify'});
+ if (handover.jobs) all.unshift({tool:'orders', work:'review', step:'inspect'});
+ writeFileSync(plan, JSON.stringify([...all, all[0]]));
+} else {
+ const {tool, work, step} = JSON.parse(brief.match(/Assignment IDs .*?: (\{.*\})/)[1]);
+ const output = brief.match(/passes\/helper-[a-f0-9]+\.result\.json/)[0];
+ const hook = process.argv.includes('--settings')
+   ? JSON.parse(process.argv[process.argv.indexOf('--settings')+1]).hooks.PreToolUse[0].hooks[0].command
+   : JSON.parse(process.argv.find(a => a.startsWith('hooks.')).match(/command\s*=\s*(".*")/)[1]);
+ const check = command => spawnSync('/bin/bash', ['-c',hook], {
+   input: JSON.stringify({tool_name:'Bash',tool_input:{command}})
+ }).status;
+ if (check('pwd') !== 0 || check('rer business call session.report --state working') !== 2) process.exit(3);
+ appendFileSync('starts', [tool, work, step].join('/') + '\n');
+ if (work === 'review') {
+   writeFileSync('active', String(process.pid));
+   setInterval(() => {}, 1000);
+ } else {
+   const finish = () => {
+    if (!existsSync('proceed')) return setTimeout(finish, 25);
+    if (tool === 'orders' || tool === 'status') appendFileSync('effects', tool + '/' + step + '\n');
+    if (tool === 'status') process.exit(1); // lost reply after a write
+    const state = tool === 'orders' && step === 'stage' ? 'advanced' :
+     tool === 'billing' && !handover.decision_answers ? 'owner' : tool === 'support' ? 'blocked' : 'done';
+    writeFileSync(output, JSON.stringify({state}));
+   };
+   finish();
+ }
+}
+`;
+
+for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} reconciles five tools, runs on progress and rests until new work`,
+ { timeout: 60_000 }, async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'company-work-')));
+ const path = name => join(folder, name);
+ const read = name => readFile(path(name), 'utf8');
+ const write = (name, value) => writeFile(path(name), value, { mode: 0o600 });
+ const json = async name => JSON.parse(await read(name));
+ const handover = { stopped: false, sessions: [], wanted: ['orders','status','billing','support','page'].map(listing => ({listing})) };
+ const update = async () => {
+  await write('new', JSON.stringify(handover));
+  await rename(path('new'), path('business.json'));
+ };
+ const dailyAt = Date.now() - 60_000;
+ await write('starter-wakes.json', JSON.stringify(nextWork(handover, {}, null, dailyAt).next));
+ const record = desktop ? 'record' : 'operations';
+ await mkdir(path(record + '/tools'), { recursive: true });
+ await write(record + '/tools/orders.md', 'Orders still need a private staging check before the move.');
+ const harness = fileURLToPath(new URL('..', import.meta.url));
+ const root = desktop ? '.rer-home/data/rer/versions/1.0.0-12345678' : 'sandbox/rer/node_modules/@runeditrun/rer';
+ const rer = path(root + '/global/rer.mjs');
+ await mkdir(join(dirname(rer), 'update'), { recursive: true });
+ if (desktop) {
+  const { symlink } = await import('node:fs/promises');
+  await symlink('versions/1.0.0-12345678', path('.rer-home/data/rer/current'));
+ }
+ await write(root + '/package.json', JSON.stringify({ name: '@runeditrun/rer', version: '1.0.0' }));
+ await write(root + '/global/update/latest.mjs', `import { appendFileSync,existsSync } from 'node:fs';
+  appendFileSync('checked','.');
+  console.log(existsSync('answered') ? '1.0.0' : '1.1.0');`);
+ await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
+ if (process.argv[2] === '--version') console.log('1.0.0');
+ else if (process.argv[4] === 'read_handover') {
+  appendFileSync('polls','.');
+  console.log(readFileSync('business.json','utf8'));
+ } else console.log('{"apps":[]}');`);
+ const kind = desktop ? 'claude' : 'codex';
+ await writeFile(path(kind), provider, { mode: 0o700 });
+ await write('starter.json', JSON.stringify({ folder, harness, node: process.execPath, rer, desktop,
+  agent: { kind, bin: path(kind) }, env: { HOME: folder, PATH: dirname(process.execPath) + ':/usr/bin:/bin' } }));
+ let service, exited;
+ const start = () => {
+  service = spawn(process.execPath, ['--import', new URL('fixtures/short-poll.mjs', import.meta.url).href,
+   join(harness, 'starter/main.mjs'), path('starter.json')], { stdio: 'inherit' });
+  exited = once(service,'close');
+ };
+ const stop = async () => {
+  service.kill('SIGTERM');
+  assert.deepEqual(await exited, [0,null]);
+ };
+ t.after(async () => {
+  if (service?.exitCode === null) await stop();
+  await rm(folder, { recursive: true, force: true });
+ });
+ const until = async callback => {
+  while (!await callback().catch(e => { if (e.code !== 'ENOENT') throw e; })) {
+   assert.equal(service.exitCode, null);
+   await delay(40, undefined, { signal: t.signal });
+  }
+ };
+ const starts = async () => (await read('starts')).trim().split('\n');
+ const settled = async () => {
+  await until(async () => (await json('starter-wakes.json')).company?.result === (await json('passes/company-work.json')).revision);
+  const count = (await read('polls')).length;
+  await until(async () => (await read('polls')).length >= count + 3);
+  assert.equal((await json('starter-wakes.json')).dailyAt, dailyAt);
+ };
+ await update();
+ start();
+ await until(async () => (await starts()).length >= 5);
+ assert.equal(new Set(await starts()).size, 5);
+ await write('proceed', '');
+ await until(async () => (await starts()).includes('orders/move/verify'));
+ await settled();
+ assert.equal((await read('managers')).length, 3);
+ assert.deepEqual((await read('effects')).trim().split('\n').sort(), ['orders/stage','orders/verify','status/stage']);
+ await stop();
+ await assert.rejects(stat(path('checked')), { code:'ENOENT' });
+ await assert.rejects(stat(path('work/rer-update')), { code:'ENOENT' });
+ await write('answered','');
+ handover.decision_answers = [{id: 1, answer: 'yes', answered_by: {id: 'owner'}}];
+ handover.wake = [{reason:'owner_answer', at:new Date().toISOString()}];
+ await update();
+ start();
+ await until(async () => (await json('passes/company-work.json')).steps['billing/move/stage'].state === 'done');
+ await settled();
+ assert.equal((await starts()).filter(id => id.startsWith('billing/')).length, 2);
+ assert.equal(await read('checked'), '.'); // One genuine owner wake, no checks on continuations.
+ const before = await read('effects');
+ const quiet = await read('managers');
+ await write(record + '/tools/orders.md', 'The destination now has an authorised read connection.');
+ await until(async () => (await read('managers')).length > quiet.length);
+ await settled();
+ handover.jobs = [{today:{tool:'orders'}, change:'Inspect the new intake'}];
+ await update();
+ await until(() => stat(path('active')));
+ handover.stopped = true;
+ await update();
+ await until(async () => (await json('starter-wakes.json')).paused);
+ const pid = Number(await read('active'));
+ assert.throws(() => process.kill(pid, 0), { code:'ESRCH' });
+ await assert.rejects(stat(path('passes/.lock')), {code:'ENOENT'});
+ handover.stopped = false;
+ await update();
+ await until(async () => !(await json('starter-wakes.json')).paused);
+ await settled();
+ const runs = await starts();
+ assert.equal(runs.filter(id => id === 'orders/review/inspect').length, 1);
+ assert.equal(runs.filter(id => id.startsWith('support/')).length, 1);
+ assert.equal(await read('effects'), before);
+ assert.equal((await json('passes/company-work.json')).steps['orders/review/inspect'].state, 'interrupted');
+});

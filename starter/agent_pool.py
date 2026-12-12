@@ -5,7 +5,9 @@ before work starts permits replaying the brief on another connection. A
 specialist pass can run beside a manager pass, so a recorded reset is merged
 into the file's current contents under its own lock.
 """
+from contextlib import ExitStack
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -95,8 +97,21 @@ def attempt_log(prefix, kind):
 def run(settings, prefix, command):
     config = json.loads(settings.read_text())
     path = Path(config["folder"]) / "passes" / ".agent-limits.json"
-    limits = read_limits(path)
     prompt = sys.stdin.buffer.read()
+    scope = json.loads(os.environ.pop("RER_COMPANY_WORK", "") or "{}")
+    # Event specialists and assigned steps share tool ownership. Lock in one order, before
+    # reading limits, and release automatically on exit or Stop. The manager yields to its
+    # helpers by returning from the pool before dispatch.
+    with ExitStack() as locks:
+        for tool in sorted(set(scope.get("tools", []))):
+            name = hashlib.sha256(tool.encode()).hexdigest()
+            lock = locks.enter_context(path.with_name(".tool-" + name).open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        return invoke(config, path, prefix, command, prompt)
+
+
+def invoke(config, path, prefix, command, prompt):
+    limits = read_limits(path)
     for agent, kind, home, model in connections(config):
         key = kind + ":" + home
         if limits.get(key, 0) > time.time():

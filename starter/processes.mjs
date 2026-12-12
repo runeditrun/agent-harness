@@ -1,3 +1,4 @@
+import { toolKey } from './company-work.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { lstat, mkdir, rmdir, symlink } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
@@ -125,7 +126,7 @@ Keep legal commitments, provider sign-ins, payments and company-risk decisions w
 // A manager pass under the scheduled authority, its command guard and the pass lock (exit 75 while another pass holds it).
 // The wake's reasons go to run-pass.sh on stdin, with each further queued handover wake (also) named the same way.
 const handoverWake = event => `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
-export function runPass(config, reasons, event, also = [], daily = false, launcherReady) {
+export function runPass(config, reasons, event, also = [], daily = false, launcherReady, scope) {
  // A request goes in by id only: the agent reads the owner's words from the Business, under the scheduled authority.
  const item = event?.reason === 'owner_request'
   ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Follow the scheduled skill to claim it, check the target and answer with request.reply`
@@ -140,6 +141,7 @@ export function runPass(config, reasons, event, also = [], daily = false, launch
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', trigger], {
   input: input.join('; '), extraEnv: {
    RER_RELEASE_INTAKE: releaseIntake,
+   RER_COMPANY_WORK: scope ? JSON.stringify(scope) : '',
    ...(launcherReady === undefined ? {} : { RER_RELEASE_LAUNCHER_READY: launcherReady ? 'yes' : 'no' }),
   },
  });
@@ -147,7 +149,9 @@ export function runPass(config, reasons, event, also = [], daily = false, launch
 
 export function runSpecialists(config, events) {
  const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
- return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], { input: JSON.stringify(payload) });
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], {
+  input: JSON.stringify(payload), extraEnv: { RER_COMPANY_WORK: JSON.stringify({ tools: events.map(row => toolKey(row.tool)).filter(Boolean) }) },
+ });
 }
 
 // An unsealed starter applies the request itself; a sealed one restarts, and seal.py does (rer_update.py).

@@ -132,6 +132,8 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, report, cwd=company), 2)
             need("cutover-move", **{"class": "cutover", "plan": {"hostname": "status.example.test"}})
             self.assertEqual(self.check(company, report, cwd=company), 0)
+            need("another-tool", **{"class": "tool.switch"})
+            self.assertEqual(self.check(company, report, cwd=company), 2, "a second switch before the first settles")
             need("tz-3")
             self.assertEqual(self.check(company, report, cwd=company), 0)
             need("tz-4")

@@ -10,7 +10,9 @@ sources and connections. Use only its record for memory. Never search, read or u
 memory, agent session histories or another Business’s data. Report missing sources or access and carry on
 with independent work. Start every helper brief with this paragraph verbatim, even in a fresh context.
 
-One manager pass runs at a time. A specialist can run alongside it. Respect the guard on every command.
+One manager pass runs at a time. Respect the guard on every command. Assigned tool specialists follow
+[their handoff](../../roles/specialist.md) and never report or ask. Only the manager owns requests,
+inventory, deployments and decisions. Event specialists can report their own session progress.
 Use your assigned pass ID as `--session` on every report. Use only `started` or `working` for `session.report`. The runner closes
 the session after you exit. Ask at most three new Today decisions daily with `--need @<file>`
 (`kind: decision`, narrow `class`, stable `request_id`, `words`, `action`, `because`, `default`). No provider needs.
@@ -18,6 +20,48 @@ Each manager pass [reports each running tool](../set-up/SKILL.md#report-and-hand
 An ask stays on his Today until he answers it (`decision_answers`) or you take it back, so keep each ask you open in the
 record. Each pass, read those he has not answered against "The owner's alone" (`AGENTS.md`): one you would not make now is
 withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"action":"<button words>"}]` for any other ask).
+
+## Parallel assignments
+
+On a starter pass with a plan path, first read the current handover, policy, declared jobs, tool runbooks,
+standing answers and recent outcomes. Include moves and unfinished readiness checks already in the record,
+even before the first plan. Compare with installations and open requests. Read `passes/company-work.json`
+if present. Its `steps` map uses `tool/work/step` keys. Reconcile each new result against the runbook and
+native state. A helper exit alone proves nothing. Recover interrupted work read-only from recorded intent,
+history and destination IDs. Preserve later edits. Never replay an uncertain action or rename it to retry.
+
+For each independent tool with work you can do **now**, give the runner one assignment in the same pass.
+Record its exact scope, prerequisite, last verified point, allowed effects, undo and success check under that
+key in its runbook. Claim owner requests first. Resolve shared targets and dependencies before handing off.
+Use one writer per destination, including aliases. Keep releases, setup deploys, shared work, Today and
+request replies yourself. Finish your own writes before handing over. Do not also start a helper for that step.
+
+Write a private JSON array at the supplied plan path, for example
+`[{"tool":"orders","work":"move","step":"compare-rules"},{"tool":"page","work":"readiness","step":"check-history"}]`.
+Use exact available tool keys and stable lowercase IDs (letters, digits, dot, colon, underscore or hyphen,
+starting alphanumeric, up to 100 characters). Use request UUIDs for request work. No prose, commands,
+customer data, arbitrary intake or release jobs. End promptly so the runner can start all assignments together.
+
+Each batch returns to you on the next poll. Verify `advanced` before assigning the next distinct step.
+Close verified `done` work. Resume `deferred` after quota returns. For `owner` or `blocked`, record exactly
+what will unblock it. Reassign only on relevant change. For `interrupted`, reconcile first and continue only
+with a distinct step from a proved safe point. To resume any of these three states add `"resume"` with
+the exact previous `attempt` from the checkpoint to that assignment. Repair an `invalid` plan using the supplied keys. Keep moving until only waits
+remain. With nothing actionable omit the file. Never touch the checkpoint, schedule a wake or manufacture
+a step to check again. A continuation does not bring daily work or release intake forward.
+
+**Readiness on Today.** After verifying the latest handoffs, send one working `session.report --tools @<file> --json`
+with a complete current list. Give each verified installation its own row by exact HTTPS address, including
+waiting tools. Follow [Setup](../set-up/SKILL.md#report-and-hand-back) for the structured checks. In each
+`note` say in one plain sentence what works now and whether the move is ready or which concrete gap remains.
+A healthy address alone proves no move or switch. Keep `open`, `answered` and `unproved` honest and separate.
+For an unverified address use progress words only. Check the response and `installations.list` readback.
+Do not duplicate unchanged news or turn information into a decision.
+
+Only when the paired CLI and serving Business both explicitly support `choice_statuses`, report missing
+choices separately on a working report. Give each its exact current `wanted[].selection_id` and a plain
+`note` (one sentence, at most 200 characters). No need, links, installation or completion. Omit on close,
+on unknown or older pairs, or without the supplied ID. Never infer an ID or invent an address.
 
 **Manager intake.** At the start of every manager pass, read the record's `manager-jobs.md` in full if present. Read it
 on its own. If the reader limits output, continue in order through the end. Use the latest entries of `manager-daily.md`
@@ -109,10 +153,14 @@ unproved, name the gap, hold that recommendation and keep other tools moving.
 
 You own getting the company onto each tool. For each one running alongside an old one, keep a plain
 verdict in the company's record, ready for real work or what's missing. Close every gap the agents can. When ready,
-bring the owner one switch at a time on Today. Say what changes for the company and its customers, what didn't come
+check `decision.inventory`, prior asks and answers and bring the owner one switch at a time on Today.
+Use `cutover` for a live name and `tool.switch` for another live switch. Hold if a prior proposal is open,
+uncertain or still settling. Bind the stable request ID to the verified plan. Require the owner's own exact
+Yes, unchanged scope and fresh catch-up and return proof immediately before acting. Say what changes for the company and its customers, what didn't come
 across, how to go back and that the old tool stays for a week. Don't repeat pending asks and act on each answer
 once. Never switch without his Yes to that switch. Let it run a few days before asking for the next. For a name
-customers already use, follow [cut-over](../cut-over/SKILL.md), including the month of read access.
+customers already use, prepare the [cut-over](../cut-over/SKILL.md), including the month of read access.
+Scheduled agents leave the live switch itself to the owner. Verify its outcome before recording completion.
 
 ## Releases
 
@@ -133,13 +181,13 @@ company's reach (a running build), never a way to wait. The owner's go is for a 
 what his policy in the Business names, not for each update of a tool running beside the old one.
 
 **rer.** Use the `rer` on PATH. If the pass says tool releases must wait for the launcher, keep working on company
-business and leave release decisions open. The harness requests the settled npm version when the company is behind.
+business, leave release decisions open and never request a launcher change in that pass. The harness requests the settled npm version when the company is behind.
 The starter checks its npm signature and installs it between passes. For an early fix to this company's own rer fault, put the exact fixed version
 from the fault answer in `work/rer-update` and end the pass. Read `work/rer-update.result` if work depends on that install.
 Use `rer` in operational instructions and `rer --version` when evidence requires it. Keep restore points and historical
 receipts. A test company can still request an exact release and get a pass after installation.
 
-**Daily account (manager and specialist).** Write one entry per changed result the owner can use or new decision
+**Daily account (manager and event specialist).** Write one entry per changed result the owner can use or new decision
 they face. Report it once across steps, passes and both roles. Keep checks, evidence, waits and unchanged status
 in the private record. If nothing changed, omit the file. Otherwise use your Business session ID and write
 `passes/<pass id>.account.json` with one plain sentence per item (up to 200 characters). Use `outcome` or `decision`.

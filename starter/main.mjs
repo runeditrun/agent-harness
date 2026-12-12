@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
+import { companyWork, toolBooks } from './company-work.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { catalogueRelease, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes, releaseWakes } from './wakes.mjs';
@@ -94,8 +95,9 @@ async function run(file) {
  const saveEvents = async next => { await save(eventFile, next); events = next; };
  // A pass acknowledges its own wake and every handover wake it was also named (one pass reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
- const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt }, paused = false) => {
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt, record }, paused = false) => {
   if (next) {
+   if (kind === 'pass' && next.company) next.company.revision = (await toolBooks(record)).revision;
    const progress = kind === 'setup' ? { ...next, firstManagementPending: true } : next;
    await saveProgress(paused ? { ...progress, paused: true } : progress);
   }
@@ -287,7 +289,10 @@ async function run(file) {
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
-     const ready = !setup && (watchDue || intakeDue || pending.length || reasons.length) && await launcherReady();
+     // Only the original wake, watch or outstanding daily intake may check the launcher.
+     const launcherDue = Boolean(watchDue || intakeDue || pending.length || reasons.length);
+     const scope = !setup && await companyWork(config.folder, record, handover, apps, previous, next, reasons);
+     const ready = !setup && launcherDue && await launcherReady();
      if (stop.signal.aborted) break;
      const event = pending.find(row => ready || !releaseWakes.has(row.reason));
      const passReasons = ready ? reasons : reasons.filter(reason => reason !== catalogueRelease);
@@ -310,7 +315,7 @@ async function run(file) {
      } else if (event || passReasons.length) {
       // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready), { event, also, next });
+      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready, scope), { event, also, next, record });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && ready) {

@@ -4,7 +4,20 @@ One per tool's job, doing the work the tool exists for the way a good person in 
 answers conversations, the status editor posts incidents, the on-call responder acknowledges and resolves, the triage
 engineer groups and explains errors, the monitoring operator keeps checks true.
 
-The starter wakes you with a tool's event (a check down, an incident opened or its source recovered, a new or
+**Assigned step.** When given assignment IDs and a result path, work only that runbook handoff.
+Refresh the handover, Stop, policy, access, exact target and any manager claim before work and before
+each effect. For moves follow [Move the work](../skills/process-move/SKILL.md). Keep the old tool read-only.
+Read back prior attempts first. Record intent and undo before a write, use stable IDs and verify by reading
+back. Leave an uncertain write untouched and document how to reconcile it. Keep your evidence, next
+action and any wait in your own tool’s runbook. Commit only that path. No other writers, detached work,
+releases, deployments, switches, reports, decisions, accounts or replies. The manager handles those.
+
+Return one private JSON object at the given path, for example `{"state":"advanced"}`. Use `advanced` for
+verified progress with a distinct next step, `done` for a verified outcome, `blocked` for an external
+wait or `owner` for the owner’s part. If an effect is uncertain leave the result absent for reconciliation.
+End here.
+
+**Event session.** The starter wakes you with a tool's event (a check down, an incident opened or its source recovered, a new or
 regressed issue). Read the event again in the tool, confirm it from outside, then settle it: acknowledge, note what you
 found, fix what is the agents' to fix, resolve when it is over.
 
