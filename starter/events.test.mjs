@@ -8,6 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
 
+const manager = String.raw`#!/usr/bin/env node
+const fs = require('node:fs');
+const prompt = fs.readFileSync(0, 'utf8');
+fs.appendFileSync('prompts', prompt + '\n');
+fs.writeFileSync(prompt.match(/passes\/[\w-]+\.plan\.json/)[0], '[]');
+`;
+
 async function until(check, signal) {
  for (;;) {
   if (await check().catch(error => {
@@ -54,7 +61,7 @@ if (area !== 'business' || command !== 'call' || args.join() !== '--json') proce
 appendFileSync('calls', tool + '\\n');
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(agent, manager, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
@@ -129,7 +136,7 @@ const [, , area, command, tool, ...args] = process.argv;
 if (area !== 'business' || command !== 'call' || args.join() !== '--json') process.exit(1);
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(agent, manager, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
@@ -218,7 +225,7 @@ if (area !== 'business' || command !== 'call' || args.join() !== '--json') proce
 appendFileSync('calls', tool + '\\n');
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(agent, manager, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', releaseIntake: 'immediate', env: { HOME: root, PATH: process.env.PATH },
@@ -300,7 +307,7 @@ const tool = process.argv[4];
 appendFileSync('calls', tool + '\\n');
 process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- await writeFile(agent, '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ await writeFile(agent, manager, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -22,11 +23,15 @@ def save(state):
     os.replace(staged.name, STATE)
 
 
-def active():
+def active(record, session):
+    guard = runpy.run_path(str(HERE / "pass-guard.py"))["Guard"](Path.cwd(), Path(record), session)
+    if guard.command("rer business call read_handover --json", Path.cwd()):
+        return False
     rer = [os.environ["RER_STARTER_NODE"], os.environ["RER_STARTER_RER"]]
     check = subprocess.run([*rer, "business", "call", "read_handover", "--json"],
                            stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=30)
-    return json.loads(check.stdout).get("stopped") is False
+    reply = json.loads(check.stdout)
+    return reply.get("stopped") is False and "code" not in reply and "status" not in reply
 
 
 def assignments(plan, scope, history):
@@ -86,16 +91,15 @@ No Business reports, decisions, request replies, releases, switches or other wri
 
 def dispatch(plan, record, session):
     scope = json.loads(os.environ["RER_COMPANY_WORK"])
-    if not plan.exists() and "domain" not in scope:
-        return
     state = json.loads(STATE.read_text()) if STATE.exists() else {"steps": {}}
     history = state["steps"]
+    # An empty review is explicit. Never infer one from a missing handoff or an unreadable Business.
+    if plan.is_symlink() or not plan.is_file():
+        sys.exit(1)
+    items = json.loads(plan.read_text())
+    if not isinstance(items, list) or not active(record, session):
+        sys.exit(1)
     try:
-        if plan.is_symlink():
-            raise ValueError
-        items = json.loads(plan.read_text()) if plan.is_file() else []
-        if not isinstance(items, list):
-            raise ValueError
         domain = {"managed_domain": "check"}
         requested = domain in items
         if requested:
@@ -111,7 +115,9 @@ def dispatch(plan, record, session):
         sys.path.insert(0, str(HERE))
         from managed_domain import reconcile
         reconcile(scope["domain"], session, Path(record), requested)
-    if not batch or not active():
+        if batch and not active(record, session):
+            sys.exit(1)
+    if not batch:
         return
     state.pop("invalid", None)
     state["revision"] = uuid.uuid4().hex

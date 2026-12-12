@@ -86,6 +86,7 @@ appendFileSync('agent-attempts.jsonl', JSON.stringify({
  kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
 for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
+if (!${limited}) require('node:fs').writeFileSync(prompt.match(/passes\\/[\\w-]+\\.plan\\.json/)[0], '[]');
 process.exitCode = ${limited} ? 1 : 0;
 `, { mode: 0o700 });
  }));

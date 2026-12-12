@@ -414,17 +414,20 @@ class Guard:
 
 
 def main():
-    company, record, session = sys.argv[1:]
+    company, record, session, *options = sys.argv[1:]
+    # The hook wrapper translates an evaluated denial back to 2 without failing the pass.
+    denial = 10 if options == ["--runner"] else 2
     try:
         event = json.load(sys.stdin)
         rule = Guard(Path(company), Path(record), session).check(event)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+        denial = 2
         rule = "the pass policy could not check this action"
     if rule:
         with (Path(company) / "passes/guard.log").open("a", encoding="utf-8") as log:
             print(json.dumps({"pass": session, "blocked": rule}), file=log)
         print(f"Manager scope: {rule}.", file=sys.stderr)
-        return 2
+        return denial
     return 0
 
 

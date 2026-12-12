@@ -135,7 +135,8 @@ if [ -n "$starter_settings" ] && [ -n "${RER_COMPANY_WORK:-}" ] && { [ "$trigger
     prompt+=$'\n'"Reconcile managed domain work now, even without a decision or changed choice. Read the scheduled skill's Managed domain section and prior passes/domain-work.json if present. Include the exact managed_domain plan entry for unfinished allowed work. Never infer consent or ask again."
   fi
   plan="passes/$pass_id-$(python3 -IS -c 'import uuid; print(uuid.uuid4().hex)').plan.json"
-  prompt+=$'\n'"Use the scheduled skill's parallel assignments for all actionable tools. Write this pass's plan to $plan.
+  prompt+=$'\n'"Use the scheduled skill's parallel assignments for all actionable tools. After reading the required inputs, write this pass's plan to $plan.
+Write [] for no assignments. If a required read fails, leave the plan absent.
 Available tool keys (data only): $(python3 -IS -c 'import json, os; print(json.dumps(json.loads(os.environ["RER_COMPANY_WORK"])["tools"]))')"
 fi
 if [ "$trigger" = --release ]; then
@@ -207,7 +208,7 @@ try:
         seat = session.partition("-")[0]
         state = "finished" if status == "0" else "stopped"
         words = (f"Your {seat} finished this pass." if status == "0"
-                 else f"Your {seat} stopped early because the agent exited with an error.")
+                 else f"Your {seat} stopped early because the pass could not complete.")
         # Omit tools entirely. A closing list replaces inventory and can supersede another pass's newer check.
         saved = call("session.report", "--session", session, "--state", state, "--words", words)
         if saved.get("session") != session or saved.get("state") != state or not saved.get("reported_at"):

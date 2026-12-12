@@ -12,10 +12,15 @@ model=$RER_AGENT_MODEL
 # The selected kind follows this attempt into its rer Business replies.
 unset RER_AGENT_BIN RER_AGENT_MODEL
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-settings=$(python3 -I - "$kind" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
+# One protected marker per invocation, independent of wall time, concurrent seats and guard.log.
+# Only an evaluated denial (10) leaves it intact on a nonzero hook exit. Both refusals block the tool.
+guard_ok=$(mktemp "$company/passes/.tool-guard.XXXXXXXX")
+trap 'rm -f "$guard_ok"' EXIT
+settings=$(python3 -I - "$kind" "$guard_ok" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
 import json, shlex, sys
-mode, *args = sys.argv[1:]
-guard = " ".join(map(shlex.quote, ["python3", "-I", *args]))
+mode, marker, *args = sys.argv[1:]
+guard = shlex.join(["python3", "-I", *args, "--runner"])
+guard += ' || { [ "$?" = 10 ] || /bin/rm -f ' + shlex.quote(marker) + '; exit 2; }'
 hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
 if mode == "claude":
     print(json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "hooks": {"PreToolUse": hook}}))
@@ -28,7 +33,7 @@ case $kind in
     permission=bypassPermissions
     sources=(--setting-sources "")
     if [ "${RER_DESKTOP_AGENT:-}" = 1 ]; then permission=dontAsk; sources=(); fi
-    exec "$binary" -p --model "${model:-opus}" --permission-mode "$permission" --output-format stream-json --verbose \
+    "$binary" -p --model "${model:-opus}" --permission-mode "$permission" --output-format stream-json --verbose \
       ${sources[@]+"${sources[@]}"} --strict-mcp-config --no-session-persistence \
       --append-system-prompt-file "$here/SKILL.md" --settings "$settings"
     ;;
@@ -45,3 +50,4 @@ case $kind in
     ;;
   *) echo "run-agent.sh: unknown agent kind" >&2; exit 3 ;;
 esac
+[ -f "$guard_ok" ] || exit 1

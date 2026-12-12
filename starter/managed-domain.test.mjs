@@ -18,7 +18,7 @@ const path = prompt.match(/passes\/[\w-]+\.plan\.json/)[0];
 if (!fs.existsSync('passes/.lock') || process.env.RER_RELEASE_LAUNCHER_READY !== 'no') process.exit(1);
 fs.appendFileSync('visits', '.');
 if (fs.existsSync('pause')) setInterval(() => {}, 1000);
-else if (prompt.includes('managed_domain')) fs.writeFileSync(path, JSON.stringify([{managed_domain:'check'}]));
+else fs.writeFileSync(path, JSON.stringify(prompt.includes('managed_domain') ? [{managed_domain:'check'}] : []));
 `;
 
 const policy = { schema: 'rer-agent-policy/1', catalogue: 'rer-agent-classes/1', spend: { none: true }, rules: [

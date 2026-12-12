@@ -65,13 +65,20 @@ console.log(JSON.stringify(body));
 `);
  await writeFile(agent, String.raw`#!/usr/bin/env node
 const { spawnSync } = require('node:child_process');
-const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 if (!existsSync('passes/.lock')) process.exit(2);
 const prompt = readFileSync(0, 'utf8');
 if (process.argv.includes('--append-system-prompt-file')) {
  appendFileSync('inputs', prompt);
  appendFileSync('turns', 'manager\n');
- process.exitCode = existsSync('allow-success') ? 0 : 1;
+ if (existsSync('allow-success') || existsSync('broken-hook')) {
+  const hook = JSON.parse(process.argv[process.argv.indexOf('--settings') + 1]).hooks.PreToolUse[0].hooks[0].command;
+  // A bad hook input and a real denial both block the command. Only the former fails an empty review.
+  const input = existsSync('broken-hook') ? '{' : JSON.stringify({tool_name:'Bash', tool_input:{command:'touch pass.env'}});
+  const result = spawnSync('/bin/bash', ['-c', hook], { input });
+  if (result.status !== 2) process.exit(3);
+  writeFileSync(prompt.match(/passes\/[\w-]+\.plan\.json/)[0], '[]');
+ } else process.exitCode = 1;
 } else {
  const session = prompt.match(/setup-[0-9a-f-]{36}/)[0];
  appendFileSync('turns', 'setup\n');
@@ -158,6 +165,7 @@ if (process.argv.includes('--append-system-prompt-file')) {
  const first = await progress();
  await choose('page-two');
  await rm(join(folder, 'allow-success'));
+ await writeFile(join(folder, 'broken-hook'), '');
  start();
  await until('replacement starts', async () => (await read('turns')) !== prior);
  await until('failed replacement unlocks', unlocked);
@@ -167,6 +175,7 @@ if (process.argv.includes('--append-system-prompt-file')) {
  assert.deepEqual(await progress(), first);
 
  // Stop after the retry exits, before the next 30-second poll.
+ await rm(join(folder, 'broken-hook'));
  await writeFile(join(folder, 'allow-success'), '');
  start(env, false);
  await until('replacement finishes', async () => (await read('turns')) === prior + 'manager\nmanager\n'

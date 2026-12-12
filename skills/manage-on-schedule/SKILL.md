@@ -68,8 +68,10 @@ Close verified `done` work. Resume `deferred` after quota returns. For `owner` o
 what will unblock it. Reassign only on relevant change. For `interrupted`, reconcile first and continue only
 with a distinct step from a proved safe point. To resume any of these three states add `"resume"` with
 the exact previous `attempt` from the checkpoint to that assignment. Repair an `invalid` plan using the supplied keys. Keep moving until only waits
-remain. With nothing actionable omit the file. Never touch the checkpoint, schedule a wake or manufacture
-a step to check again. A continuation does not bring daily work or release intake forward.
+remain. Write the plan only after reading the required inputs. If nothing is actionable, write `[]`.
+If you cannot read the inputs or the guard fails to evaluate, leave the plan absent so the pass can retry.
+Never touch the checkpoint, schedule a wake or manufacture a step to check again. A continuation does
+not bring daily work or release intake forward.
 
 **Readiness on Today.** After verifying the latest handoffs, send one working `session.report --tools @<file> --json`
 with a complete current list. Give each verified installation its own row by exact HTTPS address, including
