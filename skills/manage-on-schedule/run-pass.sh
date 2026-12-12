@@ -65,8 +65,11 @@ fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 readonly release_intake=${RER_RELEASE_INTAKE:-daily}
 launcher_ready=${RER_RELEASE_LAUNCHER_READY:-}
+# An ordinary daily-mode pass cannot authorize intake, even with missing or stale starter readiness.
+if [ "$release_intake" != immediate ] && [ "$trigger" != --daily ] && [ "$trigger" != --release ]; then
+  launcher_ready=no
 # A dispatched release can spend time in proof verification. Recheck at the locked pass before showing it.
-if [ "$trigger" != --specialist ] && { [ -z "$launcher_ready" ] || [ "$trigger" = --release ]; }; then
+elif [ "$trigger" != --specialist ] && { [ -z "$launcher_ready" ] || [ "$trigger" = --release ]; }; then
   launcher_ready=no
   settings=${starter_settings:-creds/rer-business/starter.json}
   if [ -f "$settings" ] && python3 -I -B "$here/../../starter/rer_update.py" "$settings" --request-latest 2>> passes/release-intake.log; then
@@ -74,6 +77,7 @@ if [ "$trigger" != --specialist ] && { [ -z "$launcher_ready" ] || [ "$trigger" 
   fi
 fi
 readonly launcher_ready
+export RER_RELEASE_LAUNCHER_READY="$launcher_ready"
 if [ "$trigger" = --release ] && [ "$launcher_ready" != yes ]; then exit 78; fi
 # Every pass reads the company's own key store and route table (paths only): the hand-over's access names them, as the launcher's
 # ENV.sh did, else they are the company folder's creds/store.env and creds/routes.json. The caller's values never reach the pass,

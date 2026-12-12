@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from policy_revision import valid_binding
-from source_guard import OWNER, Sources
+from source_guard import OWNER, Sources, relay_fields
 from release_commands import release_mutations
 from shell_text import executed, sending_flags
 
@@ -295,10 +295,10 @@ class Guard:
                 or inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
-    def command(self, command, cwd):
+    def command(self, command, cwd, *, shell=True):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
-        if self.sources.denied(compact, cwd):
+        if self.sources.denied(compact, cwd) or (shell and self.sources.shell_denied(compact)):
             return "use only this Business and its permitted sources"
         if re.search(r"\b(?:rer_update\.py|release-watch\.py\b[^;&|\n]*--daily-intake)\b", compact):
             return "the starter owns launcher checks and daily intake"
@@ -393,8 +393,12 @@ class Guard:
                 return "the runner, policy and host owner files are protected"
         elif self.sources.denied(json.dumps(payload, ensure_ascii=False), cwd):
             return "use only this Business and its permitted sources"
+        relay = tool.split("__")[-1] == "read_relay" or any(
+            payload.get(field) == "read_relay" for field in ("name", "tool", "tool_name", "method"))
+        if relay and self.sources.excluded_relay(relay_fields(payload)):
+            return "use only this Business and its permitted sources"
         if tool.startswith("mcp__"):
-            return self.command(tool.replace("__", " ") + " " + json.dumps(payload), cwd)
+            return self.command(tool.replace("__", " ") + " " + json.dumps(payload), cwd, shell=False)
         return None
 
 

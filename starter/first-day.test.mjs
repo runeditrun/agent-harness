@@ -40,24 +40,24 @@ test('setup wakes first management, then each outside choice change gets one suc
 
  // Simulate the registry, Business and provider.
  await mkdir(join(pkg, 'global/update'), { recursive: true });
- const install = version => writeFile(join(pkg, 'package.json'), JSON.stringify({ version }));
  const installed = '1.0.0', latest = '1.1.0';
- await install(installed);
+ await writeFile(join(pkg, 'package.json'), JSON.stringify({ version: installed }));
  await writeFile(join(pkg, 'global/update/latest.mjs'), `console.log(${JSON.stringify(latest)})`);
  // The public starter and guarded manager runner work on the same lock.
  await writeFile(rer, `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] === '--version') {
- if (existsSync('starter-wakes.json')) appendFileSync('after-setup', 'launcher\\n');
+ appendFileSync('checks', '.');
  console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
  process.exit(0);
 }
 const tool = process.argv[4], arg = name => process.argv[process.argv.indexOf(name) + 1];
 let body = { apps: [] };
 if (tool === 'read_handover') {
- if (existsSync('starter-wakes.json')) appendFileSync('after-setup', 'handover\\n');
  appendFileSync('polls', '.');
  body = { stopped: false, hand_off: [], ...JSON.parse(readFileSync('choices.json', 'utf8')),
   sessions: existsSync('setup-session') ? [{ session: readFileSync('setup-session', 'utf8'), state: 'finished' }] : [] };
+ // The queued request closes on the first poll after setup. Only same-turn dispatch can see it.
+ if (existsSync('starter-wakes.json')) body.requests = [];
 }
 if (tool === 'session.report' && arg('--state') === 'started') appendFileSync('starts', '.');
 if (tool === 'session.report' && arg('--state') === 'finished') writeFileSync('setup-session', arg('--session'));
@@ -79,8 +79,8 @@ if (process.argv.includes('--append-system-prompt-file')) {
   '--state', 'finished', '--session', session]).status;
 }
 `, { mode: 0o700 });
- await writeFile(settings, JSON.stringify({ folder, harness, agent: { kind: 'claude', bin: agent }, node: process.execPath,
-  rer, origin: 'https://business.example', env }), { mode: 0o600 });
+ const configure = releaseIntake => writeFile(settings, JSON.stringify({ folder, harness, agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env, releaseIntake }), { mode: 0o600 });
  const start = (environment = env, shortPoll = true) => {
   const options = shortPoll ? ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href] : [];
   service = spawn(process.execPath, [...options,
@@ -108,7 +108,8 @@ if (process.argv.includes('--append-system-prompt-file')) {
  const progress = async () => JSON.parse(await read('starter-wakes.json'));
  const unlocked = async () => !(await readdir(join(folder, 'passes'))).includes('.lock');
 
- // A sealed start must hand off to the installer before announcing setup or holding the pass lock.
+ // Immediate intake must hand off to the installer before announcing setup or holding the pass lock.
+ await configure('immediate');
  start({ ...env, STARTER_SEALED: '1', CLAUDE_CODE_TMPDIR: folder });
  assert.deepEqual(await exited, [77, null]);
  service = undefined;
@@ -123,13 +124,14 @@ if (process.argv.includes('--append-system-prompt-file')) {
  await stop();
  assert.equal(await read('starts'), '');
  assert.equal(await read('turns'), '');
- await install(latest);
+ // Daily Connect and first management use the installed launcher even while a newer one is available.
+ const checks = await read('checks');
+ await configure('daily');
  const request = { id: 'ad488cab-bfd2-4a7d-a4db-74266107be1c', asked_at: new Date().toISOString(), state: 'open' };
  await choose('page-one', null, [request]);
  start();
  await until('first manager starts', async () => (await read('turns')).includes('manager'));
- // After saving setup, the starter must enter normal dispatch before another poll, regardless of agent startup time.
- assert.equal((await read('after-setup')).split('\n')[0], 'launcher');
+ assert.equal(await read('checks'), checks);
  assert.ok((await read('inputs')).includes('request ' + request.id));
  assert.match(await read('inputs'), /First management after setup/);
  await until('failed manager unlocks', unlocked);
@@ -186,5 +188,7 @@ if (process.argv.includes('--append-system-prompt-file')) {
  await until('retained work has stayed quiet', async () => (await read('polls')).length >= after + 4);
  await stop();
  assert.equal(await read('turns'), prior + 'manager\nmanager\nmanager\n');
+ assert.equal(await read('checks'), checks);
+ assert.equal(await read('work/rer-update'), '');
  assert.doesNotMatch(output + await read('inputs') + await read('starter-wakes.json') + await read('starter-events.json'), /github.com\/example|page-two|page-three|Old Page/);
 });

@@ -2,12 +2,16 @@
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
+import shlex
 from urllib.parse import unquote
+
+from shell_text import ASSIGNMENT, Reader, SHELLS, Unreadable
 
 BINDING = Path(__file__).with_name("excluded-sources.json")
 PERSONAL = re.compile(
-    r"(?i)(?:^|[^\w.-])(?:(?:\.(?:claude|codex)|\$\{?(?:CODEX_HOME|CLAUDE_CONFIG_DIR)\}?)/[^\s'\";|]*?\b(?:memories|memory|sessions|archived_sessions|projects|history)"
+    r"(?i)(?:^|[^\w.-])(?:(?:\.(?:claude|codex)|\$\{?(?:CODEX_HOME|CLAUDE_CONFIG_DIR)\}?)/[^\s'\";|]*?\b(?:memories|memory|sessions|archived_sessions|projects|history|session_index\.jsonl)"
     r"|(?:MEMORY|MEMORY_SUMMARY)\.md|\.(?:bash|zsh|python)_history|history\.jsonl)\b"
 )
 PATH = re.compile(r"""[^\s"'\x60<>|;&=(),\[\]{}]+""")
@@ -25,6 +29,31 @@ def entries(source, key):
     return [v.strip().casefold() for v in values]
 
 
+def relay_options(words):
+    for index, word in enumerate(words):
+        option, equals, value = word.partition("=")
+        if not equals and index + 1 < len(words):
+            value = words[index + 1]
+        if option in ("--key", "--path"):
+            yield option[2:], value
+        elif option in ("--args", "--input") and value.lstrip().startswith("{"):
+            yield from relay_fields(json.loads(value))
+
+
+def relay_fields(payload):
+    if isinstance(payload, dict):
+        for name, value in payload.items():
+            if name in ("key", "path") and isinstance(value, str):
+                yield name, value
+            elif name in ("args", "arguments", "input", "params", "tool_input"):
+                if isinstance(value, str) and value.lstrip().startswith("{"):
+                    value = json.loads(value)
+                yield from relay_fields(value)
+    elif isinstance(payload, list):
+        for item in payload:
+            yield from relay_fields(item)
+
+
 class Sources:
     def __init__(self, company, policy):
         self.company = company.resolve()
@@ -34,7 +63,7 @@ class Sources:
             if BINDING.is_symlink():
                 raise
             data = {}
-        if not isinstance(data, dict) or data.keys() - {"hosts", "paths", "literals"}:
+        if not isinstance(data, dict) or data.keys() - {"hosts", "paths", "literals", "relay_keys", "relay_paths"}:
             raise ValueError
         self.hosts = entries(data, "hosts") + entries(policy, "untouched_hosts")
         if any(not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", h) for h in self.hosts):
@@ -42,9 +71,62 @@ class Sources:
         self.paths = entries(data, "paths")
         for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
             if os.environ.get(key):
-                self.paths.extend(str(Path(os.environ[key]) / name).casefold() for name in
-                                  ("sessions", "archived_sessions", "projects", "memories", "history.jsonl"))
+                self.paths.extend(str(Path(os.environ[key]).expanduser() / name).casefold() for name in
+                                  ("sessions", "archived_sessions", "projects", "memories", "history.jsonl",
+                                   "session_index.jsonl"))
         self.literals = entries(data, "literals") + entries(policy, "held_calls")
+        self.relay_keys = set(entries(data, "relay_keys"))
+        self.relay_paths = set(entries(data, "relay_paths"))
+        # Older packs bound an entire command fragment. Retain its literal check too.
+        for literal in self.literals:
+            if match := re.search(r"\bread_relay\s+(.+)", literal):
+                try:
+                    fields = list(relay_options(shlex.split(match[1])))
+                except ValueError:
+                    continue  # A partial literal still matches verbatim.
+                for name, value in fields:
+                    if value:
+                        (self.relay_keys if name == "key" else self.relay_paths).add(value)
+
+    def excluded_relay(self, fields):
+        for name, value in fields:
+            value = unquote(value).casefold()
+            if name == "key" and value in self.relay_keys:
+                return True
+            if name == "path":
+                path = posixpath.normpath("/" + re.split(r"[?#]", value)[0]).strip("/")
+                if any("/" + item.strip("/") + "/" in "/" + path + "/" for item in self.relay_paths):
+                    return True
+        return False
+
+    def shell_denied(self, text):
+        """Inspect command positions in the guard's already filtered shell text."""
+        reader = Reader(text)
+        try:
+            reader.script(0)
+        except (Unreadable, RecursionError, IndexError):
+            return bool(re.search(r"(?<![\w./-])(?:history|fc|read_relay)(?![\w.-])", text))
+        for command in reader.commands:
+            name, args = command.program()
+            words = [arg.value for arg in args]
+            while name in {"command", "builtin", "exec", "env", "noglob"} and words:
+                word = words.pop(0)
+                if not (word.startswith("-") or ASSIGNMENT.match(word)):
+                    name = word.rsplit("/", 1)[-1]
+            if name in {"history", "fc"}:
+                return True
+            if name in SHELLS:
+                for index, word in enumerate(words[:-1]):
+                    if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) and self.shell_denied(words[index + 1]):
+                        return True
+                for heredoc in command.heredocs:
+                    if self.shell_denied(text[slice(*heredoc["body"])]):
+                        return True
+            if name == "eval" and self.shell_denied(" ".join(words)):
+                return True
+            if (name == "read_relay" or "read_relay" in words) and self.excluded_relay(relay_options(words)):
+                return True
+        return False
 
     def excluded(self, text):
         if PERSONAL.search(text) or any(item in text for item in self.literals):
@@ -63,7 +145,8 @@ class Sources:
             word = word.lstrip("@")
             if not word or "://" in word or len(word) > 4096:
                 continue
-            if "/" not in word and word not in ("..", ".") and (len(word.encode()) > 255 or not (cwd / word).is_symlink()):
+            if ("/" not in word and word not in ("..", ".", "session_index.jsonl")
+                    and (len(word.encode()) > 255 or not (cwd / word).is_symlink())):
                 continue
             path = cwd / os.path.expanduser(word)
             target = path.resolve()

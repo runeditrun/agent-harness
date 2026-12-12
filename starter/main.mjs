@@ -233,8 +233,8 @@ async function run(file) {
       worker = undefined;
      }
     }
-    // Request before the setup lock so the usual installer can run this turn. A failed check leaves setup due.
-    const setupDeferred = setup && companyLauncher && !worker && !await launcherReady();
+    // Only immediate intake checks before setup. An existing request can still drain in either mode.
+    const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;
     // The installer consumes a request after its attempt. A request left behind by a busy lock is still due.
     const asked = worker || beside ? null : await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
@@ -287,10 +287,10 @@ async function run(file) {
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
      const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
-     const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending);
+     const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending === true);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
-     // Only the original wake, watch or outstanding daily intake may check the launcher.
-     const launcherDue = Boolean(watchDue || intakeDue || pending.length || reasons.length);
+     // Company work can wake the manager between daily intakes without authorizing a launcher check.
+     const launcherDue = immediateReleases ? watchDue || pending.length > 0 || reasons.length > 0 : intakeDue;
      const scope = !setup && await companyWork(config.folder, record, handover, apps, previous, next, reasons);
      const ready = !setup && launcherDue && await launcherReady();
      if (stop.signal.aborted) break;

@@ -81,9 +81,9 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
   await symlink('versions/1.0.0-12345678', path('.rer-home/data/rer/current'));
  }
  await write(root + '/package.json', JSON.stringify({ name: '@runeditrun/rer', version: '1.0.0' }));
- await write(root + '/global/update/latest.mjs', `import { appendFileSync,existsSync } from 'node:fs';
+ await write(root + '/global/update/latest.mjs', `import { appendFileSync } from 'node:fs';
   appendFileSync('checked','.');
-  console.log(existsSync('answered') ? '1.0.0' : '1.1.0');`);
+  console.log('1.1.0');`);
  await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
  if (process.argv[2] === '--version') console.log('1.0.0');
  else if (process.argv[4] === 'read_handover') {
@@ -97,7 +97,9 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  let service, exited;
  const start = () => {
   service = spawn(process.execPath, ['--import', new URL('fixtures/short-poll.mjs', import.meta.url).href,
-   join(harness, 'starter/main.mjs'), path('starter.json')], { stdio: 'inherit' });
+   join(harness, 'starter/main.mjs'), path('starter.json')], {
+    env: { ...process.env, STARTER_SEALED: '1', CLAUDE_CODE_TMPDIR: folder }, stdio: 'inherit',
+   });
   exited = once(service,'close');
  };
  const stop = async () => {
@@ -133,7 +135,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  await stop();
  await assert.rejects(stat(path('checked')), { code:'ENOENT' });
  await assert.rejects(stat(path('work/rer-update')), { code:'ENOENT' });
- await write('answered','');
+ // An owner answer resumes the tool immediately, without taking the newer launcher between daily passes.
  handover.decision_answers = [{id: 1, answer: 'yes', answered_by: {id: 'owner'}}];
  handover.wake = [{reason:'owner_answer', at:new Date().toISOString()}];
  await update();
@@ -141,7 +143,8 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  await until(async () => (await json('passes/company-work.json')).steps['billing/move/stage'].state === 'done');
  await settled();
  assert.equal((await starts()).filter(id => id.startsWith('billing/')).length, 2);
- assert.equal(await read('checked'), '.'); // One genuine owner wake, no checks on continuations.
+ await assert.rejects(stat(path('checked')), { code:'ENOENT' });
+ await assert.rejects(stat(path('work/rer-update')), { code:'ENOENT' });
  const before = await read('effects');
  const quiet = await read('managers');
  await write(record + '/tools/orders.md', 'The destination now has an authorised read connection.');
