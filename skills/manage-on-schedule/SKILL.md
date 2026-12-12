@@ -53,18 +53,31 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
    only for the time remaining and use verifiable history where available. Even with partial coverage,
    report the observed outcome, estimated duration if known and whether recovery was confirmed. Quantify
    material gaps in the reply. Never imply coverage beyond what the checks and history show.
-4. For clarification keep the original request `working` across passes. Today’s action sends Yes. Never ask
-   which of several. Propose one ready change once. In `words` identify one target by safe distinguishing
-   details and specify the change. Name it on the button (`action`, up to 60 characters). Give `because`
-   and a `default` of `<option>, because <reason>`. Use the original ID as `need.request_id` and a stable
-   class unique to this proposal. Record the proposal, target ID and current state before asking, then save
-   any returned `decision.id`. Mention the card once in `working` only if pending. Don’t re-ask or add a wake.
+4. Keep the original request `working` across passes while waiting. For 2–6 possible targets ask once
+   on Today via `session.report --need @<file>`. Adapt this need using the exact `requests[].id`.
+
+   ```json
+   {"kind":"decision","class":"request.clarification","request_id":"<original request id>",
+    "words":"Which list should I add paper to?","action":"Choose a list","because":"Two supply lists match.",
+    "default":"Wait, because the wrong team could order it.",
+    "options":[{"id":"office","label":"Office supplies"},{"id":"studio","label":"Studio supplies"}]}
+   ```
+
+   Give every match a distinct stable ID (`^[a-z][a-z0-9_-]{0,31}$`). Labels are buttons (≤100 characters).
+   Use distinguishing facts beyond case or punctuation. Omit private data, links and internal IDs.
+   Today adds Decline. Limit `action` to 60 characters. Give `default` as `<option>, because <reason>`.
+   First save the exact need and each option’s record ID and state privately across passes. Save the
+   returned `decision.id`. If lost, check `decision.inventory` for the matching `needs[].card_id`. Retry only
+   the identical, still valid need in the same order within budget. Never duplicate an ask or add a wake.
 5. Each pass check `read_handover.decision_answers`. One `owner_answer` wake can cover several answers.
-   Match `id`, `class`, `request_id` and `words` to the record. Require the owner’s explicit `yes` with
-   `answered_by` on that single proposal. A rule, `always`, `covered` or Yes to a list selects nothing.
-   No rejects only the proposal. Never infer another target or close a pending clarification. If no safe
-   proposal is possible or the answer leaves the target unclear, change nothing and say once in `working`
-   what detail is missing.
+   Match `id` to the decision, `request_id` to the original request and `class` and `words` to the saved need.
+   For clarification require the owner’s `answered_by.id`, `answer: selected` and both `selected.id` and
+   `selected.label` matching one saved option. Recheck intent and records before acting only on that target
+   under step 6. A choice grants no approval or access. Yes, Always, rules and defaults select nothing.
+   A matched owner `no` declines all options. Change nothing and reply `declined` once under step 7.
+   Never re-ask an answered choice. Replace a stale pending card only after confirmed withdrawal
+   (`withdrawn`, never `not_open`). Save the new decision ID. Missing, withdrawn, stale or uncertain
+   answers mean no change or closure. If a safe choice is impossible, explain the gap once in `working`.
 6. Before an authorised private change recheck Stop, your claim on the original request, policy, access,
    scope and current state. Act on a matched answer once, only if the target and terms are unchanged. A request never
    approves a live switch. Log request ID, host, installation, object ID, prior state, intent and undo.

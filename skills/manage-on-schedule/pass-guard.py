@@ -9,6 +9,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from urllib.parse import urlsplit
 
 # The hook runs in isolated mode. Only add this folder.
@@ -52,6 +53,35 @@ MESSAGE_TOOLS = re.compile(r"(?i)^(?:SendMessage|SendUserMessage|PushNotificatio
 DECISION_FIELDS = {"kind", "class", "request_id", "words", "action", "because", "default"}
 DECISIONS_PER_DAY = 3
 VENDOR_DOMAINS = {"pingdom.com", "pagerduty.com", "sentry.io", "zendesk.com", "sorryapp.com"}
+
+
+def valid_clarification(need):
+    # The platform checks that this computer holds the owner's working request.
+    if not all(isinstance(need.get(k), str) and need[k].strip() for k in DECISION_FIELDS):
+        return False
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", need["request_id"]):
+        return False
+    options = need.get("options")
+    if not isinstance(options, list) or not 2 <= len(options) <= 6:
+        return False
+    ids, labels = set(), {"decline"}
+    for option in options:
+        if not isinstance(option, dict) or set(option) != {"id", "label"}:
+            return False
+        key, label = option["id"], option["label"]
+        if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", key) or key in ids:
+            return False
+        # Today measures labels in UTF-16 code units and compares their visible words.
+        if (not isinstance(label, str) or len(label.encode("utf-16-le")) > 2 * 100
+                or any(unicodedata.category(c) in {"Cc", "Cf"} for c in label)
+                or re.search(r"(?i)https?://|\bbearer\s+\S|\bcfat_", label)):
+            return False
+        words = re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", label).lower()).strip()
+        if not words or words in labels:
+            return False
+        ids.add(key)
+        labels.add(words)
+    return True
 
 
 def matches_domain(host, domains):
@@ -185,6 +215,10 @@ class Guard:
         fields = DECISION_FIELDS
         if isinstance(need, dict) and need.get("class") == "cutover":
             fields = fields | {"plan"}
+        elif isinstance(need, dict) and need.get("class") == "request.clarification":
+            if not valid_clarification(need):
+                return "give the original request UUID, a complete decision and two to six distinct, plain choices"
+            fields = fields | {"options"}
         elif isinstance(need, dict) and need.get("class") == "policy_revision":
             if not valid_binding(need.get("policy_revision")):
                 return "bind the complete proposed policy to its Business, owner, current base and document digest"

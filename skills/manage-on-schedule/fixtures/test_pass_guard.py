@@ -144,6 +144,47 @@ class ScheduledAuthority(unittest.TestCase):
             self.assertEqual(self.check(company, report, cwd=company), 2, "an unknown field")
             self.assertEqual(self.check(company, "rm passes/today-asks.json", cwd=company), 2)
 
+    def test_request_clarification_uses_the_same_holds_and_daily_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            company = Path(directory)
+            (company / "passes").mkdir()
+            ledger = company / "passes/today-asks.json"
+            policy = company / "pass-policy.json"
+            report = "rer business call session.report --session daily --state working --words Waiting --need @need.json"
+            first = {"id": "room-a", "label": "Room A"}
+            second = {"id": "room-b", "label": "Room B"}
+            need = {"kind": "decision", "class": "request.clarification", "request_id": "3ba7136d-1080-43ea-83bf-3742fd41ad71",
+                    "words": "Which room should I reserve?", "action": "Choose a room", "because": "Both rooms are free.",
+                    "default": "Wait, because either room could work.", "options": [first, second]}
+
+            def ask(card, code):
+                (company / "need.json").write_text(json.dumps(card))
+                self.assertEqual(self.check(company, report, cwd=company), code, card)
+
+            binary = {k: v for k, v in need.items() if k != "options"}
+            ask(binary, 2)
+            for change in ({"class": "rooms"}, {"class": "cutover", "plan": {}}, {"kind": "payment"},
+                           {"request_id": "room-1"}, {"words": ""}, {"page": "/rooms"}, {"plan": {}}, {"policy_revision": {}}):
+                ask({**need, **change}, 2)
+            rooms = [{"id": f"room-{i}", "label": f"Room {i}"} for i in range(7)]
+            for options in (None, [first], [first, None], rooms):
+                ask(dict(need, options=options), 2)
+            for change in ({"id": "room-a"}, {"id": "Room B"}, {"action": "yes"}, {"label": " "}, {"label": "ROOM A!"},
+                           {"label": "Decline"}, {"label": "Room\u200bB"}, {"label": "https://example.test/login?x=1"},
+                           {"label": "x" * 101}):
+                ask(dict(need, options=[first, {**second, **change}]), 2)
+            for held in (need["class"], need["request_id"]):
+                policy.write_text(json.dumps({"held_decisions": [held]}))
+                ask(need, 2)
+            policy.unlink()
+            self.assertFalse(ledger.exists())
+            ask(need, 0)
+            self.assertEqual(list(json.loads(ledger.read_text())), ["request.clarification " + need["request_id"]])
+            ask({**binary, "class": "rooms", "request_id": "one"}, 0)
+            ask(dict(need, request_id="a018af45-39e1-4ec2-bfed-676343093bde", options=rooms[:6]), 0)
+            ask(dict(need, request_id="9beb41ab-c71c-4cf1-a27a-86baaf874be8"), 2)
+            ask(need, 0)
+
     def test_company_hold_refuses_held_decision_and_keeps_others(self):
         with tempfile.TemporaryDirectory() as directory:
             company = Path(directory)
