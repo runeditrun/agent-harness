@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 const day = 24 * 3600_000;
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const empty = fingerprint([]);
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
 export const releaseWakes = new Set(['release', 'release_answer', 'rer_updated']);
@@ -99,10 +100,20 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
   .slice(0, 256)
   .map(entry => fingerprint([entry.reason, Date.parse(entry.at)])))];
  const access = fingerprint(list(handover.hand_off).map(row => [row.grant_id, row.state]).sort());
- const releases = fingerprint(list(handover.wanted).filter(row => row?.listing && row.version && row.source_revision)
+ const wanted = list(handover.wanted);
+ const releases = fingerprint(wanted.filter(row => row?.listing && row.version && row.source_revision)
   .map(row => [row.listing, row.version, row.source_revision]).sort());
- // The served catalogue also changes descriptions, proof URLs and signatures when a release rolls.
- const choices = fingerprint(list(handover.wanted).map(({ listing, reason, replaces }) => fingerprint([listing, reason, replaces])).sort());
+ // Keep the installed digest comparable across upgrades. A proposal can also change wanted without a new_work signal.
+ // Bind each outside choice to its own purpose and predecessor, even when two projects trade places.
+ const choices = fingerprint(wanted.map(({ listing, reason, replaces }) => fingerprint([listing, reason, replaces])).sort());
+ const outsideChoices = fingerprint(wanted.filter(row => !row.listing)
+  .map(({ words, source_url, keep, reason, replaces }) => fingerprint([words, source_url, keep, reason, replaces])).sort());
+ // The owner can edit just the workflow or confirm a suggested source on a saved choice.
+ const moves = fingerprint(wanted.filter(row => row.owner_workflow || row.replaces_from === 'owner')
+  .map(({ listing, words, owner_workflow, replaces_from }) => fingerprint([listing, words, owner_workflow, replaces_from])).sort());
+ // A plain catalogue needs no extra fields. Keep already saved empty pairs stable too.
+ const details = outsideChoices !== empty || moves !== empty || (previous?.outsideChoices === empty && previous.moves === empty)
+  ? { outsideChoices, moves } : {};
  const changedHealth = Object.keys(health).filter(address =>
   previous?.health?.[address] === undefined ? !health[address] : previous.health[address] !== health[address]);
  // A seeded or older snapshot without dailyAt is due at once.
@@ -113,8 +124,12 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  const handled = new Set(list(previous?.wake));
  if (wake.some(key => !handled.has(key))) reasons.push('New work in the Business handover');
  if (previous && access !== previous.access) reasons.push('Business access changed');
- // An old snapshot had only a catalogue-derived intent hash. Independent owner work still has its saved cursor.
- if (previous?.choices && choices !== previous.choices) reasons.push('The Business’s tool choices changed');
+ // A sparse catalogue checkpoint means no owner details, including after restart. With outside
+ // choices a legacy checkpoint lacks their identity, so learn missing digests on the first read.
+ const priorMoves = previous?.moves ?? (previous?.choices && outsideChoices === empty ? empty : undefined);
+ if ((previous?.choices && choices !== previous.choices) || (previous?.outsideChoices && outsideChoices !== previous.outsideChoices)
+  || (priorMoves && moves !== priorMoves))
+  reasons.push('The Business’s tool choices changed');
  if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push(catalogueRelease);
  if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
  // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily pass retries it).
@@ -125,7 +140,7 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
   if (previous && apps.length) reasons.push(`${words}: ${apps.join(', ')}`);
  }
  if (daily && previous) reasons.push('Daily management pass');
- return { reasons, next: { wake, access, releases, choices, health,
+ return { reasons, next: { wake, access, releases, choices, ...details, health,
   closedDoors: [...new Set([...list(previous?.closedDoors), ...closed])].filter(door => doors[door.split(':')[0]] !== 'readable').sort(),
   dailyAt: daily ? now : previous.dailyAt, paused: false }, daily: daily && Boolean(previous) };
 }
