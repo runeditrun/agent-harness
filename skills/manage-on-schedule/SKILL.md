@@ -28,6 +28,13 @@ their conditions change.
 **The company's work.** Whatever woke it, a pass also does the company's work (`roles/company-manager.md`) while
 today's is not in the record: each running tool's agent door, the week's work its seat names.
 
+**Switches.** You own getting the company onto each tool. For each one running alongside an old one, keep a plain
+verdict in the company's record, ready for real work or what's missing. Close every gap the agents can. When ready,
+bring the owner one switch at a time on Today. Say what changes for the company and its customers, what didn't come
+across, how to go back and that the old tool stays for a week. Don't repeat pending asks and act on each answer
+once. Never switch without his Yes to that switch. Let it run a few days before asking for the next. For a name
+customers already use, follow `skills/cut-over`, including the month of read access.
+
 **Releases.** In daily intake mode, the existing daily pass presents the newest verified candidate for each watched tool
 and recorded holds due for recheck. Read the current installation and reconcile older holds without downgrading. Apply the
 recorded release conditions and take the eligible updates together, one tool at a time. Outside the daily pass, take up
