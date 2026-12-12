@@ -17,11 +17,11 @@ test('setup wakes first management, then each outside choice change gets one suc
  const rer = join(pkg, 'global/rer.mjs');
  const agent = join(folder, 'claude');
  const wanted = ['vane', 'pencil', 'happytohelp', 'lamp', 'uptime', 'spool', 'penny'];
- const choose = (project, at = null) => {
+ const choose = (project, at = null, requests = []) => {
   const source_url = 'https://github.com/example/' + project;
   const outside = { words: 'Run ' + source_url, source_url, reason: 'Publish status', replaces: 'Old Page' };
   return writeFile(join(folder, 'choices.json'), JSON.stringify({
-   wanted: [...wanted.map(listing => ({ listing })), outside],
+   wanted: [...wanted.map(listing => ({ listing })), outside], requests,
    wake: at ? [{ reason: 'release', at }, { reason: 'new_work', at }] : [], independent_new_work_at: at, legacy_new_work_at: null,
   }));
  };
@@ -47,12 +47,14 @@ test('setup wakes first management, then each outside choice change gets one suc
  // The public starter and guarded manager runner work on the same lock.
  await writeFile(rer, `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 if (process.argv[2] === '--version') {
+ if (existsSync('starter-wakes.json')) appendFileSync('after-setup', 'launcher\\n');
  console.log(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
  process.exit(0);
 }
 const tool = process.argv[4], arg = name => process.argv[process.argv.indexOf(name) + 1];
 let body = { apps: [] };
 if (tool === 'read_handover') {
+ if (existsSync('starter-wakes.json')) appendFileSync('after-setup', 'handover\\n');
  appendFileSync('polls', '.');
  body = { stopped: false, hand_off: [], ...JSON.parse(readFileSync('choices.json', 'utf8')),
   sessions: existsSync('setup-session') ? [{ session: readFileSync('setup-session', 'utf8'), state: 'finished' }] : [] };
@@ -122,14 +124,22 @@ if (process.argv.includes('--append-system-prompt-file')) {
  assert.equal(await read('starts'), '');
  assert.equal(await read('turns'), '');
  await install(latest);
+ const request = { id: 'ad488cab-bfd2-4a7d-a4db-74266107be1c', asked_at: new Date().toISOString(), state: 'open' };
+ await choose('page-one', null, [request]);
  start();
  await until('first manager starts', async () => (await read('turns')).includes('manager'));
+ // After saving setup, the starter must enter normal dispatch before another poll, regardless of agent startup time.
+ assert.equal((await read('after-setup')).split('\n')[0], 'launcher');
+ assert.ok((await read('inputs')).includes('request ' + request.id));
+ assert.match(await read('inputs'), /First management after setup/);
  await until('failed manager unlocks', unlocked);
  const failedPolls = (await read('polls')).length;
  await until('starter keeps polling after failure', async () => (await read('polls')).length >= failedPolls + 2);
  assert.equal((await progress()).firstManagementPending, true);
  await stop();
  assert.equal(await read('turns'), 'setup\nmanager\n');
+ // Even if the request has closed, the failed first management pass is still due.
+ await choose('page-one');
  await writeFile(join(folder, 'allow-success'), '');
  start();
  await until('first manager retries after restart', async () => (await read('turns')).split('manager').length === 3);

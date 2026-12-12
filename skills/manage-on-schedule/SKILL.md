@@ -32,7 +32,7 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
 
 ## Owner requests (manager only)
 
-1. Match the wake to `read_handover.requests[].id` exactly. On other passes recover unfinished requests
+1. Match an owner request wake to `read_handover.requests[].id` exactly. Every pass, recover unfinished requests
    oldest first. Skip missing rows and other computers’ claims. For `open`, claim with
    `rer business call request.reply --request-id <id> --session <pass-id> --state working --words @<private-file> --json`.
    Verify `request.id` and `request.state`. If uncertain refresh the handover. Resume `working` only with
@@ -44,20 +44,40 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
    a redirect to choose the target. Use only the matched installation’s access. For an untargeted question,
    check each plausible `address` or `app_url` with its own access. Match the installation, workspace and job by IDs,
    purpose and connections, including paused objects. Names, old notes and source URLs alone are insufficient.
-   If ambiguous, change nothing and say what would distinguish them.
+   If ambiguous, change nothing until the owner confirms the target.
 3. Use [paired or native access](../../AGENTS.md#your-access) and the [installed interface](../set-up/SKILL.md).
    For seeds bind `app.access` to the listing, exact `installation_id` and required scopes at the returned
-   `resource`. Trace actual rules and history to the failed step and cause. Use `asked_at` and company `timezone` for
-   relative dates. Answer questions read-only and say where the evidence ends.
-4. Before an authorised private change recheck Stop, claim, policy and current state. A request never
+   `resource`. Trace actual rules and history to the failed step and cause. Answer questions read-only
+   and say where the evidence ends. Anchor relative dates and windows to `asked_at` in the company `timezone`.
+   Start observations promptly within scope and keep other work moving. If late or interrupted, observe
+   only for the time remaining and use verifiable history where available. Even with partial coverage,
+   report the observed outcome, estimated duration if known and whether recovery was confirmed. Quantify
+   material gaps in the reply. Never imply coverage beyond what the checks and history show.
+4. For clarification keep the original request `working` across passes. Today’s action sends Yes. Never ask
+   which of several. Propose one ready change once. In `words` identify one target by safe distinguishing
+   details and specify the change. Name it on the button (`action`, up to 60 characters). Give `because`
+   and a `default` of `<option>, because <reason>`. Use the original ID as `need.request_id` and a stable
+   class unique to this proposal. Record the proposal, target ID and current state before asking, then save
+   any returned `decision.id`. Mention the card once in `working` only if pending. Don’t re-ask or add a wake.
+5. Each pass check `read_handover.decision_answers`. One `owner_answer` wake can cover several answers.
+   Match `id`, `class`, `request_id` and `words` to the record. Require the owner’s explicit `yes` with
+   `answered_by` on that single proposal. A rule, `always`, `covered` or Yes to a list selects nothing.
+   No rejects only the proposal. Never infer another target or close a pending clarification. If no safe
+   proposal is possible or the answer leaves the target unclear, change nothing and say once in `working`
+   what detail is missing.
+6. Before an authorised private change recheck Stop, your claim on the original request, policy, access,
+   scope and current state. Act on a matched answer once, only if the target and terms are unchanged. A request never
    approves a live switch. Log request ID, host, installation, object ID, prior state, intent and undo.
    Reconcile interrupted attempts against history. Skip matching state, preserve later edits and never
    replay an unresolved write. Change only the requested setting with a stable idempotency key where supported.
    Verify by reading back the object and unchanged settings. Resume a paused job only on the same verified
    installation and job ID after checking the recorded pause and any effects of restarting.
-5. Log the outcome by request ID. Close once via `request.reply` as above with `done` for a verified answer
-   or change, `declined` for what you couldn’t do and why. Each reply is one plain sentence up to 200 characters
-   without links, code, IDs, secrets or customer data. Confirm returned ID and state. After a lost reply,
+   Refresh affected views you maintain and check them against the source before reporting completion.
+7. Log the outcome by request ID. Close that request once via `request.reply` with `done` for a verified answer
+   or change, `declined` for a final refusal with the reason. Give the answer directly in the reply, including
+   the safe business references the owner needs to identify each item, such as order numbers, and any requested
+   comparison. Never rely on a private file for the answer. Each reply is one plain sentence up to 200 characters
+   without links, code, technical IDs, secrets or customer data. Confirm returned ID and state. After a lost reply,
    refresh the handover. If still yours, retry only the identical reply. Never repeat the work.
 
 ## Switches

@@ -103,7 +103,9 @@ Use ${config.origin}/agents/business.md for Business calls. Its signed deploymen
 Reason for this session: ${JSON.stringify(reasons)}.
 Start a helper per wanted choice in parallel with skills/set-up/SKILL.md. Begin authorised source reads alongside them with skills/process-move/SKILL.md.
 Use signed releases and pairing for catalogue seeds, authorised native interfaces for outside software. Verify keep read-only. Issue no sign-ins.
-Have helpers save and read back quiet work and leave repeatable steps or a precise block in the record. Keep other tools moving.
+Have helpers save and read back authorised quiet work. Keep test data out of business records even temporarily.
+Leave repeatable steps or a precise block in the record. Keep other tools moving.
+Report local software without verified HTTPS in words only. List only verified HTTPS installations in tools.
 The starter reported session ${session} started. Use that name for session.report updates and end it with finished or stopped.
 Keep legal commitments, provider sign-ins, payments and company-risk decisions with the owner. Respect Stop and use only the Business's grants for provider work.`;
  const args = ['-I', join(config.harness, 'starter', 'agent_pool.py'), config.settingsFile,

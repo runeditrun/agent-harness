@@ -14,17 +14,25 @@ Keep checks quiet and live routes, mail and alerts unchanged. Issue no sign-in l
 (including `--mail`), sign-in forms and confirmation links. Leave customer sends, owner sign-ins, payments
 and publication with the owner. For a private trial use made-up details only, including during moves.
 
+Check existing business records read-only, even in private trials. Keep test writes out of them,
+even temporarily. Use an isolated workspace for write tests or record the check as unproved.
+Carry out authorised setup, quiet work and requested changes, then read back what you saved.
+
 ## Report and hand back
 
-Report progress in `session.report` words. As soon as a tool runs, send a working report with a `tools` row
-for its HTTPS `address`, `name`, `product` and known `version`. Include `checked_at` and `answered` together
+Report progress in `session.report` words. For local software without a verified HTTPS address, describe
+the local result in `words` and keep connection details in the runbook. Omit its row. Never invent an
+address or claim Open for it. Omit `tools` entirely when there are no rows.
+
+As soon as you independently verify a running tool's HTTPS `address`, send a working report with a `tools` row
+for that address, `name`, `product` and known `version`. Include `checked_at` and `answered` together
 after checking, plus any `unproved` checks and verified public `sign_in_path`. Copy exact `wanted[].words`
-to `requested_for` on each outside row and its provider need. Verify the running address independently. Never report a repository as the installation.
+to `requested_for` on each outside row and its provider need. Never report a repository as the installation.
 Use distinct real workspace addresses where available. One address holds one row. Omit `tools` on close
 to retain all working reports, or include the complete list.
 
 Keep `open` false until the check answers, the signed-out customer path works and the checks below pass.
-For a healthy, verified private trial report `answered: true`, `rehearsal_ready: true` and `open: false`.
+For a healthy, verified private trial, set `answered: true`, `rehearsal_ready: true` and `open: false` on its row.
 Say in `note` whether a gate enforces it or the owner requested rehearsal without a gate.
 Hand back the checks, saved work, address, runbook and any precise block with who can clear it.
 

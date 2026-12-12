@@ -218,14 +218,18 @@ async function run(file) {
     if (worker?.done) {
      const { kind, session, code } = worker;
      if (kind === 'setup') {
-      const reported = terminal.has(sessions.find(row => row.session === session)?.state);
+      const state = sessions.find(row => row.session === session)?.state;
+      const reported = terminal.has(state);
       if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
       if (reported && code === 0) await finishPass(worker);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
-     } else await settle(worker);
-     worker = undefined;
-     // This turn's setup decision was read before the session ended: the next turn decides from what it saved.
-     if (kind === 'setup') continue;
+      worker = undefined;
+      // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
+      if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
+     } else {
+      await settle(worker);
+      worker = undefined;
+     }
     }
     // Request before the setup lock so the usual installer can run this turn. A failed check leaves setup due.
     const setupDeferred = setup && companyLauncher && !worker && !await launcherReady();
