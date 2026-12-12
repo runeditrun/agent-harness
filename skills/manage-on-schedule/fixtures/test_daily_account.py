@@ -30,6 +30,7 @@ day=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["date"])' < "${5#
 printf '%s\\n' "$day" >> "$PWD/attempts"
 if [ -f "$PWD/door-closed" ]; then echo '{"code":"tool_unknown"}'; exit 1; fi
 if [ -f "$PWD/$day.full" ]; then echo '{"code":"account_full"}'; exit 1; fi
+if [ -f "$PWD/short-count" ]; then printf '{"date":"%s","added":1,"unchanged":0}' "$day"; exit 0; fi
 tr -d '\n' < "${5#@}" >> "$PWD/posted.jsonl"; echo >> "$PWD/posted.jsonl"
 python3 -c 'import json, sys; a=json.load(sys.stdin); print(json.dumps(dict(date=a["date"], added=len(a["items"]), unchanged=0)))' < "${5#@}"
 """
@@ -141,6 +142,36 @@ class DailyAccountTest(unittest.TestCase):
         self.assertEqual(sum(w.startswith("Checked all five tools") for w in words), 1)
         self.assertEqual(len(words), 3)
         self.assertTrue(all(item["published_at"] for item in self.ledger()["items"]))
+
+    def test_managed_drains_a_long_day_once_in_original_passes(self):
+        folder = self.company / "passes/account"
+        folder.mkdir(parents=True)
+        yesterday = datetime.now(timezone.utc).date() - timedelta(days=1)
+        day = yesterday.isoformat()
+        older = folder / f"{day}.json"
+        items = [{"key": f"{n:020x}", "kind": "outcome", "words": f"Checked queue {n}.",
+                  "pass": f"manager-{yesterday:%Y%m%d}T12{n // 20:02}00Z",
+                  "published_at": f"{day}T13:00:00Z" if n < 65 else None} for n in range(145)]
+        older.write_text(json.dumps({"date": day, "items": items}))
+        self.admit()
+        self.assertEqual(self.run_pass(), 0)
+        posts = self.posted()
+        self.assertEqual([(call["date"], call["pass"], row["key"]) for call in posts[:-1] for row in call["items"]],
+                         [(day, row["pass"], row["key"]) for row in items[65:]])
+        self.assertEqual(posts[-1]["date"], self.ledger()["date"])
+        saved = json.loads(older.read_text())["items"]
+        self.assertEqual(saved[:65], items[:65])
+        self.assertTrue(all(row["published_at"] for row in saved))
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual([call for call in self.posted() if call["date"] == day], posts[:-1])
+
+    def test_managed_short_count_leaves_the_batch_pending(self):
+        self.admit()
+        self.lines([{"kind": "outcome", "words": "The queue is clear."}])
+        (self.company / "short-count").touch()
+        self.assertEqual(self.run_pass(), 0)
+        self.assertEqual([row["published_at"] for row in self.ledger()["items"]], [None, None])
+        self.assertIn("account_unconfirmed", (self.company / "passes/account/publish.log").read_text())
 
     def test_full_day_waits_without_blocking_newer_passes(self):
         folder = self.company / "passes/account"

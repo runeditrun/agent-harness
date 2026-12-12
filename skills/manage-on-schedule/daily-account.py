@@ -32,7 +32,6 @@ KINDS = ("did", "outcome", "decision", "evidence")
 WORDS_MAX = 200
 EVIDENCE_MAX = 120
 ITEMS_PER_PASS = 20
-POST_DAY_MAX = 60  # The Business limits published keys, not the private ledger.
 POST_BATCH = 40
 # The Business accepts writes for this inclusive window around the current UTC day.
 POST_DAYS_PAST = 2
@@ -186,9 +185,9 @@ def post(company, folder, day, pass_id, entries, desktop=False):
     except ValueError:
         answer = {}
     if done.returncode == 0:
-        if desktop and not (isinstance(answer, dict) and answer.get("date") == day
-                            and all(type(answer.get(k)) is int and answer[k] >= 0 for k in ("added", "unchanged"))
-                            and answer["added"] + answer["unchanged"] == len(entries)):
+        if not (isinstance(answer, dict) and answer.get("date") == day
+                and all(type(answer.get(k)) is int and answer[k] >= 0 for k in ("added", "unchanged"))
+                and answer["added"] + answer["unchanged"] == len(entries)):
             return False, "account_unconfirmed", ""
         return True, "ok", ""
     code = answer.get("code") if isinstance(answer, dict) else None
@@ -219,25 +218,19 @@ def publish_day(company, ledger_path, stamp, log):
     day = ledger_path.stem
     folder = ledger_path.parent
     ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
-    accepted = {entry["key"] for entry in ledger["items"] if entry.get("published_at")}
     by_pass = {}
     for entry in ledger["items"]:
         if not entry.get("published_at") and not entry.get("refused"):
             by_pass.setdefault(entry["pass"], []).append(entry)
     for pass_id, entries in by_pass.items():
         while entries:
-            room = POST_DAY_MAX - len(accepted)
-            if room <= 0:
-                log({"date": day, "skipped": "account_full"})
-                return True
-            batch = entries[:min(POST_BATCH, room)]
+            batch = entries[:POST_BATCH]
             ok, code, path = post(company, folder, day, pass_id, batch)
             log({"date": day, "posted": len(batch), "result": code, **({"path": path} if path else {})})
             line = re.fullmatch(r"items\[(\d+)\](?:\.\w+)?", path)
             if ok:
                 for entry in batch:
                     entry["published_at"] = stamp
-                    accepted.add(entry["key"])
                 entries = entries[len(batch):]
             elif code == "account_arguments_invalid" and line and int(line[1]) < len(batch):
                 batch[int(line[1])]["refused"] = path
