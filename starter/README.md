@@ -11,8 +11,9 @@ the manager. Blocked, uncertain and completed steps do not spin. See
 A reconciliation alone never requests a launcher change or advances the daily checkpoint.
 Private packs can exclude additional sources for every scheduled role by supplying
 `skills/manage-on-schedule/excluded-sources.json` beside the guard. Its optional arrays of strings are
-`hosts` (DNS names and their subdomains), `paths` (path components or sequences) and `literals` (case-insensitive
-substrings). To restrict only `read_relay`, use `relay_keys` for exact keys and `relay_paths` for path components
+`hosts` (DNS names and their subdomains), `paths` (path components or sequences) and `literals`. The guard matches
+literals whole, ignoring case, in command words, option values and path or address components. Numeric literals
+refer to addressed records. To restrict only `read_relay`, use `relay_keys` for exact keys and `relay_paths` for path components
 or sequences, including descendants. Each applies independently, ignoring case, to command options and
 structured calls. Existing literals like `read_relay --key retired` also cover reordered and structured calls.
 Shell history commands and personal session indexes are excluded even without a binding. Keep the file

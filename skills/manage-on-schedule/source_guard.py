@@ -1,74 +1,48 @@
-"""Check explicit sources in scheduled tool inputs. This hook does not isolate a process."""
+"""What a scheduled tool input reaches: the files it names, the hosts it addresses and the programs and calls it runs.
+Words in text a command only writes (a record, a brief, prose inside code) are never a reason to refuse it.
+This hook reads explicit inputs. It does not isolate a process: a value composed at run time is not seen."""
+import glob
 import json
 import os
 from pathlib import Path
 import posixpath
 import re
 import shlex
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
-from shell_text import ASSIGNMENT, Reader, SHELLS, Unreadable
+from shell_text import ASSIGNMENT, LEADING, Reader, SHELLS, Unreadable
 
 BINDING = Path(__file__).with_name("excluded-sources.json")
-PERSONAL = re.compile(
-    r"(?i)(?:^|[^\w.-])(?:(?:\.(?:claude|codex)|\$\{?(?:CODEX_HOME|CLAUDE_CONFIG_DIR)\}?)/[^\s'\";|]*?\b(?:memories|memory|sessions|archived_sessions|projects|history|session_index\.jsonl)"
-    r"|(?:MEMORY|MEMORY_SUMMARY)\.md|\.(?:bash|zsh|python)_history|history\.jsonl)\b"
-)
-PATH = re.compile(r"""[^\s"'\x60<>|;&=(),\[\]{}]+""")
-DETACHED = re.compile(r"/(?:operations|record|passes)(?:/[\w.-]+)*")
+# Personal or subscription memory and agent session histories, in any agent home.
+AGENT_HOME = re.compile(r"\.(?:codex|claude)[\w.-]*")
+HISTORIES = {"sessions", "archived_sessions", "memories", "memory", "projects", "history", "history.jsonl",
+             "session_index.jsonl"}
+PERSONAL_FILES = {"session_index.jsonl", "history.jsonl", "memory.md", "memory_summary.md",
+                  ".bash_history", ".zsh_history", ".python_history"}
+# The company's own secret-bearing files: it uses them through rer and the starter and never reads their contents.
+# Listing them, reading their size or mode, and sourcing ENV.sh to run a command stay open.
+SECRET_NAMES = re.compile(r"(?i)(?:pass\.env|tools\.env|env\.sh|starter\.json)(?:\..+)?")
+CODE_SECRET_NAMES = re.compile(r"(?i)(?:pass\.env|tools\.env|env\.sh|starter\.json|store\.env|credentials\.json)(?:\..+)?")
+READERS = {"cat", "tac", "head", "tail", "less", "more", "bat", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "zgrep",
+           "rg", "ag", "ack", "jq", "yq", "cut", "sort", "uniq", "tr", "nl", "paste", "column", "fold", "od", "xxd",
+           "hexdump", "strings", "base64", "diff", "cp", "install", "rsync", "tar", "zip", "gzip", "dd", "split",
+           "iconv", "plutil", "open", "pbcopy"}
+READ_CODE = re.compile(r"\bopen\s*\(|\.read_(?:text|bytes)\b|\bread(?:File|FileSync|TextFile)\b|createReadStream|"
+                       r"\bjson\.load\b|\b(?:File|IO)\.read\b|dotenv|\bslurp\b|\bcopy(?:file|2|tree)?\s*\(|\bBun\.file\b")
+TOKEN = re.compile(r"""[^\s"'\x60<>|;&=(),\[\]{}]+""")
+URL = re.compile(r"""(?i)\b[a-z][a-z0-9+.-]*://[^\s"'\x60<>\\]+""")
+CODE = re.compile(r"(?:python[\d.]*|node|ruby|perl|deno|bun)")
+WRAPPERS = {"command", "builtin", "exec", "env", "noglob", "nohup", "sudo", "time", "xargs", "nice", "timeout"}
+# A string in code that starts with one of these is a command the code may run.
+EMBEDDED = re.compile(
+    r"""(?<![\w\\])[rbfuRBFU]{0,2}(['"`])\s*((?:[\w./$-]*/)?(?:rer|node|npx|pnpm|wrangler|python[\d.]*|sh|bash|zsh|curl|wget"""
+    r"""|git|gh|scp|sftp|kill|pkill|killall|launchctl|crontab|osascript|mailx?|sendmail|history|fc|[\w.-]+\.(?:py|sh|mjs))"""
+    r"""(?:\s[^'"`\n]*)?)\1?""")
 OWNER = re.compile(
     r"(?i)\b(?:(?:cloudflare|wrangler|provider|rer|business)[. /_-]+(?:connect|login|sign[-_]?in|authorize|approve)"
     r"|connect[. /_-]+cloudflare|business\s+call\s+['\"]?tool[._-]switch|cutover\.py\s+(?:apply|switch)"
     r"|recipients?[._-](?:add|invite)|notifications?[._-](?:send|test)|send[-_.]?(?:notification|test)|test[-_.]?notification)\b"
 )
-
-
-def inspection_operands(text, cwd):
-    """Overrides by PATH offset, only in simple, literal inspection chains."""
-    if not any(marker in text for marker in ("..", "${PWD}/", "$(pwd)/")):
-        return {}
-    reader = Reader(text)
-    try:
-        reader.script(0)
-    except (Unreadable, RecursionError, IndexError):
-        return {}
-    operands, end = {}, 0
-    for command in reader.commands:
-        if command.depth:  # The enclosing word must account for the entire substitution.
-            continue
-        if not command.words or command.words[0].value not in {"cat", "head", "tail", "ls", "jq", "curl"}:
-            return {}
-        program = command.words[0].value
-        filter_next = program == "jq"
-        for index, word in enumerate(command.words):
-            # Require complete words and plain separators. No assignments, groups,
-            # redirects, concatenation, other expansions or changes of directory.
-            if not re.fullmatch(r"[ \t\n;&|]*", text[end:word.start]):
-                return {}
-            quote = text[word.start] if text[word.start] in "'\"" else ""
-            raw = quote + word.value + quote
-            if len(word.value) > 4096 or not text.startswith(raw, word.start):
-                return {}
-            start, end = word.start + len(quote), word.start + len(raw)
-            if program == "jq" and word.value.startswith("-"):
-                if not filter_next or not re.fullmatch(r"-[rce]+", word.value):
-                    return {}
-                continue
-            if index and filter_next:
-                filter_next = False
-                if quote and re.fullmatch(r"\.\.(?:[ \t]*\|[ \t]*objects)?", word.value):
-                    operands[start] = ""
-                    continue
-            record = re.fullmatch(r"(\$\{PWD\}|\$\(pwd\))(/(?:operations|record|passes)(?:/[\w.-]+)*)", word.value)
-            if record and quote != "'" and program != "curl" and ".." not in Path(record[2]).parts:
-                if not quote and not re.fullmatch(r"[\w./-]+", str(cwd)):
-                    return {}
-                operands[start + record.end(1)] = "." + record[2]
-            elif program == "curl" and re.fullmatch(r"https://[\w./-]+(?:\?[\w=,&-]+)?", word.value):
-                continue
-            elif not re.fullmatch(r"[\w./+-]+", word.value):
-                return {}
-    return operands if re.fullmatch(r"[ \t\n;&|]*", text[end:]) else {}
 
 
 def entries(source, key):
@@ -103,6 +77,113 @@ def relay_fields(payload):
             yield from relay_fields(item)
 
 
+def inside(path, root):
+    return path == root or root in path.parents
+
+
+def program(words):
+    """(name, arguments) past assignments, the shell's keywords and plain wrappers such as env, xargs or timeout."""
+    words = list(words)
+    while words and (ASSIGNMENT.match(words[0]) or words[0] in LEADING):
+        words.pop(0)
+    while words and words[0].rsplit("/", 1)[-1] in WRAPPERS:
+        wrapper = words.pop(0).rsplit("/", 1)[-1]
+        while words and (words[0].startswith("-") or ASSIGNMENT.match(words[0])
+                         or wrapper in {"timeout", "nice"} and re.fullmatch(r"[\d.]+[smhd]?", words[0])):
+            flag = words.pop(0)
+            if wrapper == "xargs" and flag in {"-I", "-n", "-P", "-L", "-d", "-E", "-s"} and words:
+                words.pop(0)
+    if not words:
+        return "", []
+    return words[0].rsplit("/", 1)[-1], words[1:]
+
+
+def script_of(args):
+    """The script an interpreter runs, None for code given inline or on standard input."""
+    for index, arg in enumerate(args):
+        if arg in ("-", "-c", "-e", "--eval", "-p", "--print"):
+            return None
+        if arg == "-m":
+            return args[index + 1] if index + 1 < len(args) else None
+        if not arg.startswith("-"):
+            return arg
+    return None
+
+
+class Runs:
+    """Every program a command line runs, with its working directory and the text it carries."""
+
+    def __init__(self, cwd):
+        self.cwd = cwd
+        self.lines, self.texts = [], []  # lines: "program args"; texts: (directory, text, whole word)
+        self.reads = []  # (directory, word): files a reader prints or copies, and what `<` feeds a program
+
+    def shell(self, text, here, depth=0):
+        if depth > 8:
+            raise Unreadable("nested too deep")
+        reader = Reader(text)
+        reader.script(0)
+        for command in reader.commands:
+            words = [word.value for word in command.words]
+            name, args = program(words)
+            base = here or self.cwd
+            if name == "cd" and not command.depth:
+                target = args[0] if args else "~"
+                here = resolved(base, target) if not re.search(r"[$`*?]", target.replace("$HOME", "")) else None
+            self.texts += [(base, word, True) for word in words]
+            self.texts += [(base, word.value, True) for _, word in command.redirects]
+            self.reads += [(base, word.value) for operator, word in command.redirects if operator in ("<", "<>")]
+            if name in READERS:
+                self.reads += [(base, word) for word in args if not word.startswith("-")]
+            self.run(name, args, base, depth)
+            names = {w.rsplit("/", 1)[-1] for w in words}
+            for heredoc in command.heredocs:
+                body = text[slice(*heredoc["body"])]
+                if name in {"cat", "tee"}:  # still here after blanking, so it may be run: read it as commands if it can be
+                    try:
+                        self.shell(body, base, depth + 1)
+                    except (Unreadable, RecursionError, IndexError):
+                        self.code(body, base, depth)
+                elif name in SHELLS or names & SHELLS and not any(CODE.fullmatch(n) for n in names):
+                    self.shell(body, base, depth + 1)
+                else:
+                    self.code(body, base, depth)
+
+    def run(self, name, args, base, depth):
+        if not name:
+            return
+        script = script_of(args) if CODE.fullmatch(name) else None
+        shown = [script.rsplit("/", 1)[-1], *args[args.index(script) + 1:]] if script else [name, *args]
+        self.lines.append(" ".join(word if not re.search(r"\s", word) and word else "_" for word in shown))
+        for index, word in enumerate(args[:-1]):
+            if name in SHELLS and re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word):
+                self.shell(args[index + 1], base, depth + 1)
+            elif CODE.fullmatch(name) and word in ("-c", "-e", "--eval", "-p", "--print"):
+                self.code(args[index + 1], base, depth)
+        if name == "eval":
+            self.shell(" ".join(args), base, depth + 1)
+        # A wrapper that runs the command after `--`, or a script handed a command (g.sh sh -ec '...').
+        rest = args[args.index("--") + 1:] if "--" in args else args if name.endswith(".sh") else []
+        if rest:
+            inner, more = program(rest)
+            self.run(inner, more, base, depth + 1)
+
+    def code(self, text, base, depth):
+        """Code is judged by the paths and addresses in it and the commands its strings start, never by its prose."""
+        self.texts.append((base, text, False))
+        joined = re.sub(r"""(['"])\s*,\s*(['"])""", " ", text)  # ['rer', 'business', 'call', ...] reads as one line
+        for match in EMBEDDED.finditer(joined):
+            try:
+                self.shell(match[2], base, depth + 1)
+            except (Unreadable, RecursionError, IndexError):
+                self.lines.append(match[2])
+
+
+def resolved(base, value):
+    value = re.sub(r"^\$\{?HOME\}?(?=/|$)", "~", value)
+    return (base / os.path.expanduser(value)).resolve()
+
+
 class Sources:
     def __init__(self, company, policy):
         self.company = company.resolve()
@@ -115,30 +196,29 @@ class Sources:
         if not isinstance(data, dict) or data.keys() - {"hosts", "paths", "literals", "relay_keys", "relay_paths"}:
             raise ValueError
         self.hosts = entries(data, "hosts")
-        self.literals = entries(data, "literals") + entries(policy, "held_calls")
+        literals = entries(data, "literals") + entries(policy, "held_calls")
         # Installed policies can also exclude a literal host/path fragment.
         for item in entries(policy, "untouched_hosts"):
-            if "/" in item:
-                self.literals.append(item)
-            else:
-                self.hosts.append(item)
+            (literals if "/" in item else self.hosts).append(item)
         if any(not re.fullmatch(r"[\w-]+(?:\.[\w-]+)*", h) for h in self.hosts):
             raise ValueError
-        self.paths = entries(data, "paths")
-        for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME"):
-            if os.environ.get(key):
-                self.paths.extend(str(Path(os.environ[key]).expanduser() / name).casefold() for name in
-                                  ("sessions", "archived_sessions", "projects", "memories", "history.jsonl",
-                                   "session_index.jsonl"))
+        # Each excluded name is matched whole: a path or address component (or a run of them), a command word,
+        # or, for a number, an addressed record. Prose that names a source never matches.
+        self.ids = [item for item in literals if item.isdigit()]
+        self.phrases = [item for item in literals if re.search(r"\s", item)]
+        self.parts = [tuple(p for p in item.split("/") if p) for item in entries(data, "paths") + literals
+                      if not item.isdigit() and not re.search(r"\s", item)]
+        self.words = {item for item in literals if not item.isdigit() and not re.search(r"[\s/]", item)}
+        self.homes = [Path(os.environ[key]).expanduser() for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME") if os.environ.get(key)]
         self.relay_keys = set(entries(data, "relay_keys"))
         self.relay_paths = set(entries(data, "relay_paths"))
         # Older packs bound an entire command fragment. Retain its literal check too.
-        for literal in self.literals:
+        for literal in literals:
             if match := re.search(r"\bread_relay\s+(.+)", literal):
                 try:
                     fields = list(relay_options(shlex.split(match[1])))
                 except ValueError:
-                    continue  # A partial literal still matches verbatim.
+                    continue
                 for name, value in fields:
                     if value:
                         (self.relay_keys if name == "key" else self.relay_paths).add(value)
@@ -154,76 +234,144 @@ class Sources:
                     return True
         return False
 
-    def shell_denied(self, text):
-        """Inspect command positions in the guard's already filtered shell text."""
-        reader = Reader(text)
+    def components(self, parts):
+        parts = [part.casefold() for part in parts]
+        return any(tuple(parts[i:i + len(item)]) == item for item in self.parts if item for i in range(len(parts)))
+
+    def barred_path(self, path):
+        """Another company's folder, the host's .env, the fleet's store, agent memory and histories, an excluded path."""
+        home = Path.home()
+        if self.components(path.parts):
+            return True
+        if path.name.casefold() in PERSONAL_FILES or any(inside(path, h / n) for h in self.homes for n in HISTORIES):
+            return True
+        names = [part.casefold() for part in path.parts]
+        if any(AGENT_HOME.fullmatch(part) and set(names[i + 1:]) & HISTORIES for i, part in enumerate(names)):
+            return True
+        if inside(path, self.company):
+            return False
+        siblings = self.company.parent != home.resolve() and inside(path, self.company.parent)
+        return path == (home / ".env").resolve() or siblings or inside(path, (home / ".orchestrator").resolve())
+
+    def secret(self, path):
+        """The company's own creds folder, pass.env, tools.env, ENV.sh or a starter.json, wherever in its folder."""
+        if not inside(path, self.company) or path == self.company:
+            return False
+        parts = path.relative_to(self.company).parts
+        return parts[0].casefold() == "creds" or any(SECRET_NAMES.fullmatch(part) for part in parts)
+
+    def reads_secret(self, base, value):
+        """Whether reading this value (a path as the command or tool names it) reads a secret-bearing file."""
+        if not value or value.startswith("-"):
+            return False
+        value = re.sub(r"^\$\{?PWD\}?(?=/|$)", str(base), value)
+        if "$" in value.replace("$HOME", "").replace("${HOME}", ""):
+            # An unknown prefix: judge the names it carries.
+            parts = Path(re.sub(r"\$\{?\w+\}?", "", value)).parts
+            return any(part.casefold() == "creds" or SECRET_NAMES.fullmatch(part) for part in parts)
         try:
-            reader.script(0)
-        except (Unreadable, RecursionError, IndexError):
-            return bool(re.search(r"(?<![\w./-])(?:history|fc|read_relay)(?![\w.-])", text))
-        for command in reader.commands:
-            name, args = command.program()
-            words = [arg.value for arg in args]
-            while name in {"command", "builtin", "exec", "env", "noglob"} and words:
-                word = words.pop(0)
-                if not (word.startswith("-") or ASSIGNMENT.match(word)):
-                    name = word.rsplit("/", 1)[-1]
-            if name in {"history", "fc"}:
-                return True
-            if name in SHELLS:
-                for index, word in enumerate(words[:-1]):
-                    if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", word) and self.shell_denied(words[index + 1]):
-                        return True
-                for heredoc in command.heredocs:
-                    if self.shell_denied(text[slice(*heredoc["body"])]):
-                        return True
-            if name == "eval" and self.shell_denied(" ".join(words)):
-                return True
-            if (name == "read_relay" or "read_relay" in words) and self.excluded_relay(relay_options(words)):
+            path = resolved(base, value)
+            if re.search(r"[*?\[]", value):
+                return any(self.secret(Path(p).resolve()) for p in glob.glob(str(path))[:500]) or self.secret(path)
+            return self.secret(path)
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+    def code_reads_secret(self, base, text):
+        """Code that reads a file and names a secret-bearing file in a string of its own ('tools.env', 'creds/x')."""
+        if not READ_CODE.search(text):
+            return False
+        for match in re.finditer(r"""(['"])([^'"\s]+)\1""", text):
+            value = match[2]
+            if CODE_SECRET_NAMES.fullmatch(value.rsplit("/", 1)[-1]) or "/" in value and self.reads_secret(base, value):
                 return True
         return False
 
-    def excluded(self, text):
-        # A bare record ID is excluded where it is addressed (a path segment or query value), not where a filter names it
-        # to drop it: the limits order that filter, and a text check cannot see an ID read at run time anyway.
-        if PERSONAL.search(text) or any(item in text for item in self.literals if not item.isdigit()):
-            return True
-        if any(re.search(r"(?:/|[?&][\w.\[\]%-]*=(?:[^&#\s'\"]*,)?)" + item + r"(?![\w])", text)
-               for item in self.literals if item.isdigit()):
-            return True
-        if any(re.search(r"(?<![\w-])" + re.escape(h) + r"(?![\w-])", text) for h in self.hosts):
-            return True
-        return any(re.search(r"(?<![\w.-])" + re.escape(p.strip("/")) + r"(?![\w.-])", text)
-                   for p in self.paths)
-
-    def denied(self, text, cwd, *, inspection=False):
-        original = text
+    def barred_text(self, base, text, word):
+        """Judge one shell word (whole) or one block of code or payload by the paths and addresses in it."""
         text = unquote(text).replace("\\/", "/")
-        if self.excluded(text.casefold()):
+        if word and text and not text.startswith("-") and len(text) <= 4096:
+            whole = text.lstrip("@")
+            if self.barred_host(whole):
+                return True
+            if "://" not in whole and not re.search(r"\s", whole) and self.barred_value(base, whole):
+                return True
+        for match in TOKEN.finditer(text):
+            token = match[0].lstrip("@")
+            if "/" not in token or "://" in token or len(token) > 4096:
+                continue
+            token = re.sub(r"(?<![/.])[.,:;!?]+$", "", token)
+            # A suffix glued to an expansion or a concatenation (f'{root}/passes', cwd+'/..') continues the directory.
+            before = text[max(0, match.start() - 2):match.start()]
+            if token.startswith("/") and before.endswith(("}", ")", "+'", '+"')):
+                token = "." + token
+            if self.barred_value(base, token):
+                return True
+        for match in URL.finditer(text):
+            if self.barred_url(match[0]):
+                return True
+        return any(re.search(r"(?:/|[?&][\w.\[\]%-]*=(?:[^&#\s'\"]*,)?)" + item + r"(?!\w)", text) for item in self.ids)
+
+    def barred_value(self, base, value):
+        if "$" in value.replace("$HOME", "").replace("${HOME}", ""):
+            # An unknown prefix: judge the named components only.
+            return self.components(Path(re.sub(r"\$\{?\w+\}?", "", value)).parts) or bool(
+                {part.casefold() for part in Path(value).parts} & PERSONAL_FILES)
+        try:
+            return self.barred_path(resolved(base, value))
+        except (OSError, RuntimeError, ValueError):
             return True
-        local = inspection_operands(text, cwd) if inspection and text == original and cwd == self.company else {}
-        # Check the working directory and resolved local operands too, including aliases.
-        # A record suffix glued to an expansion or a concatenation (`${PWD}/operations`, f'{root}/passes', cwd+'/record')
-        # has an unknown prefix, not the root. Judge it as the company's own; `..` and every other check still apply.
-        words = (local.get(m.start(), "." + m[0] if m.start() not in local and DETACHED.fullmatch(m[0])
-                           and text[max(0, m.start() - 2):m.start()].endswith(("}", ")", "+'", '+"')) else m[0])
-                 for m in PATH.finditer(text))
-        for word in [str(cwd), *words]:
-            word = word.lstrip("@")
-            if not word or "://" in word or len(word) > 4096:
-                continue
-            if ("/" not in word and word not in ("..", ".", "session_index.jsonl")
-                    and (len(word.encode()) > 255 or not (cwd / word).is_symlink())):
-                continue
-            path = cwd / os.path.expanduser(word)
-            target = path.resolve()
-            if self.excluded(str(target).casefold()):
+
+    def barred_host(self, value):
+        value = value.casefold()
+        if "://" not in value:
+            if not re.fullmatch(r"[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?", value):
+                return False
+            value = "//" + value
+        try:
+            parts = urlsplit(value)
+            host = (parts.hostname or "").rstrip(".")
+        except ValueError:
+            return False
+        if any(host == h or host.endswith("." + h) for h in self.hosts):
+            return True
+        segments = [host, *[s for s in parts.path.split("/") if s]]
+        return self.components(segments)
+
+    def barred_url(self, url):
+        return self.barred_host(re.sub(r"[.,:;!?]+$", "", url))
+
+    def barred_words(self, lines):
+        """Excluded names used whole as a command word, an option value or a run of command words."""
+        for line in lines:
+            words = [w.casefold() for w in line.split()]
+            values = {w.partition("=")[2] if w.startswith("-") else w for w in words}
+            if values & self.words:
                 return True
-            if target == self.company or self.company in target.parents:
-                continue
-            # An inspection exception requires all local paths to stay in this company.
-            if local or ".." in path.parts or {"companies", "businesses", ".orchestrator"}.intersection(target.parts):
+            joined = " " + " ".join(words) + " "
+            if any(" " + phrase + " " in joined for phrase in self.phrases):
                 return True
-            if any(part in target.parts for part in ("operations", "record", "passes", "handover.json")):
+            name, args = program(line.split())
+            if (name == "read_relay" or "read_relay" in args) and self.excluded_relay(relay_options(args)):
                 return True
         return False
+
+    def runs(self, text, cwd):
+        """The programs a shell line runs ("name args" lines) and whether it reaches an excluded source."""
+        runs = Runs(cwd)
+        try:
+            runs.shell(text, cwd)
+        except (Unreadable, RecursionError, IndexError):
+            # Unreadable: every line is judged as a command, and the whole text by its paths and addresses.
+            runs = Runs(cwd)
+            runs.lines = text.splitlines()
+            runs.texts = [(cwd, text, False)]
+        barred = (self.barred_words(runs.lines) or any(re.match(r"(?:history|fc)\b", line) for line in runs.lines)
+                  or any(self.barred_text(base, value, word) for base, value, word in runs.texts))
+        secret = (any(self.reads_secret(base, word) for base, word in runs.reads)
+                  or any(self.code_reads_secret(base, value) for base, value, word in runs.texts if not word))
+        return "\n".join(runs.lines), barred, secret
+
+    def denied(self, text, cwd):
+        """A path, address or structured payload outside a shell (Read, Write, WebFetch, MCP arguments)."""
+        return self.barred_text(cwd, text, True) or self.barred_text(cwd, text, False)

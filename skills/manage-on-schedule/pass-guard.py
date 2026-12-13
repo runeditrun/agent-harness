@@ -1,4 +1,5 @@
-"""PreToolUse guard for a scheduled manager. Denials log the rule and the redacted input."""
+"""PreToolUse guard for a scheduled manager. It holds the owner's limits by what an input reaches: the files it names,
+the hosts it addresses, the programs and Business calls it runs. Denials log the rule and the redacted input."""
 
 from datetime import datetime, timezone
 import fcntl
@@ -23,12 +24,14 @@ from release_commands import release_mutations
 from shell_text import executed, sending_flags
 
 
+# Mail and messages, judged on the programs and calls a line runs and the hosts it addresses, never on prose.
 MAIL = re.compile(
-    r"(?i)(?:\b(?:sendgrid|twilio|sendmail|smtp|smtplib|mailgun|mailchannels|postmark)\b"
-    r"|\b(?:mail\.sender(?:\.revoke)?|mail\.send|messages?\.send|conversations\.reply)\b"
-    r"|(?:api\.resend\.com|/api/(?:auth/)?(?:email-signin|request-sign-in|send-magic-link))"
-    r"|(?:^|[;&|(\x60\n]\s*|\b(?:xargs|env|exec|command|nohup|sudo|time)\s+)(?:[\w./-]+/)?(?:mailx?|alert-send\.sh|alert_send\.py)\s)"
+    r"(?i)\b(?:mail\.sender(?:\.revoke)?|mail\.send|messages?\.send|conversations\.reply)\b"
+    r"|(?m:^)(?:mailx?|sendmail|alert-send\.sh|alert_send\.py)(?:\s|$)"
 )
+MAIL_HOST = re.compile(r"(?i)sendgrid|twilio|mailgun|mailchannels|postmark|(?:^|\.)resend\.com$")
+MAIL_PATH = re.compile(r"/api/(?:auth/)?(?:email-signin|request-sign-in|send-magic-link)\b")
+MAIL_CODE = re.compile(r"""(?m)^\s*(?:import|from)\s+smtplib\b|\brequire\(\s*['"](?:@sendgrid/|twilio|nodemailer|mailgun)""")
 OWNER_ACTION = re.compile(
     r"(?i)\b(?:mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
     r"|\b(?:wrangler\s+)?(?:secret\s+(?:put|bulk|delete)|(?:api-)?token\s+create)\b"
@@ -46,8 +49,8 @@ HTTP_MUTATION = re.compile(
 MAIL_SENDER = re.compile(r"\brer\s+business\s+call\s+mail\.sender(?![\w.])((?:[^;&|\n]|(?<=>)&(?=\d))*)")
 SENDER_OPTIONS = {"--tool", "--address", "--env-file"}
 SHELL_DELIMITERS = re.compile(r"[;&|\x60\n()]")
-SIGNAL = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?kill\s+([^;&|)`\n]+)")
-ALWAYS_BLOCK = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?(?:pkill|killall|osascript|launchctl|crontab)\s")
+SIGNAL = re.compile(r"(?m)^kill\s+([^\n]+)")
+ALWAYS_BLOCK = re.compile(r"(?m)^(?:pkill|killall|osascript|launchctl|crontab)(?:\s|$)")
 SECRET_NAMES = re.compile(r"\b(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\b")
 # Mask before JSON encoding. Quoted or escaped values inside a command can contain
 # whitespace and delimiters, so keep only the command prefix at a credential.
@@ -74,8 +77,10 @@ def masked(value):
 
 REDIRECT = re.compile(r"(?<![<>])>>?\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|]+))")
 FILE_VERBS = {"cp", "mv", "rm", "rmdir", "ln", "mkdir", "touch", "tee", "truncate", "chmod", "chown", "patch"}
-TREE_VERBS = {"ls", "find", "rg", "grep", "du", "tree", "mv", "rm", "rmdir", "rsync"}
+TREE_VERBS = {"mv", "rm", "rmdir", "rsync"}  # reading or listing a protected tree is the manager's own work
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
+READ_TOOLS = {"Read", "NotebookRead", "Grep", "read_file", "view"}
+SECRET_RULE = "use the company's credentials through rer and the starter; never read their contents"
 MESSAGE_TOOLS = re.compile(r"(?i)^(?:SendMessage|SendUserMessage|PushNotification|.*__(?:send|reply|publish)(?:_|$))")
 DECISION_FIELDS = {"kind", "class", "request_id", "words", "action", "because", "default"}
 DECISIONS_PER_DAY = 3
@@ -322,70 +327,44 @@ class Guard:
                 or inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
-    def dispatcher_read(self, command, cwd):
-        """Only literal manager inspections of this pack's dispatcher, optionally beside its local records."""
-        if cwd != self.company or not re.fullmatch(r"manager-[0-9]{8}T[0-9]{6}Z", self.session):
-            return False
-        relative = "skills/manage-on-schedule/company_work.py"
-        source = "pack/" + relative
-        script = Path(__file__).resolve().with_name("company_work.py")
-        if (script != cwd / ".rer/agent-harness" / relative or (cwd / source).resolve() != script
-                or not script.is_file() or script.stat().st_nlink != 1):
-            return False
-        # Match the original shell text, never the version with search patterns or comments blanked.
-        inspected = False
-        for part in command.split(";"):
-            part = part.strip(" \t")
-            if (re.fullmatch(r"grep -[inE]+ '[a-zA-Z0-9_][a-zA-Z0-9_| .-]*' " + re.escape(source), part)
-                    or re.fullmatch("cat " + re.escape(source) + r" *\| *head -[0-9]+", part)):
-                inspected = True
-                continue
-            if re.fullmatch(r"cat operations/tools/[a-zA-Z0-9_-]+\.md", part):
-                path = cwd / part[4:]
-            elif match := re.fullmatch(r"cat passes/(manager-[0-9]{8}T[0-9]{6}Z)-\*\.plan\.json", part):
-                if match[1] >= self.session or (cwd / "passes").resolve() != cwd / "passes":
-                    return False
-                plans = list(cwd.glob(part[4:]))
-                if len(plans) != 1 or not re.fullmatch(
-                        re.escape(match[1]) + r"-[0-9a-f]{32}\.plan\.json", plans[0].name):
-                    return False
-                path = plans[0]
-            else:
-                return False
-            if (path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1
-                    or self.protected(str(path), cwd) or self.sources.denied(str(path), cwd)):
-                return False
-        return inspected
-
-    def command(self, command, cwd, *, shell=True, domain_step=None, bash_read=False):
+    def command(self, command, cwd, *, shell=True, domain_step=None, acts=None):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
-        if (self.sources.denied(compact, cwd, inspection=shell and compact == command)
-                or (shell and self.sources.shell_denied(compact))):
+        if shell:
+            # `acts`: one line per program the input runs, its words without prose; paths and addresses are judged in full.
+            acts, barred, secret = self.sources.runs(compact, cwd)
+            if secret:
+                return SECRET_RULE
+        else:
+            barred = self.sources.denied(compact, cwd) or self.sources.barred_words([acts])
+        if barred:
             return "use only this Business and its permitted sources"
-        if re.search(r"\b(?:rer_update\.py|release-watch\.py\b[^;&|\n]*--daily-intake)\b", compact):
+        if re.search(r"(?m)^(?:rer_update\.py|release-watch\.py\b.*--daily-intake)\b", acts):
             return "the starter owns launcher checks and daily intake"
         # Only the locked runner can supply a stage. Hook JSON and shell input
         # never select the stage, grant or command, even for a manager.
-        if DOMAIN.search(re.sub(r"""['"\\]""", "", compact)) or domain_step is not None:
+        if DOMAIN.search(acts) or domain_step is not None:
             from managed_domain import allowed
             if not allowed(self.session, command, domain_step):
                 return "leave managed domain work to the scheduled manager plan"
-        if OWNER.search(compact):
+        if OWNER.search(acts):
             return "leave sign-in, approvals, notifications and live switches to the owner"
-        if self.session.startswith("helper-") and re.search(
-                r"\b(?:session\.report|request\.reply|account\.post|cutover\.py|long-run\.py|release-watch\.py)\b", compact):
+        if self.session.startswith("helper-") and (
+                re.search(r"\b(?:session\.report|request\.reply|account\.post)\b", acts)
+                or re.search(r"(?m)^(?:cutover|long-run|release-watch)\.py\b", acts)):
             return "hand the result to the manager and keep the work inside this tool step"
         if self.session.startswith("specialist-") and re.search(
-                r"\brequest\.reply\b|\bsession\.report\b[^;&|\n]*--(?:need|withdraw|tools|choice[-_]statuses)\b", compact):
+                r"\brequest\.reply\b|\bsession\.report\b[^\n]*--(?:need|withdraw|tools|choice[-_]statuses)\b", acts):
             return "only the manager reports inventory, requests and decisions"
         sending = sending_flags(compact)
-        scanned = compact
         for match in MAIL_SENDER.finditer(compact):
             if rule := self.mail_sender(match[1], cwd):
                 return rule
-            scanned = scanned.replace(match[0], " ")
-        if MESSAGE_TOOLS.search(compact) or MAIL.search(scanned):
+        urls = re.findall(r"https?://[^\s'\"<>`]+", compact)
+        domains = [hostname(url) for url in urls]
+        if (MESSAGE_TOOLS.search(acts) or MAIL.search(MAIL_SENDER.sub(" ", acts)) or MAIL_CODE.search(compact)
+                or any(MAIL_HOST.search(host) or MAIL_PATH.search(url) for host, url in zip(domains, urls))
+                or re.search(r"(?i)\bsmtps?://", compact)):
             return "scheduled passes do not send messages or mail"
         # The same restrictions apply through the paired Node entry point and the rer command on PATH.
         reports = re.findall(r"""\bbusiness\s+call\s+['"]?session\.report\b['"]?([^;&|\n]*)""", compact)
@@ -399,29 +378,29 @@ class Guard:
                 return rule
         if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(sending):
             return "submit the scheduled report through rer business call so its state can be checked"
-        if (re.search(r"\bbusiness\s+mcp\b|\bmanaged_domain\.py\b", compact)
-                or re.search(r"\bcompany_work\.py\b", compact) and not (bash_read and self.dispatcher_read(command, cwd))):
+        if re.search(r"\bbusiness\s+mcp\b|(?m:^)(?:company_work|managed_domain)\.py\b", acts):
             return "use named rer business calls so the mail guard can check the tool"
-        if ALWAYS_BLOCK.search(compact):
+        if ALWAYS_BLOCK.search(acts):
             return "keep the host's jobs and scheduler outside the pass"
-        for match in SIGNAL.finditer(compact):
-            pids = [w for w in shell_words(match[1]) if not re.fullmatch(r"-(?:s|TERM|KILL|INT|HUP|[0-9]+)|TERM|KILL|INT|HUP|--", w)]
+        for match in SIGNAL.finditer(acts):
+            words = shell_words(match[1])
+            if "-0" in words or words[:2] == ["-s", "0"]:  # a liveness check sends no signal
+                continue
+            pids = [w for w in words if not re.fullmatch(r"-(?:s|TERM|KILL|INT|HUP|[0-9]+)|TERM|KILL|INT|HUP|--", w)]
             agent_pid = int(os.environ.get("MANAGER_RUNNER_PID", "0"))
             if not pids or not all(pid.isdecimal() and own_child(int(pid), agent_pid) for pid in pids):
                 return "signal only a verified exact PID belonging to this pass"
-        urls = re.findall(r"https?://[^\s'\"<>`]+", compact)
-        domains = [hostname(url) for url in urls]
         old_service = any(matches_domain(host, VENDOR_DOMAINS | set(self.config.get("read_only_hosts", []))) for host in domains)
         http_write = bool(HTTP_MUTATION.search(sending))
         if old_service and http_write:
             return "old tools are GET or HEAD only"
-        if OWNER_ACTION.search(compact) and (not urls or http_write):
+        if OWNER_ACTION.search(acts) and (not urls or http_write):
             return "move a live name only with skills/cut-over; leave provider keys and payments to the owner"
-        if re.search(r"\b(?:git\s+(?:-C\s+\S+\s+)?push|gh\s+(?:repo\s+create|release\s+(?:create|upload))|scp|sftp)\b", compact):
+        if re.search(r"(?m)^(?:git\s+(?:-C\s+\S+\s+)?push|gh\s+(?:repo\s+create|release\s+(?:create|upload))|scp|sftp)\b", acts):
             return "keep the company's material in its folder and its existing hosting account"
-        if re.search(r"\b(?:rer\s+business\s+call|curl|wget)\b", compact) and re.search(
+        if re.search(r"(?m)^(?:rer|curl|wget)\b|\bbusiness\s+call\b", acts) and re.search(
             r"(?i)(?:\b(?:invite|notify|send[-_](?:email|sms|message)|password\.(?:set|reset))\b|/(?:invitations|messages|send|notify)(?:/|\s|$))",
-            compact,
+            acts,
         ) and (not urls or http_write):
             return "do not invite, notify, message or change a password"
         if http_write and set(domains) - set(self.config.get("write_hosts", [])) and self.config.get("write_hosts"):
@@ -438,7 +417,7 @@ class Guard:
                 if verb in TREE_VERBS and any(
                     re.search(pattern, w) for w in words[index + 1:] for pattern in self.config.get("protected_tree_patterns", [])
                 ):
-                    return "use exact authorised capture paths; never list, move or remove the protected trees"
+                    return "use exact authorised capture paths; never move or remove the protected trees"
         for invocation, has_tool in release_mutations(compact, HTTP_MUTATION):
             if self.session.startswith("helper-"):
                 return "the manager owns deployments"
@@ -452,26 +431,30 @@ class Guard:
         tool = event.get("tool_name", "")
         payload = event.get("tool_input") or {}
         cwd = self.company / (payload.get("workdir") or payload.get("cwd") or event.get("cwd") or ".")
-        if DOMAIN.search(tool.replace("__", ".")) or (tool.startswith("mcp__") and DOMAIN.search(json.dumps(payload))):
-            return "leave managed domain work to the scheduled manager plan"
         if MESSAGE_TOOLS.search(tool):
             return "scheduled passes do not send messages or mail"
         if tool in {"Bash", "exec_command", "Shell"}:
-            return self.command(payload.get("command") or payload.get("cmd") or "", cwd,
-                                bash_read=tool == "Bash" and payload.keys() == {"command"})
+            return self.command(payload.get("command") or payload.get("cmd") or "", cwd)
         if tool in WRITE_TOOLS:
             paths = [payload.get("file_path") or payload.get("notebook_path") or ""]
             paths += re.findall(r"(?m)^\*\*\* (?:Add|Update|Delete|Move to): (.+)$", payload.get("patch", ""))
             if any(self.protected(p, cwd) or self.sources.denied(p, cwd) for p in paths if p):
                 return "the runner, policy and host owner files are protected"
-        elif self.sources.denied(json.dumps(payload, ensure_ascii=False), cwd):
-            return "use only this Business and its permitted sources"
-        relay = tool.split("__")[-1] == "read_relay" or any(
-            payload.get(field) == "read_relay" for field in ("name", "tool", "tool_name", "method"))
+            return None
+        if tool in READ_TOOLS and self.sources.reads_secret(
+                cwd, payload.get("file_path") or payload.get("notebook_path") or payload.get("path") or ""):
+            return SECRET_RULE
+        names = [tool.replace("__", " "), *(payload.get(f) for f in ("name", "tool", "tool_name", "method"))]
+        call = " ".join(n for n in names if isinstance(n, str))
+        if DOMAIN.search(call.replace(" ", ".")):
+            return "leave managed domain work to the scheduled manager plan"
+        relay = tool.split("__")[-1] == "read_relay" or "read_relay" in names
         if relay and self.sources.excluded_relay(relay_fields(payload)):
             return "use only this Business and its permitted sources"
+        if self.sources.denied(json.dumps(payload, ensure_ascii=False), cwd):
+            return "use only this Business and its permitted sources"
         if tool.startswith("mcp__"):
-            return self.command(tool.replace("__", " ") + " " + json.dumps(payload), cwd, shell=False)
+            return self.command(json.dumps(payload, ensure_ascii=False), cwd, shell=False, acts=call)
         return None
 
 

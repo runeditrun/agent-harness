@@ -341,7 +341,8 @@ def may_run_what_it_writes(commands):
     for index, command in enumerate(commands):
         name, args = command.program()
         written |= {base(word) for operator, word in command.redirects if ">" in operator and not word.value.isdigit()}
-        run |= {base(word) for operator, word in command.redirects if operator in ("<", "<>")}
+        if INTERPRETER.fullmatch(name):  # `sh < file` runs the file; `wc -l < file` only reads it
+            run |= {base(word) for operator, word in command.redirects if operator in ("<", "<>")}
         if name == "tee":
             written |= {base(word) for word in args if not word.value.startswith("-")}
         words = command.words
