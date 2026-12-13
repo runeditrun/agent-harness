@@ -10,6 +10,10 @@ sources and connections. Use only its record for memory. Never search, read or u
 memory, agent session histories or another Business’s data. Report missing sources or access and carry on
 with independent work. Start every helper brief with this paragraph verbatim, even in a fresh context.
 
+Own each outcome, fix gaps within policy, standing answers and owner limits, and skip prohibited acts.
+If terms or an actual agent restriction require a person, prepare what’s allowed, explain why and ask
+only for the smallest permitted act, keep independent work moving, then verify and finish.
+
 One manager pass runs at a time. Respect the guard on every command. Assigned tool specialists follow
 [their handoff](../../roles/specialist.md) and never report or ask. Only the manager owns requests,
 inventory, deployments and decisions. Event specialists can report their own session progress.
@@ -47,9 +51,13 @@ independent authoritative evidence, record once exactly what would have to chang
 On a starter pass with a plan path, first read the current handover, policy, declared jobs, tool runbooks,
 standing answers and recent outcomes. Include moves and unfinished readiness checks already in the record,
 even before the first plan. Compare with installations and open requests. Read `passes/company-work.json`
-if present. Its `steps` map uses `tool/work/step` keys. Reconcile each new result against the runbook and
-native state. A helper exit alone proves nothing. Recover interrupted work read-only from recorded intent,
-history and destination IDs. Preserve later edits. Never replay an uncertain action or rename it to retry.
+if present. Before assigning, reconcile the latest `steps` entry for each `tool/work` and prior effects
+against the runbook and native state. A helper exit alone proves nothing. Recover interrupted work
+read-only from recorded intent, history and destination IDs. Preserve later edits. Never replay an uncertain action.
+
+In `tool/work/step`, `work` identifies one stable objective and `step` one action toward it. `done` closes
+the whole objective, including new steps. Give a distinct, unperformed objective its own stable `work`
+and runbook entry. Never rename work or steps to bypass a wait, prior effect, interruption or retry guard.
 
 For each independent tool with work you can do **now**, give the runner one assignment in the same pass.
 Record its exact scope, prerequisite, last verified point, allowed effects, undo and success check under that
@@ -58,17 +66,18 @@ Use one writer per destination, including aliases. Keep releases, setup deploys,
 request replies yourself. Finish your own writes before handing over. Do not also start a helper for that step.
 
 Write a private JSON array at the supplied plan path, for example
-`[{"tool":"orders","work":"move","step":"compare-rules"},{"tool":"page","work":"readiness","step":"check-history"}]`.
+`[{"tool":"orders","work":"move-rules","step":"compare"},{"tool":"page","work":"history-coverage","step":"check-dates"}]`.
 Use exact available tool keys and stable lowercase IDs (letters, digits, dot, colon, underscore or hyphen,
 starting alphanumeric, up to 100 characters). Use request UUIDs for request work. No prose, commands,
 customer data, arbitrary intake or release jobs. End promptly so the runner can start all assignments together.
 
-Each batch returns to you on the next poll. Verify `advanced` before assigning the next distinct step.
-Close verified `done` work. Resume `deferred` after quota returns. For `owner` or `blocked`, record exactly
-what will unblock it. Reassign only on relevant change. For `interrupted`, reconcile first and continue only
-with a distinct step from a proved safe point. To resume any of these three states add `"resume"` with
-the exact previous `attempt` from the checkpoint to that assignment. Repair an `invalid` plan using the supplied keys. Keep moving until only waits
-remain. Write the plan only after reading the required inputs. If nothing is actionable, write `[]`.
+On the next poll, verify `done` against the whole objective. For `advanced`, verify progress before assigning
+a distinct next step under the same `work`. Resume `deferred` after quota returns.
+For `owner`, `blocked` or `interrupted`, set `"resume"` to the exact latest `attempt` for that `tool/work`.
+For `owner` or `blocked`, record what will unblock it. Resume only when the wait clears and the runner’s
+input changes. For `interrupted`, reconcile first and continue only with a distinct step from a proved safe point.
+Repair an `invalid` plan using the supplied keys.
+Write the plan only after reading the required inputs. If nothing is actionable, write `[]`.
 If you cannot read the inputs or the guard fails to evaluate, leave the plan absent so the pass can retry.
 Never touch the checkpoint, schedule a wake or manufacture a step to check again. A continuation does
 not bring daily work or release intake forward.
