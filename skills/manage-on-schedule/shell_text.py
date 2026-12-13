@@ -458,6 +458,10 @@ def sending_flags(text):
             for word in args:
                 if word.value.startswith("-"):
                     blank += word.literals
+        elif name == "rer":  # rer's --json selects its output format; it is not curl's --json body
+            for word in args:
+                if word.value == "--json":
+                    blank += word.literals
     kept, done = [], 0
     for start, stop in sorted(blank):
         if start >= done:

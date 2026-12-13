@@ -15,9 +15,10 @@ PERSONAL = re.compile(
     r"|(?:MEMORY|MEMORY_SUMMARY)\.md|\.(?:bash|zsh|python)_history|history\.jsonl)\b"
 )
 PATH = re.compile(r"""[^\s"'\x60<>|;&=(),\[\]{}]+""")
+DETACHED = re.compile(r"/(?:operations|record|passes)(?:/[\w.-]+)*")
 OWNER = re.compile(
     r"(?i)\b(?:(?:cloudflare|wrangler|provider|rer|business)[. /_-]+(?:connect|login|sign[-_]?in|authorize|approve)"
-    r"|connect[. /_-]+cloudflare|tool[._-]switch|cutover\.py\s+(?:apply|switch)"
+    r"|connect[. /_-]+cloudflare|business\s+call\s+['\"]?tool[._-]switch|cutover\.py\s+(?:apply|switch)"
     r"|recipients?[._-](?:add|invite)|notifications?[._-](?:send|test)|send[-_.]?(?:notification|test)|test[-_.]?notification)\b"
 )
 
@@ -183,7 +184,12 @@ class Sources:
         return False
 
     def excluded(self, text):
-        if PERSONAL.search(text) or any(item in text for item in self.literals):
+        # A bare record ID is excluded where it is addressed (a path segment or query value), not where a filter names it
+        # to drop it: the limits order that filter, and a text check cannot see an ID read at run time anyway.
+        if PERSONAL.search(text) or any(item in text for item in self.literals if not item.isdigit()):
+            return True
+        if any(re.search(r"(?:/|[?&][\w.\[\]%-]*=(?:[^&#\s'\"]*,)?)" + item + r"(?![\w])", text)
+               for item in self.literals if item.isdigit()):
             return True
         if any(re.search(r"(?<![\w-])" + re.escape(h) + r"(?![\w-])", text) for h in self.hosts):
             return True
@@ -197,7 +203,11 @@ class Sources:
             return True
         local = inspection_operands(text, cwd) if inspection and text == original and cwd == self.company else {}
         # Check the working directory and resolved local operands too, including aliases.
-        words = (local.get(m.start(), m[0]) for m in PATH.finditer(text))
+        # A record suffix glued to an expansion or a concatenation (`${PWD}/operations`, f'{root}/passes', cwd+'/record')
+        # has an unknown prefix, not the root. Judge it as the company's own; `..` and every other check still apply.
+        words = (local.get(m.start(), "." + m[0] if m.start() not in local and DETACHED.fullmatch(m[0])
+                           and text[max(0, m.start() - 2):m.start()].endswith(("}", ")", "+'", '+"')) else m[0])
+                 for m in PATH.finditer(text))
         for word in [str(cwd), *words]:
             word = word.lstrip("@")
             if not word or "://" in word or len(word) > 4096:

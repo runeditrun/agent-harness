@@ -1,7 +1,8 @@
-"""PreToolUse guard for a scheduled manager. Denials log the rule, never tool input."""
+"""PreToolUse guard for a scheduled manager. Denials log the rule and the redacted input."""
 
 from datetime import datetime, timezone
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -48,6 +49,29 @@ SHELL_DELIMITERS = re.compile(r"[;&|\x60\n()]")
 SIGNAL = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?kill\s+([^;&|)`\n]+)")
 ALWAYS_BLOCK = re.compile(r"(?:^|[\s;&|(`])(?:[^\s;&|(`]+/)?(?:pkill|killall|osascript|launchctl|crontab)\s")
 SECRET_NAMES = re.compile(r"\b(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\b")
+# Mask before JSON encoding. Quoted or escaped values inside a command can contain
+# whitespace and delimiters, so keep only the command prefix at a credential.
+CREDENTIAL = r"(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|authorization|cookie|credential)"
+SENSITIVE = re.compile(CREDENTIAL, re.I)
+REDACT = re.compile(
+    rf"""(?i)\b(?:bearer|basic)\s+|\b[\w-]*{CREDENTIAL}[\w-]*[\\"']*\s*[=:]"""
+    rf"""|--[\w-]*{CREDENTIAL}[\w-]*\s+|(?<!\S)(?:-u|--user[=\s])|://[^/\s@]+@|-----BEGIN [^\n]*PRIVATE KEY"""
+)
+OPAQUE = re.compile(r"[A-Za-z0-9+/_=-]{40,}")
+
+
+def masked(value):
+    if isinstance(value, dict):
+        return {masked(k): "<redacted>" if SENSITIVE.search(k) else masked(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [masked(v) for v in value]
+    if isinstance(value, str):
+        if match := REDACT.search(value):
+            value = value[:match.start()] + "<redacted>"
+        return OPAQUE.sub("<redacted>", value)
+    return value
+
+
 REDIRECT = re.compile(r"(?<![<>])>>?\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|]+))")
 FILE_VERBS = {"cp", "mv", "rm", "rmdir", "ln", "mkdir", "touch", "tee", "truncate", "chmod", "chown", "patch"}
 TREE_VERBS = {"ls", "find", "rg", "grep", "du", "tree", "mv", "rm", "rmdir", "rsync"}
@@ -425,8 +449,20 @@ def main():
         denial = 2
         rule = "the pass policy could not check this action"
     if rule:
-        with (Path(company) / "passes/guard.log").open("a", encoding="utf-8") as log:
-            print(json.dumps({"pass": session, "blocked": rule}), file=log)
+        # Keep the refused input, redacted, so the next refusal can be replayed offline against this guard.
+        try:
+            payload = event.get("tool_input") or {}
+            raw = json.dumps(payload, ensure_ascii=False)
+            entry = {"tool": masked(event.get("tool_name", "")), "sha256": hashlib.sha256(raw.encode()).hexdigest(),
+                     "input": json.dumps(masked(payload), ensure_ascii=False)[:4000]}
+        except (NameError, AttributeError, TypeError, ValueError, RecursionError):
+            entry = {}
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
+        fd = os.open(Path(company) / "passes/guard.log", flags, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as log:
+            os.fchmod(log.fileno(), 0o600)
+            print(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "pass": session,
+                              "blocked": rule, **entry}, ensure_ascii=False), file=log)
         print(f"Manager scope: {rule}.", file=sys.stderr)
         return denial
     return 0

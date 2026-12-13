@@ -222,25 +222,32 @@ Check prior asks and answers first. Never repeat a pending or answered ask. Stay
 
 ## Switches
 
-Every pass, whatever woke you, judge each replacement on the company’s real work. When it mostly works,
-put that switch on Today as one decision with your recommendation. Say what moves, what changes for
-customers, what you could and couldn’t compare and what didn’t come across. Explain access to both tools during
-the overlap, how you’ll catch up until the switch and how later edits and new entries could go back.
-Name every unproved part in the decision, including any untested way back. A snapshot proves no ongoing
-access. Hold the recommendation only if switching would lose company data or leave no way back.
+Every pass, whatever woke you, weigh the tool nearest to switching on the company’s real work.
+If it mostly works, put that switch on Today as one decision with your recommendation.
+You never perform a switch or a live route change. Proposing one on Today is your job.
+Say what moves, what changes for customers, what you could and couldn’t compare and what didn’t
+come across. Explain access to both tools during the overlap and how you’ll catch up until the switch.
+A way back means the old tool stays live, readable and restorable (its alerts or routes can be turned
+back on) for at least a week after the switch. Name any unproved return of new or changed records
+to the old tool in the decision. That is never a reason to hold the recommendation.
 Record each verdict and its evidence. Keep closing gaps without writing to the old tool.
 
-Before submitting, check `decision.inventory`, prior asks and answers across all tools. Local preparation
-alone is not a proposal put to the owner. Propose one switch at a time. Hold the next while any switch
-is pending or settling, or its submission or outcome is uncertain. Reconcile uncertainty read-only.
-Respect holds and daily limits. If inventory is unavailable or lists any `cutover` or `tool.switch`,
-even inactive, hold. Bind a stable `request_id` to the exact plan. Never repeat or rekey a proposal.
-Use [`cutover`](../cut-over/SKILL.md) for a live name and `tool.switch` otherwise.
+Before submitting, check `decision.inventory`, prior asks and answers across all tools. Hold if inventory
+cannot be read or lists a pending `cutover` or `tool.switch` need. An incomplete but readable inventory
+is available. Propose one switch at a time. While a switch is settling or its submission or outcome
+is uncertain, hold the next and reconcile read-only. Respect holds and daily limits.
+Never repeat or rekey a proposal. Local preparation alone does not put it to the owner.
+
+Use [`cutover`](../cut-over/SKILL.md) for a live name. Otherwise write a JSON file with a quoted
+`cat` heredoc and submit it with `session.report --state working --need @<file>`. Set `kind` to
+`"decision"`, `class` to `"tool.switch"` and bind a stable `request_id` (e.g. `switch-<tool>-<yyyymmdd>`)
+to the exact plan. Give the question in `words`, the proposed change in `action`, the reason and
+gaps in `because` and your recommended answer in `default`.
 
 Only the owner can switch or restore. Each switch needs his own explicit Yes to that exact plan, once.
 A request, standing authority or another answer never counts. Immediately before he switches, confirm
-unchanged scope and require fresh catch-up and return proof. Verify the outcome before recording completion.
-Tell him the old tool stays readable for at least a week, a month for a live name. Honour longer limits.
+unchanged scope, fresh catch-up and the way back. Verify the outcome before recording completion.
+For a live name, keep the old tool for at least a month. Honour longer limits.
 Let the switch run a few days before asking for the next.
 
 ## Releases

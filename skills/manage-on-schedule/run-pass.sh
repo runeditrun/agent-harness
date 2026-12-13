@@ -119,7 +119,10 @@ else
   prompt="Run one scheduled manager pass for $company. Read pack/AGENTS.md, pack/roles/company-manager.md and
 pack/skills/manage-on-schedule/SKILL.md. The company record is $record. Use pass id $pass_id.
 If $record/manager-jobs.md exists, read it on its own through the end at the start of this pass.
-Take up each open job and record its outcome or wait as the scheduled skill says, whatever woke you."
+Take up each open job and record its outcome or wait as the scheduled skill says, whatever woke you.
+Do first work and weigh the tool nearest to switching every pass, even after today’s entry.
+When it mostly works, recommend one switch on Today under the scheduled skill’s Switches section.
+Keep sign-in links out of the report. Never perform a switch or change a live route."
   if [ "$launcher_ready" != yes ]; then
     prompt+=$'\n'"Tool releases, including fault fixes, wait until the starter verifies the company launcher is current. Leave release decisions open and carry on with company work."
   elif [ "$release_intake" = daily ]; then
