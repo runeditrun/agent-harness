@@ -34,36 +34,84 @@ def active(record, session):
     return reply.get("stopped") is False and "code" not in reply and "status" not in reply
 
 
+def refusal(item, old, prior, scope):
+    # The exact step is permanent. A hold covers the whole work until its latest attempt is reconciled.
+    if old and old["state"] in ("advanced", "done"):
+        return f"Already {old['state']}. Verify the recorded step."
+    if old and old["state"] == "interrupted":
+        return "Never repeat an interrupted step. Reconcile its effect read-only."
+    if old and old is not prior:
+        return "Superseded attempt. Reconcile the latest step before planning more work."
+    if "resume" in item and (not prior or not prior.get("attempt") or item["resume"] != prior["attempt"]):
+        return "Stale resume. Check the latest attempt."
+    if not prior or prior["state"] in ("advanced", "done"):
+        return
+    status = prior["state"]
+    if status == "deferred":
+        if not old:
+            return "Resume the deferred step after quota returns."
+    elif status in ("owner", "blocked", "interrupted"):
+        if "resume" not in item:
+            return f"Work is {status}. Reconcile first and name the latest attempt in resume."
+        if status != "interrupted" and (prior["change"] == scope["change"] or prior["change"] in scope["unchanged"]
+                                        or prior.get("business") == scope["business"]):
+            return "Wait for the Business input to change and the hold to clear."
+    else:
+        return "Unresolved attempt. Check its status before continuing."
+
+
 def assignments(plan, scope, history):
+    batch, skipped = {}, []
     taken = set()
     latest = {key.rsplit("/", 1)[0]: value for key, value in history.items()}
-    for item in plan:
+    for index, item in enumerate(plan):
         if not isinstance(item, dict) or set(item) - {"resume"} != {"tool", "work", "step"}:
-            raise ValueError
+            raise ValueError(index)
         tool, work, step = item["tool"], item["work"], item["step"]
         if tool not in scope["tools"] or not all(isinstance(v, str) and ID.fullmatch(v) for v in (work, step)):
-            raise ValueError
+            raise ValueError(index)
         key = f"{tool}/{work}/{step}"
-        if tool in taken:
-            continue
-        old = history.get(key)
-        if old and old["state"] in ("advanced", "done", "interrupted"):
-            continue
-        # A different step name cannot reopen finished or waiting work. An unrelated
-        # wake alone cannot retry a wait. The manager must name the reconciled attempt.
-        prior = latest.get(f"{tool}/{work}")
-        if "resume" in item and (not prior or item["resume"] != prior["attempt"]):
-            continue
-        if prior:
-            if prior["state"] == "done":
-                continue
-            if prior["state"] in ("owner", "blocked", "interrupted"):
-                if "resume" not in item:
-                    continue
-                if prior["state"] != "interrupted" and prior["change"] == scope["change"]:
-                    continue
-        taken.add(tool)
-        yield key, item
+        reason = refusal(item, history.get(key), latest.get(f"{tool}/{work}"), scope)
+        if key in batch:
+            reason = "Duplicate in this plan. Check the single result."
+        elif not reason and tool in taken:
+            reason = "One writer per tool. Recheck and plan this step after the current result."
+        if reason:
+            skipped.append({"key": key, "reason": reason})
+        else:
+            taken.add(tool)
+            batch[key] = item
+    return batch, skipped
+
+
+def read_plan(plan):
+    items = json.loads(plan.read_text())
+    if not isinstance(items, list):
+        raise ValueError
+    return items
+
+
+def stranded():
+    # The last handoff supersedes older ones, including an explicit []. It is a lead
+    # for a fresh manager review only. Never run an assignment from an archived file.
+    name = max((p.name for p in PASSES.iterdir() if re.fullmatch(
+        r"manager-\d{8}T\d{6}Z-[0-9a-f]{32}\.plan\.json", p.name)), default=None)
+    if not name:
+        return
+    plan = PASSES / name
+    if plan.is_symlink() or not plan.is_file():
+        return
+    scope = json.loads(os.environ["RER_COMPANY_WORK"])
+    history = json.loads(STATE.read_text())["steps"]
+    try:
+        items = read_plan(plan)
+        if {"managed_domain": "check"} in items:
+            items.remove({"managed_domain": "check"})
+        batch, _ = assignments(items, scope, history)
+    except (ValueError, RecursionError):
+        return
+    if batch:
+        print(name)
 
 
 def specialist(record, item, attempt):
@@ -96,20 +144,24 @@ def dispatch(plan, record, session):
     # An empty review is explicit. Never infer one from a missing handoff or an unreadable Business.
     if plan.is_symlink() or not plan.is_file():
         sys.exit(1)
-    items = json.loads(plan.read_text())
-    if not isinstance(items, list) or not active(record, session):
+    if not active(record, session):
         sys.exit(1)
     try:
+        items = read_plan(plan)
         domain = {"managed_domain": "check"}
         requested = domain in items
         if requested:
             items.remove(domain)
-        batch = dict(assignments(items, scope, history))
-    except (ValueError, TypeError):
+        batch, skipped = assignments(items, scope, history)
+    except (ValueError, RecursionError) as error:
         # Give the manager one opportunity to repair an invalid handoff, never poll a model for it.
         if state.get("invalid") != scope["change"]:
             state.update(invalid=scope["change"], revision=uuid.uuid4().hex)
-            save(state)
+        refusal = {"reason": "Invalid plan. No steps ran. Supply a JSON array with valid tool, work and step IDs."}
+        if error.args and isinstance(error.args[0], int):
+            refusal["assignment_index"] = error.args[0]
+        state.update(plan=plan.name, skipped=[refusal])
+        save(state)
         return
     if "domain" in scope:
         sys.path.insert(0, str(HERE))
@@ -117,13 +169,27 @@ def dispatch(plan, record, session):
         reconcile(scope["domain"], session, Path(record), requested)
         if batch and not active(record, session):
             sys.exit(1)
+    if requested and "domain" not in scope:
+        skipped.append({"key": "managed_domain", "reason": "Wait for the managed domain owner answer."})
+    if not batch and not skipped and not state.get("skipped"):
+        return
+    # Bound even a manager inventing fresh steps on every result. Only consecutive
+    # result passes with unchanged Business input share the allowance.
+    rounds = state.get("rounds", 0) if scope["continuing"] and state.get("cycle") == scope["business"] else 0
+    if rounds >= 8:
+        skipped.extend({"key": key, "reason": "Continue on changed Business input or the next daily pass."}
+                       for key in batch)
+        batch.clear()
+    state.update(plan=plan.name, skipped=skipped)
     if not batch:
+        save(state)
         return
     state.pop("invalid", None)
-    state["revision"] = uuid.uuid4().hex
+    state.update(revision=uuid.uuid4().hex, cycle=scope["business"], rounds=rounds + 1)
     for key in batch:
         history.pop(key, None)  # retain latest attempt order for each tool and work
-        history[key] = {"attempt": "helper-" + uuid.uuid4().hex, "change": scope["change"], "state": "interrupted"}
+        history[key] = {"attempt": "helper-" + uuid.uuid4().hex, "change": scope["change"],
+                        "business": scope["business"], "state": "interrupted"}
     # An abrupt exit leaves a reconciliation request, never an instruction to repeat an effect.
     save(state)
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
@@ -137,4 +203,7 @@ def dispatch(plan, record, session):
 
 
 if __name__ == "__main__":
-    dispatch(Path(sys.argv[1]), sys.argv[2], sys.argv[3])
+    if sys.argv[1:] == ["--stranded"]:
+        stranded()
+    else:
+        dispatch(Path(sys.argv[1]), sys.argv[2], sys.argv[3])

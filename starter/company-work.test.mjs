@@ -25,6 +25,12 @@ if (plan) {
  const steps = existsSync('passes/company-work.json') ? JSON.parse(readFileSync('passes/company-work.json')).steps : {};
  if (handover.decision_answers) all.find(row => row.tool === 'billing').resume = steps['billing/move/stage'].attempt;
  if (steps['orders/move/stage']) all.push({tool:'orders', work:'move', step:'verify'});
+ if (existsSync('follow-up')) {
+   const next = {tool:'page', work:'move', step:'preview'};
+   all.push(next, next, {...next, step:'check'});
+   all.push({tool:'status', work:'move', step:'renamed'});
+   if (!handover.decision_answers) all.push({tool:'billing', work:'move', step:'renamed', resume:steps['billing/move/stage'].attempt});
+ }
  if (handover.jobs) all.unshift({tool:'orders', work:'review', step:'inspect'});
  writeFileSync(plan, JSON.stringify([...all, all[0]]));
 } else {
@@ -135,6 +141,32 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  await stop();
  await assert.rejects(stat(path('checked')), { code:'ENOENT' });
  await assert.rejects(stat(path('work/rer-update')), { code:'ENOENT' });
+ // Upgrade an idle installation. The old runner finished stage, silently dropped preview,
+ // and acknowledged every result. Only that unattempted plan can wake this manager.
+ const snapshot = await json('starter-wakes.json');
+ delete snapshot.company.reviewed;
+ await write('starter-wakes.json', JSON.stringify(snapshot));
+ const { steps, revision, plan } = await json('passes/company-work.json');
+ for (const row of Object.values(steps)) delete row.business;
+ await write('passes/company-work.json', JSON.stringify({ steps, revision }));
+ const follow = { tool:'page', work:'move', step:'preview' };
+ await write('passes/' + plan, JSON.stringify([follow]));
+ await write('follow-up', '');
+ start();
+ await until(async () => (await starts()).includes('page/move/check'));
+ await settled();
+ await stop();
+ const results = await json('passes/company-work.json');
+ assert.equal(results.steps['page/move/preview'].state, 'done');
+ assert.equal(results.steps['page/move/check'].state, 'done');
+ assert.ok(results.skipped.some(row => row.key === 'billing/move/renamed' && row.reason));
+ assert.ok(results.skipped.some(row => row.key === 'status/move/renamed' && row.reason));
+ assert.deepEqual((await starts()).slice(6), ['page/move/preview','page/move/check']);
+ assert.equal((await read('managers')).length, 6);
+ start();
+ await settled();
+ await stop();
+ assert.equal((await read('managers')).length, 6);
  // An owner answer resumes the tool immediately, without taking the newer launcher between daily passes.
  handover.decision_answers = [{id: 1, answer: 'yes', answered_by: {id: 'owner'}}];
  handover.wake = [{reason:'owner_answer', at:new Date().toISOString()}];

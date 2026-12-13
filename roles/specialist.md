@@ -13,9 +13,10 @@ action and any wait in your own tool’s runbook. Commit only that path. No othe
 releases, deployments, switches, reports, decisions, accounts or replies. The manager handles those.
 
 Return one private JSON object at the given path, for example `{"state":"advanced"}`. Use `advanced` for
-verified progress when the same `work` has a distinct next step. Use `done` only after verifying the whole
-objective. It closes every step under that `tool/work`. Use `blocked` for an external wait or `owner`
-for the owner’s part. If an effect is uncertain leave the result absent for reconciliation.
+verified progress and `done` for a verified, completed assignment. Both retire this exact `tool/work/step`.
+Leave any distinct next step to the manager. Record a denied operation, scope and exact safe refusal in
+the runbook for the manager to report. Never request access yourself. Use `blocked` for an external wait
+or `owner` for the owner’s part. If an effect is uncertain leave the result absent for reconciliation.
 End here.
 
 **Event session.** The starter wakes you with a tool's event (a check down, an incident opened or its source recovered, a new or

@@ -1,6 +1,9 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const rows = value => Array.isArray(value) ? value : [];
@@ -60,23 +63,49 @@ export async function companyWork(folder, record, handover, apps, previous, next
  const sources = digest([books, grants, jobs, rows(handover.decision_answers).map(digest).sort(), handover.move_guidance]);
  const input = { sources, books, revision, inventory: apps ? digest(inventory) : previous?.company?.inventory,
   result: state?.revision };
+ let continuing = false;
  if (previous?.company || declared || state) {
   next.company = input;
   if (previous && !previous.company) reasons.push('Reconcile existing Business work and tool runbooks');
   else if (previous?.company) {
    if (sources !== previous.company.sources || input.inventory !== previous.company.inventory)
     reasons.push('Business work or installations changed');
-   if (input.result !== previous.company.result) reasons.push('Reconcile specialist results and continue open Business work');
+   if (input.result !== previous.company.result) {
+    continuing = !reasons.length;
+    reasons.push('Reconcile specialist results and continue open Business work. Check steps and skipped in passes/company-work.json');
+   }
   }
  }
  // Bind blocked work to real changes, never the passage of time or a specialist's own report.
  const answers = rows(handover.wake).filter(row => row.reason === 'owner_answer' ||
   (row.reason === 'new_work' && !Object.hasOwn(handover, 'independent_new_work_at')));
- const progress = Object.entries(state?.steps ?? {}).filter(([, step]) => ['done', 'advanced'].includes(step.state))
-  .map(([id]) => id).sort();
- const change = digest([sources, progress, input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
+ const inputs = [input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
   requests, next.health, next.closedDoors, handover.independent_new_work_at,
-  answers.map(row => row.at).sort()]);
+  answers.map(row => row.at).sort()];
+ // Installed attempts include progress in change. Compare old holds against progress
+ // *before* their batch, so a sibling success alone cannot appear to be an answer.
+ const steps = Object.entries(state?.steps ?? {});
+ const holds = new Set(steps.filter(([, row]) => !row.business && ['blocked', 'owner'].includes(row.state))
+  .map(([, row]) => row.change));
+ const progress = [], unchanged = [];
+ const change = () => digest([sources, progress.sort(), ...inputs]);
+ for (const [id, row] of steps) {
+  if (holds.delete(row.change) && row.change === change()) unchanged.push(row.change);
+  if (['done', 'advanced'].includes(row.state)) progress.push(id);
+ }
+ const scope = { tools, change: change(), unchanged, business: digest([sources, ...inputs]), continuing };
+ // Older dispatchers could drop a successor without changing the result cursor.
+ // Use the same admission rules once, before acknowledging the upgrade in the normal snapshot.
+ if (next.company) {
+  input.reviewed = true;
+  if (state && !state.plan && !previous?.company?.reviewed) {
+   const runner = fileURLToPath(new URL('../skills/manage-on-schedule/company_work.py', import.meta.url));
+   const { stdout } = await promisify(execFile)('python3', ['-IB', runner, '--stranded'], {
+    cwd: folder, timeout: 10_000, env: { ...process.env, RER_COMPANY_WORK: JSON.stringify(scope) },
+   });
+   if (stdout.trim()) reasons.push(`Reconcile unattempted work in passes/${stdout.trim()} against current inputs and replan only safe unfinished steps`);
+  }
+ }
  // Connect advances only owner_answer. A pre-upgrade starter may already have
  // acknowledged it, including during setup. Discover that work once independently.
  const at = rows(handover.wake).find(row => row.reason === 'owner_answer')?.at;
@@ -90,7 +119,7 @@ export async function companyWork(folder, record, handover, apps, previous, next
   const [grant] = live;
   const pairing = live.length === 1 && grant.state === 'approved' && grant.transport === 'managed_proxy'
     ? digest([grant.id, grant.executor_id, grant.account_id, grant.permissions]) : null;
-  return { tools, change, domain: { at, site, pairing, input: next.domain, day: next.dailyAt } };
+  return { ...scope, domain: { at, site, pairing, input: next.domain, day: next.dailyAt } };
  }
- return { tools, change };
+ return scope;
 }
