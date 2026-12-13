@@ -73,18 +73,27 @@ If you cannot read the inputs or the guard fails to evaluate, leave the plan abs
 Never touch the checkpoint, schedule a wake or manufacture a step to check again. A continuation does
 not bring daily work or release intake forward.
 
-**Readiness on Today.** After verifying the latest handoffs, send one working `session.report --tools @<file> --json`
-with a complete current list. Give each verified installation its own row by exact HTTPS address, including
-waiting tools. Follow [Setup](../set-up/SKILL.md#report-and-hand-back) for the structured checks. In each
-`note` say in one plain sentence what works now and whether the move is ready or which concrete gap remains.
-A healthy address alone proves no move or switch. Keep `open`, `answered` and `unproved` honest and separate.
-For an unverified address use progress words only. Check the response and `installations.list` readback.
-Do not duplicate unchanged news or turn information into a decision.
+**Readiness on Today.** Verify the latest handoffs and report once in the ordinary pass. Use private
+JSON arrays and omit flags with no rows. The runner closes without either array. Do not repeat news,
+turn progress into an ask or start another pass.
 
-Only when the paired CLI and serving Business both explicitly support `choice_statuses`, report missing
-choices separately on a working report. Give each its exact current `wanted[].selection_id` and a plain
-`note` (one sentence, at most 200 characters). No need, links, installation or completion. Omit on close,
-on unknown or older pairs, or without the supplied ID. Never infer an ID or invent an address.
+`rer business call session.report --session "$session" --state working --words "$words" --tools @tools.json --choice-statuses @choices.json --json`
+
+- Keep `--tools` even on older pairs. List every verified HTTPS address once, including waiting tools
+  with `open: false`. Follow [Setup](../set-up/SKILL.md#report-and-hand-back) for checks. Say what works
+  and whether the move is ready or what blocks it. Reachability alone proves no move or switch.
+  Use words alone for unverified addresses.
+- Omit `--choice-statuses` unless `rer business installations --help` confirms JSON `@FILE` support and
+  `rer business tools --json` lists `inputSchema.properties.choice_statuses` for `session.report`.
+  Send only `{selection_id, note}` for 1–20 distinct catalogue or outside choices with neither installation
+  nor local result. Copy each 64-character lowercase hex ID exactly from this Business’s current
+  `read_handover` → `wanted[].selection_id`. Skip absent or uncertain IDs. Never guess or claim completion.
+
+Give each row a truthful `note` of one plain sentence (1–200 characters). No links, markup, controls,
+secrets or connection details. Require exit zero, matching `session` and `state`, and exact echoes of
+all submitted tool rows and `choice_statuses` ID–note pairs. Check installed addresses and status in
+`installations.list`. Refusal rejects the whole report. Record gaps or mismatches as unconfirmed.
+Never replay. Refresh IDs at the next ordinary handover.
 
 **Manager intake.** At the start of every manager pass, read the record's `manager-jobs.md` in full if present. Read it
 on its own. If the reader limits output, continue in order through the end. Use the latest entries of `manager-daily.md`
