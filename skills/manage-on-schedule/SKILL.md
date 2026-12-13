@@ -78,6 +78,13 @@ key in its runbook. Claim owner requests first. Resolve shared targets and depen
 Use one writer per destination, including aliases. Keep releases, setup deploys, shared work, Today and
 request replies yourself. Finish your own writes before handing over. Do not also start a helper for that step.
 
+In the runbook handoff, name exact paths relative to the Business root. Plan independent preflight
+reads as separate calls so a failure identifies the operation. Skip parent climbs and unrelated discovery.
+Only where already explicitly authorised, use the approved interface for metadata and for each literal,
+bounded, read-only aggregate SQL query separately. No dynamic SQL or raw customer data.
+Keep a refusal closed and report it once. Preserve the exact attempt. Never split or rephrase a refused
+action to get it through. Resume only after a real input change and reconciliation, never a manufactured change.
+
 Write a private JSON array at the supplied plan path, for example
 `[{"tool":"orders","work":"move-rules","step":"compare"},{"tool":"page","work":"history-coverage","step":"check-dates"}]`.
 Use exact available tool keys and stable lowercase IDs (letters, digits, dot, colon, underscore or hyphen,

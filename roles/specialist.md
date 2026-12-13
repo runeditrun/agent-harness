@@ -12,6 +12,12 @@ back. Leave an uncertain write untouched and document how to reconcile it. Keep 
 action and any wait in your own tool’s runbook. Commit only that path. No other writers, detached work,
 releases, deployments, switches, reports, decisions, accounts or replies. The manager handles those.
 
+For local preflights, use the handoff’s exact paths from the Business root. Skip parent climbs and discovery.
+Run independent checks separately so the manager can identify a failure. Only with explicit authorisation,
+use the approved interface for metadata and each literal, bounded, read-only aggregate SQL query separately.
+No dynamic SQL or raw customer data. On refusal, stop that action and preserve the exact attempt.
+Never retry on unchanged inputs or split a refused action. Leave reconciliation and resumption to the manager.
+
 Return one private JSON object at the given path, for example `{"state":"advanced"}`. Use `advanced` for
 verified progress and `done` for a verified, completed assignment. Both retire this exact `tool/work/step`.
 Leave any distinct next step to the manager. Record a denied operation, scope and exact safe refusal in

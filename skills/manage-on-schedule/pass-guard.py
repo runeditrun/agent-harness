@@ -322,7 +322,42 @@ class Guard:
                 or inside(path, shared_host) and not inside(path, self.company)
                 or any(inside(path, p.resolve()) for p in paths))
 
-    def command(self, command, cwd, *, shell=True, domain_step=None):
+    def dispatcher_read(self, command, cwd):
+        """Only literal manager inspections of this pack's dispatcher, optionally beside its local records."""
+        if cwd != self.company or not re.fullmatch(r"manager-[0-9]{8}T[0-9]{6}Z", self.session):
+            return False
+        relative = "skills/manage-on-schedule/company_work.py"
+        source = "pack/" + relative
+        script = Path(__file__).resolve().with_name("company_work.py")
+        if (script != cwd / ".rer/agent-harness" / relative or (cwd / source).resolve() != script
+                or not script.is_file() or script.stat().st_nlink != 1):
+            return False
+        # Match the original shell text, never the version with search patterns or comments blanked.
+        inspected = False
+        for part in command.split(";"):
+            part = part.strip(" \t")
+            if (re.fullmatch(r"grep -[inE]+ '[a-zA-Z0-9_][a-zA-Z0-9_| .-]*' " + re.escape(source), part)
+                    or re.fullmatch("cat " + re.escape(source) + r" *\| *head -[0-9]+", part)):
+                inspected = True
+                continue
+            if re.fullmatch(r"cat operations/tools/[a-zA-Z0-9_-]+\.md", part):
+                path = cwd / part[4:]
+            elif match := re.fullmatch(r"cat passes/(manager-[0-9]{8}T[0-9]{6}Z)-\*\.plan\.json", part):
+                if match[1] >= self.session or (cwd / "passes").resolve() != cwd / "passes":
+                    return False
+                plans = list(cwd.glob(part[4:]))
+                if len(plans) != 1 or not re.fullmatch(
+                        re.escape(match[1]) + r"-[0-9a-f]{32}\.plan\.json", plans[0].name):
+                    return False
+                path = plans[0]
+            else:
+                return False
+            if (path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1
+                    or self.protected(str(path), cwd) or self.sources.denied(str(path), cwd)):
+                return False
+        return inspected
+
+    def command(self, command, cwd, *, shell=True, domain_step=None, bash_read=False):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
         if (self.sources.denied(compact, cwd, inspection=shell and compact == command)
@@ -364,7 +399,8 @@ class Guard:
                 return rule
         if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(sending):
             return "submit the scheduled report through rer business call so its state can be checked"
-        if re.search(r"\bbusiness\s+mcp\b|\b(?:company_work|managed_domain)\.py\b", compact):
+        if (re.search(r"\bbusiness\s+mcp\b|\bmanaged_domain\.py\b", compact)
+                or re.search(r"\bcompany_work\.py\b", compact) and not (bash_read and self.dispatcher_read(command, cwd))):
             return "use named rer business calls so the mail guard can check the tool"
         if ALWAYS_BLOCK.search(compact):
             return "keep the host's jobs and scheduler outside the pass"
@@ -421,7 +457,8 @@ class Guard:
         if MESSAGE_TOOLS.search(tool):
             return "scheduled passes do not send messages or mail"
         if tool in {"Bash", "exec_command", "Shell"}:
-            return self.command(payload.get("command") or payload.get("cmd") or "", cwd)
+            return self.command(payload.get("command") or payload.get("cmd") or "", cwd,
+                                bash_read=tool == "Bash" and payload.keys() == {"command"})
         if tool in WRITE_TOOLS:
             paths = [payload.get("file_path") or payload.get("notebook_path") or ""]
             paths += re.findall(r"(?m)^\*\*\* (?:Add|Update|Delete|Move to): (.+)$", payload.get("patch", ""))
