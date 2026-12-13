@@ -56,6 +56,6 @@ Note the source cursor, destination IDs and applied changes without customer dat
 Give the manager a separate readiness verdict and next executable step for this tool. Keep each
 independent move going now through the scheduled assignments. Resume waits when access arrives.
 Until switch, catch up from that point each pass. Recheck rules, removals and consent.
-Follow [Switches](../manage-on-schedule/SKILL.md#switches) for one decision when ready and old-tool retention.
-Reconcile again before acting on that exact Yes. Hold a changed plan. After switch, work from the
+Follow [Switches](../manage-on-schedule/SKILL.md#switches) for the proposal and old-tool retention.
+Reconcile again before the owner switches on his exact Yes. Hold a changed plan. After switch, work from the
 destination and check for stragglers without replaying old work.

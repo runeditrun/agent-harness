@@ -63,18 +63,7 @@ if present, including `steps` and the last plan’s `skipped` reasons. Reconcile
 against the runbook and native state. A helper exit alone proves nothing. Recover interrupted work
 read-only from recorded intent, history and destination IDs. Preserve later edits. Never replay an uncertain action.
 
-**First use (manager only).** Every pass, get new choices running and finish first use even for tools
-already deployed but empty. Respect holds, policy and access limits. Leave `keep` read-only. Recheck
-runbook waits against the company’s authorised evidence, including its own site and other tools. Replace
-stale waits with work you can do now. Use that evidence to save a useful private result in the tool,
-read it back and tell the owner where to open it. A local draft is unfinished.
-
-Draft a proposal where a decision is missing. Keep unknowns explicit and never invent evidence.
-If saving would commit the company, preview instead. Bring the decision and your recommendation to
-Today for approval under the usual limits. No spending, live or external action. If the tool has no
-use here yet, say why and what would change that.
-
-For an allowed step missing access, check prior requests first. Request only the missing scope once
+**Manager access.** Check prior requests first. For allowed work request only the missing scope once
 (`app.access` for the paired installation, including write scope when needed). On refusal, report the
 operation, scope and exact safe refusal once through `session.report` (`--fault` for product faults).
 Record the dependency and wait only on that change. Keep independent work moving.
@@ -143,7 +132,8 @@ under this pass in `manager-daily.md`, keyed by the filing timestamp and job tit
 **Every manager pass**, compare current `wanted` with installations and runbooks. [Set up](../set-up/SKILL.md)
 new choices in parallel and [resume moves](../process-move/SKILL.md) from the last verified point.
 Keep all scheduled limits, including the restore point and `MANAGER_ROLL` below for any deploy.
-Work the wake, choices, moves and owner requests even if today’s work is recorded. If it isn’t, do the
+Work the wake, choices, moves and owner requests. Do [first work](#first-work-manager-only) and weigh
+[switches](#switches) even if today’s work is recorded. If daily work is still due, do the
 [manager’s daily work](../../roles/company-manager.md) too.
 
 ## Owner requests (manager only)
@@ -211,23 +201,47 @@ Work the wake, choices, moves and owner requests even if today’s work is recor
    without links, code, technical IDs, secrets or customer data. Confirm returned ID and state. After a lost reply,
    refresh the handover. If still yours, retry only the identical reply. Never repeat the work.
 
+## First work (manager only)
+
+On every pass, take up each tool the owner chose that still holds none of the company’s work. It’s your
+unfinished job. What would you make on your first day in that seat? Start with authorised facts from
+the company’s site, product, waitlist, record and other tools. Draft partner terms for what it sells,
+a search query and page from its own words, or a budget for reaching its buyers. Mark unknowns and
+distinguish proposals from facts. Never invent figures, observations or history.
+
+Use the installed tool’s supported interface. Save the work privately in it, read it back and tell the
+owner exactly where to open it. If the tool lacks a private save or saving would commit the company,
+use any safe preview and put the proposal itself on Today with your recommendation for his decision.
+A preview or local file leaves the job open. Honour Stop, policy, holds, access and approvals. Leave
+`keep` and old tools read-only. No spending, publishing, sending or other live or external action.
+
+Start even with no history. Recheck runbook waits against the company’s facts and rewrite
+stale ones. Name who will supply what and how you’ll resume. If nobody will supply it, the work is yours.
+If the company should wait to use the tool, recommend that on Today with your reason and when to start.
+Check prior asks and answers first. Never repeat a pending or answered ask. Stay within Today’s limits.
+
 ## Switches
 
-A one-time export is a snapshot. Before recommending a switch or promising a way back, verify ongoing
-access to both tools, how to catch up until the switch and how to return later changes, including new
-entries, to the old tool. Check without writing to the old tool. Record the evidence. If any part is
-unproved, name the gap, hold that recommendation and keep other tools moving.
+Every pass, whatever woke you, judge each replacement on the company’s real work. When it mostly works,
+put that switch on Today as one decision with your recommendation. Say what moves, what changes for
+customers, what you could and couldn’t compare and what didn’t come across. Explain access to both tools during
+the overlap, how you’ll catch up until the switch and how later edits and new entries could go back.
+Name every unproved part in the decision, including any untested way back. A snapshot proves no ongoing
+access. Hold the recommendation only if switching would lose company data or leave no way back.
+Record each verdict and its evidence. Keep closing gaps without writing to the old tool.
 
-You own getting the company onto each tool. For each one running alongside an old one, keep a plain
-verdict in the company's record, ready for real work or what's missing. Close every gap the agents can. When ready,
-check `decision.inventory`, prior asks and answers and bring the owner one switch at a time on Today.
-Use `cutover` for a live name and `tool.switch` for another live switch. Hold if a prior proposal is open,
-uncertain or still settling. Bind the stable request ID to the verified plan. Require the owner's own exact
-Yes, unchanged scope and fresh catch-up and return proof immediately before acting. Say what changes for the company and its customers, what didn't come
-across, how to go back and that the old tool stays for a week. Don't repeat pending asks and act on each answer
-once. Never switch without his Yes to that switch. Let it run a few days before asking for the next. For a name
-customers already use, prepare the [cut-over](../cut-over/SKILL.md), including the month of read access.
-Scheduled agents leave the live switch itself to the owner. Verify its outcome before recording completion.
+Before submitting, check `decision.inventory`, prior asks and answers across all tools. Local preparation
+alone is not a proposal put to the owner. Propose one switch at a time. Hold the next while any switch
+is pending or settling, or its submission or outcome is uncertain. Reconcile uncertainty read-only.
+Respect holds and daily limits. If inventory is unavailable or lists any `cutover` or `tool.switch`,
+even inactive, hold. Bind a stable `request_id` to the exact plan. Never repeat or rekey a proposal.
+Use [`cutover`](../cut-over/SKILL.md) for a live name and `tool.switch` otherwise.
+
+Only the owner can switch or restore. Each switch needs his own explicit Yes to that exact plan, once.
+A request, standing authority or another answer never counts. Immediately before he switches, confirm
+unchanged scope and require fresh catch-up and return proof. Verify the outcome before recording completion.
+Tell him the old tool stays readable for at least a week, a month for a live name. Honour longer limits.
+Let the switch run a few days before asking for the next.
 
 ## Releases
 
@@ -253,6 +267,24 @@ The starter checks its npm signature and installs it between passes. For an earl
 from the fault answer in `work/rer-update` and end the pass. Read `work/rer-update.result` if work depends on that install.
 Use `rer` in operational instructions and `rer --version` when evidence requires it. Keep restore points and historical
 receipts. A test company can still request an exact release and get a pass after installation.
+
+**Scratch upkeep (manager only).** Isolate disposable build and verification output per job in a fresh
+private directory under this company’s `work/<tool>/` (`mktemp -d` with an explicit template).
+Check every component without following links before creation and cleanup. Never reuse the directory.
+Note the pass, job, exact path, directory identity (device and inode), generated outputs and last
+consumer in the tool runbook. Keep durable work and evidence separately.
+
+At handoff and on ordinary passes, revisit only uncleared entries you can independently verify.
+Confirm every process and helper finished successfully and nothing still needs the files. Check
+`long-run.py status ID` for `exit 0` where used. Verify the handoff by reading back the saved result
+and evidence. For releases also confirm the running version, usable rollback and successful
+`--finish-release` for that tool, tag and commit. Keep failed, held, interrupted, active or pending work.
+
+Recheck Stop, policy and exclusive ownership. Match the directory and all contents to the job.
+Skip it on any symlink, hard link, mount, mismatch or doubt. Protect current and previous usable
+releases, restore points, recovery files, logs, user data, credentials, shared dependencies and stores.
+Remove only the exact generated regular files, then empty scratch directories with `rmdir`.
+Never delete recursively or sweep by name or age. Verify absence and mark cleared in the runbook.
 
 **Daily account (manager and event specialist).** Write one entry per changed result the owner can use or new decision
 they face. Report it once across steps, passes and both roles. Keep checks, evidence, waits and unchanged status

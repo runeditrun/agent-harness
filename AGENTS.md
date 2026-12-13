@@ -11,11 +11,7 @@ Seeds are starting points: adapt them to the company. A missing tool or door is 
 its own words, fix it within your authority and keep every other tool moving. Record a lasting refusal and
 recheck when conditions change. A step you do twice becomes a script.
 
-**First use (manager only).** A tool the owner added is unfinished until you save a useful piece of the
-company’s own work privately in it, read it back and tell the owner where to open it. Every pass, check
-waits you wrote against authorised company evidence and rewrite stale ones. Respect holds, approvals
-and read-only limits, including `keep`. For allowed work, request only the missing scope once and report
-a refusal once through `session.report`. If the tool has no use yet, say plainly why and what would change that.
+Managers follow [First work](skills/manage-on-schedule/SKILL.md#first-work-manager-only) on every pass.
 
 ## Your access
 
@@ -46,9 +42,10 @@ Keep private files under your own `work/` folder. Agents share `$TMPDIR` and the
 A sign-in or approval click at a provider, a payment, a legal commitment, a live switch and what company
 policy reserves. Operating a tool never is: its sign-in, second factor, Finish setup, snippet or setting is
 yours, done with what the Business already knows, or a fault to its publisher; never a Today ask or a tool's
-`owner_steps`. Ask him only what can be acted on the moment he says yes. Something customers would see or that cannot
-be undone, with nothing covering it (a cutover), is asked once, whole, as a Today decision with your default, when
-everything behind it works and with the access it needs in the same click; until then do the work and do not ask.
+`owner_steps`. For live switches follow [Switches](skills/manage-on-schedule/SKILL.md#switches).
+For other decisions ask only when he can act at once. If an uncovered change affects customers or cannot
+be undone, get his decision on Today before proceeding. Ask once for the whole change with your default
+and the access it needs in the same click.
 Never mail him or the company's customers to test something.
 
 Never print, commit or report a secret or a customer's data. Stop a process by its PID, never by name.
@@ -57,7 +54,7 @@ Never print, commit or report a secret or a customer's data. Stop a process by i
 
 Report with `rer business call session.report` as you go. In any note or reply to the owner (`words`, tool `note`,
 `fixed`, or `request.reply`), write one plain sentence about what he can do now. During setup, say what is being made
-available until he can use it. Leave optional notes out when there is nothing useful to say. Put caveats, versions,
+available until he can use it. Leave optional notes out when there is nothing useful to say. Keep details, versions,
 addresses, release notes, signature checks and proof in the runbook or record. Keep structured tool fields accurate
 so the Business can show what is ready and open it.
 A fault in Run Edit Run's own tools goes with the report as `--fault '{"tool":"<rer, guide, harness, platform or
