@@ -1,4 +1,4 @@
-"""One manager request under the pass lock. Only Business can verify the dedicated consent."""
+"""Managed domain work under the manager pass lock. Only Business can verify the dedicated consent."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -13,8 +13,7 @@ STATE = Path("passes/domain-work.json")
 CREATE = "cloudflare_dns_create"
 PROVE = "business.domain.prove"
 GRANT = r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}"
-# A lost answer is never permission to retry an addition.
-FINAL = {"signing_ready", "uncertain", "business_dns_name_exists", "managed_sender_dns_review",
+FINAL = {"signing_ready", "signing_refused", "business_dns_name_exists", "managed_sender_dns_review",
          "business_dns_creation_unconfirmed"}
 RECHECK = {"txt_pending", "signing_pending", "tools_unavailable", "policy_unavailable", "held",
            "manager_review", "grant_unavailable"}
@@ -22,11 +21,36 @@ REFUSALS = {"business_dns_connect_required", "business_dns_zone_edit_unavailable
             "business_dns_ownership_unconfirmed", "business_dns_authority_changed", "business_dns_name_unconfirmed",
             "business_dns_creation_refused", "managed_sender_proof_unconfirmed", "managed_sender_provider_permission",
             "managed_sender_not_configured", "managed_sender_dns_review", "business_dns_name_exists",
-            "business_dns_creation_unconfirmed"}
+            "business_dns_creation_unconfirmed", "business_domain_proof_required", "managed_sender_domain_unconfirmed"}
 
 
 class Wait(Exception):
     pass
+
+
+def signing_mismatch(data, domain):
+    fields = ("record_name", "existing_target", "required_target")
+    if set(data) - {"message"} != {"state", "code", *fields} or not isinstance(data.get("message", ""), str):
+        return
+    if not all(isinstance(data[k], str) and len(data[k]) <= 253 for k in fields):
+        return
+    record, existing, required = (data[k] for k in fields)
+    label = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+    if "." not in domain or not all(map(label.fullmatch, domain.split("."))) or not record.endswith("." + domain):
+        return
+    host = record[:-len(domain) - 1]
+    dkim = re.fullmatch(label.pattern + r"\._domainkey", host)
+    if not dkim and not re.fullmatch(r"em[0-9]{1,61}", host):
+        return
+    if existing == required or "." not in existing or not all(
+            part == "_domainkey" or label.fullmatch(part) for part in existing.split(".")):
+        return
+    parts = required.split(".")
+    if not required.endswith(".sendgrid.net") or not all(
+            label.fullmatch(part) or (dkim and i == 1 and part == "_domainkey" and len(parts) >= 5)
+            for i, part in enumerate(parts)):
+        return
+    return {key: data[key] for key in fields}
 
 
 def allowed(session, command, step):
@@ -38,7 +62,7 @@ def allowed(session, command, step):
         rf"rer business call {CREATE} --grant-id {GRANT} --purpose {step} --json", command)
 
 
-def capabilities(response):
+def capabilities(response, signing_only):
     tools = response["tools"]
 
     def accepts(name, field, value):
@@ -49,8 +73,9 @@ def capabilities(response):
                 and set(schema["required"]) <= ({"grant_id", "purpose"} if name == CREATE else {"method"})
                 and (name != CREATE or "grant_id" in args))
 
-    return (accepts(CREATE, "purpose", "proof"),
-            accepts(PROVE, "method", "txt"), accepts(CREATE, "purpose", "signing"))
+    if not signing_only and not (accepts(CREATE, "purpose", "proof") and accepts(PROVE, "method", "txt")):
+        raise Wait("tools_unavailable")
+    return accepts(CREATE, "purpose", "signing")
 
 
 def authority(handover, scope):
@@ -111,13 +136,30 @@ def current_policy(data):
 
 
 def reconcile(scope, session, record, requested):
+    if STATE.is_symlink():
+        return
     old = json.loads(STATE.read_text()) if STATE.exists() else {}
-    if old.get("site") == scope["site"]:
+    recover = old.get("result") == "uncertain"
+    if recover:
+        # An answer stays in the handover after its wake is consumed. A later
+        # answer can advance that cursor, but cannot replace the approved pairing.
+        if (old.get("stage") != "signing" or old.get("reason") != "owner_answer"
+                or old.get("published") is not True or old.get("proved") is not True
+                or not scope.get("pairing") or old.get("pairing") != scope["pairing"]
+                or old.get("site") != scope["site"] or not re.fullmatch(r"[0-9a-f]{64}", str(old.get("input")))
+                or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", str(old.get("at")))
+                or old["at"] > scope["at"] or (old["at"] == scope["at"] and old.get("input") != scope["input"])
+                or not re.fullmatch(r"manager-\d{8}T\d{6}Z", str(old.get("session"))) or session <= old["session"]):
+            return
+    elif old.get("site") == scope["site"]:
         if old["result"] in FINAL:
             return
         if old["input"] == scope["input"] and (old["day"] == scope["day"] or old["result"] not in RECHECK):
             return
     state = dict(scope, reason="owner_answer", session=session, stage="review")
+    state.pop("private_cname_mismatch", None)
+    if recover:
+        state["proved"] = True
     if old.get("site") == scope["site"] and old.get("published"):
         state["published"] = True
 
@@ -143,8 +185,19 @@ def reconcile(scope, session, record, requested):
         data = json.loads(reply.stdout)
         if not isinstance(data, dict):
             raise Wait(failure)
-        if reply.returncode or "code" in data or "status" in data:
+        if (reply.returncode or "code" in data or "status" in data or "http_status" in data
+                or data.get("state") == "refused"):
             code = data.get("code")
+            if step == "signing":
+                if reply.returncode == 1 and data.get("state") == "refused" and code == "business_dns_name_exists":
+                    mismatch = signing_mismatch(data, domain)
+                    if mismatch:
+                        state["private_cname_mismatch"] = mismatch
+                # The CLI returns only the HTTP status for a failed transport.
+                if reply.returncode and set(data) == {"http_status"} and data["http_status"] in range(500, 600):
+                    raise Wait("uncertain")
+                if not isinstance(code, str) or code not in REFUSALS:
+                    raise Wait("signing_refused")
             raise Wait(code if code in REFUSALS else failure)
         return data
 
@@ -152,15 +205,16 @@ def reconcile(scope, session, record, requested):
     try:
         if not os.environ.get("RER_STARTER_SETTINGS") or not Path("passes/.lock").is_dir():
             raise Wait("held")
-        if not requested:
+        if not recover and not requested:
             raise Wait("manager_review")
         Guard = runpy.run_path(str(Path(__file__).with_name("pass-guard.py")))["Guard"]
         failure = "tools_unavailable"
-        proof, txt, signing = capabilities(call("tools"))
-        if not proof or not txt:
-            raise Wait(failure)
+        signing = capabilities(call("tools"), recover)
         head = None
-        for step in ("proof", "txt", "signing"):
+        # Signing itself verifies current TXT proof and adopts matching records.
+        # Never publish or persist a proof to recover a lost signing response.
+        steps = ("signing",) if recover else ("proof", "txt", "signing")
+        for step in steps:
             if step == "proof" and state.get("published"):
                 continue
             if step == "signing" and not signing:
@@ -179,14 +233,21 @@ def reconcile(scope, session, record, requested):
                     raise Wait("txt_pending")
                 state["proved"] = True
             else:
-                result = call("call", CREATE, "--grant-id", grant, "--purpose", step, step=step)["state"]
+                reply = call("call", CREATE, "--grant-id", grant, "--purpose", step, step=step)
+                result = reply["state"]
                 if step == "signing" and result in ("signing_ready", "signing_pending"):
+                    if recover and (set(reply) != {"state", "added"} or type(reply["added"]) is not int
+                                    or not 0 <= reply["added"] <= 3):
+                        raise Wait("uncertain")
                     save(result)
                     return
                 if step != "proof" or result != "completed":
                     raise Wait("uncertain")
                 state["published"] = True
     except Wait as wait:
-        save(str(wait))
+        failure = str(wait)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+        pass
+    # A failed preflight must not turn the reserved signing step into new work.
+    if not recover or state["stage"] == "signing":
         save(failure)

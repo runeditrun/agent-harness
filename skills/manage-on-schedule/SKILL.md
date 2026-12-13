@@ -30,7 +30,7 @@ withdrawn with `--withdraw '[{"class":"<class>","request_id":"<id>"}]'` (`[{"act
 A Connect return can advance only `owner_answer`, with no Today answer or changed choice. On the
 starter's managed domain prompt, reconcile unfinished website proof and signing now, even if an earlier
 pass acknowledged the wake. Check the record, current Business, policy, holds and handover rules first.
-A wake proves no consent. If this work is open and allowed, include exactly `{"managed_domain":"check"}`
+A wake proves no consent. For a new or due daily check, if allowed, include exactly `{"managed_domain":"check"}`
 once in the plan array, alongside independent assignments. Never delegate it. If held, omit the entry and
 record the specific wait once. Never ask again, wake the company or bring release intake forward.
 
@@ -40,9 +40,17 @@ is `cloudflare_dns_create` for proof, `business.domain.prove` by TXT, then only 
 `cloudflare_dns_create` for signing. Never run these yourself or supply a grant, name, record, destination,
 file or provider command. No mail, routing, switch, replacement or deletion.
 
-Read `passes/domain-work.json` on ordinary passes. Only `signing_ready` confirms signing. For pending TXT
-or signing, leave the check for the next ordinary daily pass. A missing connection waits for Business.
-On uncertainty or conflict, stop and preserve existing records. `managed_sender_dns_review` means the exact
+Read `passes/domain-work.json` each ordinary pass. For this site's `signing_ready`, clear the signing
+wait in the company record (including `operations.md`) and continue allowed work. Signing proves neither
+delivery nor permission to send.
+Pending TXT or signing waits for the next ordinary daily check. A missing connection waits for Business.
+For `uncertain` at signing, omit the entry. On a later ordinary pass the locked runner
+can repeat signing once under the same authority. Business checks current proof, adopts exact matches
+and adds only missing records. Never change or remove a record. Stop on any other uncertainty or conflict.
+The runner records a verified target conflict once in `private_cname_mismatch`. Leave those names in the
+private checkpoint. Never copy them to a report, log, assignment or message.
+
+`managed_sender_dns_review` means the exact
 requirement is unknown. Stop once. It proves neither a conflict nor an SPF or DMARC requirement. Only with
 independent authoritative evidence, record once exactly what would have to change. Never edit either record.
 

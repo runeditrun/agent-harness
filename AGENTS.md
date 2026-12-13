@@ -11,6 +11,12 @@ Seeds are starting points: adapt them to the company. A missing tool or door is 
 its own words, fix it within your authority and keep every other tool moving. Record a lasting refusal and
 recheck when conditions change. A step you do twice becomes a script.
 
+**First use (manager only).** A tool the owner added is unfinished until you save a useful piece of the
+company’s own work privately in it, read it back and tell the owner where to open it. Every pass, check
+waits you wrote against authorised company evidence and rewrite stale ones. Respect holds, approvals
+and read-only limits, including `keep`. For allowed work, request only the missing scope once and report
+a refusal once through `session.report`. If the tool has no use yet, say plainly why and what would change that.
+
 ## Your access
 
 For company data, use only this Business’s handover, record, workspace and explicitly authorised
