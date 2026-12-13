@@ -85,7 +85,12 @@ export async function companyWork(folder, record, handover, apps, previous, next
   const site = digest(handover.primary_domain);
   next.domain = digest([site, at, next.access, grants]);
   if (previous?.domain !== next.domain) reasons.push('Reconcile managed domain work after owner_answer');
-  return { tools, change, domain: { at, site, input: next.domain, day: next.dailyAt } };
+  // Bind the locked checks to the approved pairing seen by this pass, including before the first addition.
+  const live = rows(handover.grants).filter(row => row.state !== 'revoked');
+  const [grant] = live;
+  const pairing = live.length === 1 && grant.state === 'approved' && grant.transport === 'managed_proxy'
+    ? digest([grant.id, grant.executor_id, grant.account_id, grant.permissions]) : null;
+  return { tools, change, domain: { at, site, pairing, input: next.domain, day: next.dailyAt } };
  }
  return { tools, change };
 }

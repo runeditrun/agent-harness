@@ -1,4 +1,5 @@
 """One manager request under the pass lock. Only Business can verify the dedicated consent."""
+from base64 import urlsafe_b64decode
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -68,19 +69,67 @@ def authority(handover, scope):
             or grant["revoked_at"] is not None or not re.fullmatch(GRANT, grant["id"])
             or handoff["grant_id"] != grant["id"] or handoff["state"] != "approved"):
         raise Wait("grant_unavailable")
-    if not grant["executor_id"] or not grant["account_id"] or not grant["permissions"]:
+    permissions = grant["permissions"]
+    if (not isinstance(permissions, list) or not permissions
+            or not all(isinstance(v, str) and v.strip() for v in (grant["executor_id"], grant["account_id"], *permissions))):
         raise Wait("grant_unavailable")
-    return domain, grant["id"], grant["executor_id"], grant["account_id"]
+    pairing = [grant["id"], grant["executor_id"], grant["account_id"], permissions]
+    if hashlib.sha256(canonical(pairing)).hexdigest() != scope["pairing"]:
+        raise Wait("grant_changed")
+    return domain, grant["id"]
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+DEFAULT = canonical({
+    "schema": "rer-agent-policy/1", "catalogue": "rer-agent-classes/1", "spend": {"none": True},
+    "rules": [
+        {"id": "company-tools", "class": "*", "do": "autonomous"},
+        {"id": "payment", "class": "money", "do": "approval", "approver": ["role:owner"], "wait": "P1D"},
+        {"id": "provider-consent", "class": "gated", "do": "blocked"},
+    ],
+})
+
+
+def positive_integer(value):
+    return type(value) is int and 0 < value < 2**53
+
+
+def signed_fields(revision):
+    # Check consistency of the projected fields. This is not a local trust root.
+    token = revision["signature"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}", token):
+        return False
+    header, payload, _ = token.split(".")
+    header = json.loads(urlsafe_b64decode(header + "=="))
+    payload = json.loads(urlsafe_b64decode(payload + "=="))
+    # The issuer floors iat to seconds. A historical approval may use a zone offset or omit fractions.
+    seconds = re.sub(r"\.[0-9]+(?=Z$|[+-][0-9]{2}:[0-9]{2}$)", "", revision["confirmed_at"])
+    at = datetime.strptime(seconds, "%Y-%m-%dT%H:%M:%S%z")
+    return (header["alg"] == "ES256" and header["typ"] == "rer-agent-policy-revision+jwt"
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", header["kid"])
+            and type(payload["v"]) is int and payload["v"] == 1
+            and payload["catalogue"] == "rer-agent-classes/1" and payload["iat"] == int(at.timestamp())
+            and all(isinstance(payload[k], str) and payload[k].strip() for k in ("business", "iss", "confirmed_by"))
+            and positive_integer(payload["revision"])
+            and all(payload[k] == revision[k] for k in ("revision", "document_sha256", "confirmed_by", "confirmed_at")))
 
 
 def current_policy(data):
-    # Custom revisions need review. Never interpret provider consent as an autonomous action.
-    policy = data["policy"]
-    return (data["revision"] is None and policy["schema"] == "rer-agent-policy/1" and
-            policy["catalogue"] == "rer-agent-classes/1" and policy["rules"] == [
-                {"id": "company-tools", "class": "*", "do": "autonomous"},
-                {"id": "payment", "class": "money", "do": "approval", "approver": ["role:owner"], "wait": "P1D"},
-                {"id": "provider-consent", "class": "gated", "do": "blocked"}])
+    # Only the paired Business can verify the signature, owner, Business and current control head.
+    # Consume its attestation on this read only. An app adoption or a signed blob alone says nothing.
+    seq, revision = data["seq"], data["revision"]
+    if not positive_integer(seq) or canonical(data["policy"]) != DEFAULT or not isinstance(data["adoptions"], list):
+        raise Wait("policy_unavailable")
+    if revision is None:  # Recorded approval before first delivery.
+        return seq, None
+    if (revision["verified_default"] is not True or not positive_integer(revision["revision"])
+            or revision["document_sha256"] != hashlib.sha256(DEFAULT).hexdigest()
+            or not signed_fields(revision)):
+        raise Wait("policy_unavailable")
+    return seq, revision["revision"], hashlib.sha256(revision["signature"].encode()).hexdigest()
 
 
 def reconcile(scope, session, record, requested):
@@ -132,21 +181,19 @@ def reconcile(scope, session, record, requested):
         proof, txt, signing = capabilities(call("tools"))
         if not proof or not txt:
             raise Wait(failure)
-        binding = None
+        head = None
         for step in ("proof", "txt", "signing"):
             if step == "proof" and state.get("published"):
                 continue
             if step == "signing" and not signing:
                 raise Wait("tools_unavailable")
             failure = "policy_unavailable"
-            if not current_policy(call("call", "read_policy")):
+            current = current_policy(call("call", "read_policy"))
+            if head is not None and current != head:
                 raise Wait(failure)
+            head = current
             failure = "grant_unavailable"
-            current = authority(call("call", "read_handover"), scope)
-            if binding and current != binding:
-                raise Wait("grant_changed")
-            binding = current
-            domain, grant, _, _ = current
+            domain, grant = authority(call("call", "read_handover"), scope)
             failure = "uncertain"
             if step == "txt":
                 result = call("call", PROVE, "--method", "txt", step=step)["proof"]
