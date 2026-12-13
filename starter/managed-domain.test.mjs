@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createHash, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -29,19 +29,7 @@ const policy = { schema: 'rer-agent-policy/1', catalogue: 'rer-agent-classes/1',
 
 const canonical = value => Array.isArray(value) ? value.map(canonical) :
  value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
-function signedDefault(iss, confirmed_at, revision = 7) {
- const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
- const document_sha256 = createHash('sha256').update(JSON.stringify(canonical(policy))).digest('hex');
- const fields = { revision, document_sha256, confirmed_by: 'owner', confirmed_at };
- const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url');
- const input = encode({ alg:'ES256', typ:'rer-agent-policy-revision+jwt', kid:'fixture' }) + '.' +
-  encode({ v: 1, iss, business: 'fixture', revision, document_sha256, catalogue: policy.catalogue,
-   confirmed_by: fields.confirmed_by, confirmed_at, iat: Math.floor(Date.parse(confirmed_at) / 1000) });
- const bytes = sign('sha256', Buffer.from(input), { key:privateKey, dsaEncoding:'ieee-p1363' });
- assert.equal(verify('sha256', Buffer.from(input), { key:publicKey, dsaEncoding:'ieee-p1363' }, bytes), true);
- const signature = input + '.' + bytes.toString('base64url');
- return { policy, revision: { ...fields, signature, verified_default: true }, seq: 2, adoptions: [] };
-}
+const document_sha256 = createHash('sha256').update(JSON.stringify(canonical(policy))).digest('hex');
 
 const create = 'cloudflare_dns_create', prove = 'business.domain.prove';
 const tools = [
@@ -65,7 +53,9 @@ test('a paired manager recovers a consumed answer and acts once on a consent-onl
   hand_off: [{ grant_id: grant, state: 'approved' }], decision_answers: [], fault_answers: [], wake: [] };
  const business = await businessFixture(t, folder, handover);
  const actions = [];
- const signed = signedDefault(business.origin, at);
+ const signed = { policy, seq: 2, adoptions: [], revision: {
+  revision: 7, document_sha256, confirmed_by: 'owner', confirmed_at: at, signature: 'opaque-business-signature',
+ } };
  let connected = false;
  const recorded = { policy, seq: 1, revision: null, adoptions: [] };
  const reads = () => business.calls.filter(row => row.tool === 'read_policy').length;

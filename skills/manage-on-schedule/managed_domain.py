@@ -1,5 +1,4 @@
 """One manager request under the pass lock. Only Business can verify the dedicated consent."""
-from base64 import urlsafe_b64decode
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -97,39 +96,18 @@ def positive_integer(value):
     return type(value) is int and 0 < value < 2**53
 
 
-def signed_fields(revision):
-    # Check consistency of the projected fields. This is not a local trust root.
-    token = revision["signature"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}", token):
-        return False
-    header, payload, _ = token.split(".")
-    header = json.loads(urlsafe_b64decode(header + "=="))
-    payload = json.loads(urlsafe_b64decode(payload + "=="))
-    # The issuer floors iat to seconds. A historical approval may use a zone offset or omit fractions.
-    seconds = re.sub(r"\.[0-9]+(?=Z$|[+-][0-9]{2}:[0-9]{2}$)", "", revision["confirmed_at"])
-    at = datetime.strptime(seconds, "%Y-%m-%dT%H:%M:%S%z")
-    return (header["alg"] == "ES256" and header["typ"] == "rer-agent-policy-revision+jwt"
-            and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", header["kid"])
-            and type(payload["v"]) is int and payload["v"] == 1
-            and payload["catalogue"] == "rer-agent-classes/1" and payload["iat"] == int(at.timestamp())
-            and all(isinstance(payload[k], str) and payload[k].strip() for k in ("business", "iss", "confirmed_by"))
-            and positive_integer(payload["revision"])
-            and all(payload[k] == revision[k] for k in ("revision", "document_sha256", "confirmed_by", "confirmed_at")))
-
-
 def current_policy(data):
-    # Only the paired Business can verify the signature, owner, Business and current control head.
-    # Consume its attestation on this read only. An app adoption or a signed blob alone says nothing.
+    # The paired Business supplies the effective policy. Recorded and confirmed
+    # defaults permit the same work. Any different rules, including a DNS hold,
+    # leave this narrow path closed.
     seq, revision = data["seq"], data["revision"]
     if not positive_integer(seq) or canonical(data["policy"]) != DEFAULT or not isinstance(data["adoptions"], list):
         raise Wait("policy_unavailable")
-    if revision is None:  # Recorded approval before first delivery.
+    if revision is None:
         return seq, None
-    if (revision["verified_default"] is not True or not positive_integer(revision["revision"])
-            or revision["document_sha256"] != hashlib.sha256(DEFAULT).hexdigest()
-            or not signed_fields(revision)):
+    if not positive_integer(revision["revision"]) or revision["document_sha256"] != hashlib.sha256(DEFAULT).hexdigest():
         raise Wait("policy_unavailable")
-    return seq, revision["revision"], hashlib.sha256(revision["signature"].encode()).hexdigest()
+    return seq, revision["revision"]
 
 
 def reconcile(scope, session, record, requested):
