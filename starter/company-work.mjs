@@ -56,8 +56,8 @@ export async function companyWork(folder, record, handover, apps, previous, next
  const declared = jobs.length || runbooks.length || installed.length || choices || requests.length ||
   (!previous?.company && await existingRecord(record));
  const inventory = installed.map(row => [row.app, row.installation_id, row.address]).sort();
- // Only a change outside a completed manager pass reopens a wait. Its own runbook updates
- // are acknowledged on completion, while its specialist results have their own cursor.
+ // A pass acknowledges its own runbook edits on completion. Only outside edits
+ // wake the manager through this cursor. Specialist results have their own cursor.
  const books = previous?.company?.revision === revision ? previous.company.books : revision;
  const grants = rows(handover.grants).map(({id, mode, state, permissions, reaches}) => digest([id, mode, state, permissions, reaches])).sort();
  const sources = digest([books, grants, jobs, rows(handover.decision_answers).map(digest).sort(), handover.move_guidance]);
@@ -76,24 +76,16 @@ export async function companyWork(folder, record, handover, apps, previous, next
    }
   }
  }
- // Bind blocked work to real changes, never the passage of time or a specialist's own report.
+ // The continuation budget tracks Business input independently of helper progress.
  const answers = rows(handover.wake).filter(row => row.reason === 'owner_answer' ||
   (row.reason === 'new_work' && !Object.hasOwn(handover, 'independent_new_work_at')));
  const inputs = [input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
   requests, next.health, next.closedDoors, handover.independent_new_work_at,
   answers.map(row => row.at).sort()];
- // Installed attempts include progress in change. Compare old holds against progress
- // *before* their batch, so a sibling success alone cannot appear to be an answer.
- const steps = Object.entries(state?.steps ?? {});
- const holds = new Set(steps.filter(([, row]) => !row.business && ['blocked', 'owner'].includes(row.state))
-  .map(([, row]) => row.change));
- const progress = [], unchanged = [];
- const change = () => digest([sources, progress.sort(), ...inputs]);
- for (const [id, row] of steps) {
-  if (holds.delete(row.change) && row.change === change()) unchanged.push(row.change);
-  if (['done', 'advanced'].includes(row.state)) progress.push(id);
- }
- const scope = { tools, change: change(), unchanged, business: digest([sources, ...inputs]), continuing };
+ // Progress still counts for the single chance to repair an invalid plan.
+ const progress = Object.entries(state?.steps ?? {}).filter(([, row]) => ['done', 'advanced'].includes(row.state))
+  .map(([id]) => id).sort();
+ const scope = { tools, change: digest([sources, progress, ...inputs]), business: digest([sources, ...inputs]), continuing };
  // Older dispatchers could drop a successor without changing the result cursor.
  // Use the same admission rules once, before acknowledging the upgrade in the normal snapshot.
  if (next.company) {

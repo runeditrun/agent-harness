@@ -34,7 +34,7 @@ def active(record, session):
     return reply.get("stopped") is False and "code" not in reply and "status" not in reply
 
 
-def refusal(item, old, prior, scope):
+def refusal(item, old, prior):
     # The exact step is permanent. A hold covers the whole work until its latest attempt is reconciled.
     if old and old["state"] in ("advanced", "done"):
         return f"Already {old['state']}. Verify the recorded step."
@@ -51,11 +51,10 @@ def refusal(item, old, prior, scope):
         if not old:
             return "Resume the deferred step after quota returns."
     elif status in ("owner", "blocked", "interrupted"):
+        # Only the manager can reconcile effects and correct the handoff. Its explicit
+        # resume binds that decision to this attempt even on unchanged Business input.
         if "resume" not in item:
             return f"Work is {status}. Reconcile first and name the latest attempt in resume."
-        if status != "interrupted" and (prior["change"] == scope["change"] or prior["change"] in scope["unchanged"]
-                                        or prior.get("business") == scope["business"]):
-            return "Wait for the Business input to change and the hold to clear."
     else:
         return "Unresolved attempt. Check its status before continuing."
 
@@ -71,7 +70,7 @@ def assignments(plan, scope, history):
         if tool not in scope["tools"] or not all(isinstance(v, str) and ID.fullmatch(v) for v in (work, step)):
             raise ValueError(index)
         key = f"{tool}/{work}/{step}"
-        reason = refusal(item, history.get(key), latest.get(f"{tool}/{work}"), scope)
+        reason = refusal(item, history.get(key), latest.get(f"{tool}/{work}"))
         if key in batch:
             reason = "Duplicate in this plan. Check the single result."
         elif not reason and tool in taken:

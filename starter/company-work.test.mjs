@@ -20,21 +20,32 @@ const handover = JSON.parse(readFileSync('business.json'));
 if (!existsSync('passes/.lock') || handover.stopped) process.exit(2);
 if (plan) {
  appendFileSync('managers', '.');
- appendFileSync((existsSync('record') ? 'record' : 'operations') + '/tools/orders.md', ' Checked.');
+ const books = (existsSync('record') ? 'record' : 'operations') + '/tools/';
+ appendFileSync(books + 'orders.md', ' Checked.');
  const all = handover.wanted.map(({listing}) => ({tool:listing, work:'move', step:'stage'}));
  const steps = existsSync('passes/company-work.json') ? JSON.parse(readFileSync('passes/company-work.json')).steps : {};
+ const held = steps['support/move/stage'];
+ if (held?.state === 'blocked') {
+   writeFileSync(books + 'support.md', 'No write occurred. Stage from the corrected source path.');
+   writeFileSync('first-attempt', held.attempt);
+   all.find(row => row.tool === 'support').resume = held.attempt;
+ } else if (held?.state === 'owner' && !steps['support/move/compare']) {
+   writeFileSync(books + 'support.md', 'No write occurred. The switch still waits. Compare the existing export read-only.');
+   const replacement = {tool:'support', work:'move', step:'compare', resume:held.attempt};
+   all.push({...replacement, step:'stale', resume:readFileSync('first-attempt','utf8')}, replacement);
+ }
  if (handover.decision_answers) all.find(row => row.tool === 'billing').resume = steps['billing/move/stage'].attempt;
  if (steps['orders/move/stage']) all.push({tool:'orders', work:'move', step:'verify'});
  if (existsSync('follow-up')) {
    const next = {tool:'page', work:'move', step:'preview'};
    all.push(next, next, {...next, step:'check'});
    all.push({tool:'status', work:'move', step:'renamed'});
-   if (!handover.decision_answers) all.push({tool:'billing', work:'move', step:'renamed', resume:steps['billing/move/stage'].attempt});
+   if (!handover.decision_answers) all.push({tool:'billing', work:'move', step:'renamed'});
  }
  if (handover.jobs) all.unshift({tool:'orders', work:'review', step:'inspect'});
  writeFileSync(plan, JSON.stringify([...all, all[0]]));
 } else {
- const {tool, work, step} = JSON.parse(brief.match(/Assignment IDs .*?: (\{.*\})/)[1]);
+ const {tool, work, step, resume} = JSON.parse(brief.match(/Assignment IDs .*?: (\{.*\})/)[1]);
  const output = brief.match(/passes\/helper-[a-f0-9]+\.result\.json/)[0];
  const hook = process.argv.includes('--settings')
    ? JSON.parse(process.argv[process.argv.indexOf('--settings')+1]).hooks.PreToolUse[0].hooks[0].command
@@ -53,7 +64,8 @@ if (plan) {
     if (tool === 'orders' || tool === 'status') appendFileSync('effects', tool + '/' + step + '\n');
     if (tool === 'status') process.exit(1); // lost reply after a write
     const state = tool === 'orders' && step === 'stage' ? 'advanced' :
-     tool === 'billing' && !handover.decision_answers ? 'owner' : tool === 'support' ? 'blocked' : 'done';
+     tool === 'billing' && !handover.decision_answers ? 'owner' : tool === 'support' && step === 'stage' ?
+     (resume ? 'owner' : 'blocked') : 'done';
     writeFileSync(output, JSON.stringify({state}));
    };
    finish();
@@ -136,7 +148,13 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  await write('proceed', '');
  await until(async () => (await starts()).includes('orders/move/verify'));
  await settled();
- assert.equal((await read('managers')).length, 3);
+ const corrected = (await json('passes/company-work.json')).steps;
+ assert.deepEqual((await starts()).filter(id => id.startsWith('support/')),
+  ['support/move/stage','support/move/stage','support/move/compare']);
+ assert.notEqual(corrected['support/move/stage'].attempt, await read('first-attempt'));
+ assert.equal(corrected['support/move/compare'].state, 'done');
+ assert.equal(corrected['support/move/compare'].business, corrected['support/move/stage'].business);
+ assert.equal((await read('managers')).length, 4);
  assert.deepEqual((await read('effects')).trim().split('\n').sort(), ['orders/stage','orders/verify','status/stage']);
  await stop();
  await assert.rejects(stat(path('checked')), { code:'ENOENT' });
@@ -161,12 +179,12 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  assert.equal(results.steps['page/move/check'].state, 'done');
  assert.ok(results.skipped.some(row => row.key === 'billing/move/renamed' && row.reason));
  assert.ok(results.skipped.some(row => row.key === 'status/move/renamed' && row.reason));
- assert.deepEqual((await starts()).slice(6), ['page/move/preview','page/move/check']);
- assert.equal((await read('managers')).length, 6);
+ assert.deepEqual((await starts()).slice(8), ['page/move/preview','page/move/check']);
+ assert.equal((await read('managers')).length, 7);
  start();
  await settled();
  await stop();
- assert.equal((await read('managers')).length, 6);
+ assert.equal((await read('managers')).length, 7);
  // An owner answer resumes the tool immediately, without taking the newer launcher between daily passes.
  handover.decision_answers = [{id: 1, answer: 'yes', answered_by: {id: 'owner'}}];
  handover.wake = [{reason:'owner_answer', at:new Date().toISOString()}];
@@ -197,7 +215,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  await settled();
  const runs = await starts();
  assert.equal(runs.filter(id => id === 'orders/review/inspect').length, 1);
- assert.equal(runs.filter(id => id.startsWith('support/')).length, 1);
+ assert.equal(runs.filter(id => id.startsWith('support/')).length, 3);
  assert.equal(await read('effects'), before);
  assert.equal((await json('passes/company-work.json')).steps['orders/review/inspect'].state, 'interrupted');
 });

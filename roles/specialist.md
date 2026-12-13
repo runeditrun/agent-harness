@@ -16,7 +16,8 @@ For local preflights, use the handoff’s exact paths from the Business root. Sk
 Run independent checks separately so the manager can identify a failure. Only with explicit authorisation,
 use the approved interface for metadata and each literal, bounded, read-only aggregate SQL query separately.
 No dynamic SQL or raw customer data. On refusal, stop that action and preserve the exact attempt.
-Never retry on unchanged inputs or split a refused action. Leave reconciliation and resumption to the manager.
+Never retry on your own or split a refused action. Only the manager reconciles effects and decides whether
+to resume. On a resumed assignment, follow the corrected runbook handoff and recheck every prerequisite.
 
 Return one private JSON object at the given path, for example `{"state":"advanced"}`. Use `advanced` for
 verified progress and `done` for a verified, completed assignment. Both retire this exact `tool/work/step`.

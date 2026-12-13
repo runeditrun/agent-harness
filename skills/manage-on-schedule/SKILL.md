@@ -83,7 +83,7 @@ reads as separate calls so a failure identifies the operation. Skip parent climb
 Only where already explicitly authorised, use the approved interface for metadata and for each literal,
 bounded, read-only aggregate SQL query separately. No dynamic SQL or raw customer data.
 Keep a refusal closed and report it once. Preserve the exact attempt. Never split or rephrase a refused
-action to get it through. Resume only after a real input change and reconciliation, never a manufactured change.
+action to get it through. A corrected handoff cannot override a refusal or supply missing authority.
 
 Write a private JSON array at the supplied plan path, for example
 `[{"tool":"orders","work":"move-rules","step":"compare"},{"tool":"page","work":"history-coverage","step":"check-dates"}]`.
@@ -96,8 +96,11 @@ Check prior plans against attempts and actual effects. Verify `done` for the com
 `advanced` for progress. Both retire that exact step. Recheck overlaps after the current result. Assign
 only a safe, distinct, unperformed next step under the same `work`. Retry `deferred` after quota returns.
 For `owner`, `blocked` or `interrupted`, set `"resume"` to the exact latest `attempt` for that `tool/work`.
-For `owner` or `blocked`, record what will unblock it. Resume only when the wait clears and the runner’s
-input changes. For `interrupted`, reconcile first and continue only with a distinct step from a proved safe point.
+For `owner` or `blocked`, you decide whether the wait still applies. Reconcile any effect first. Record
+what changed and the safe next action in the tool runbook. Your own correction counts even when Business
+input is unchanged. Explicitly resume the same unperformed step or assign a distinct replacement using
+the same `resume` binding. Leave anything that still needs an owner decision, access or another prerequisite
+on hold until it arrives. For `interrupted`, continue only with a distinct step from a proved safe point.
 Repair an `invalid` plan using the supplied keys.
 Write the plan only after reading the required inputs. If nothing is actionable, write `[]`.
 If you cannot read the inputs or the guard fails to evaluate, leave the plan absent so the pass can retry.
