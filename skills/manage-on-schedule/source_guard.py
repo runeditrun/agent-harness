@@ -22,6 +22,54 @@ OWNER = re.compile(
 )
 
 
+def inspection_operands(text, cwd):
+    """Overrides by PATH offset, only in simple, literal inspection chains."""
+    if not any(marker in text for marker in ("..", "${PWD}/", "$(pwd)/")):
+        return {}
+    reader = Reader(text)
+    try:
+        reader.script(0)
+    except (Unreadable, RecursionError, IndexError):
+        return {}
+    operands, end = {}, 0
+    for command in reader.commands:
+        if command.depth:  # The enclosing word must account for the entire substitution.
+            continue
+        if not command.words or command.words[0].value not in {"cat", "head", "tail", "ls", "jq", "curl"}:
+            return {}
+        program = command.words[0].value
+        filter_next = program == "jq"
+        for index, word in enumerate(command.words):
+            # Require complete words and plain separators. No assignments, groups,
+            # redirects, concatenation, other expansions or changes of directory.
+            if not re.fullmatch(r"[ \t\n;&|]*", text[end:word.start]):
+                return {}
+            quote = text[word.start] if text[word.start] in "'\"" else ""
+            raw = quote + word.value + quote
+            if len(word.value) > 4096 or not text.startswith(raw, word.start):
+                return {}
+            start, end = word.start + len(quote), word.start + len(raw)
+            if program == "jq" and word.value.startswith("-"):
+                if not filter_next or not re.fullmatch(r"-[rce]+", word.value):
+                    return {}
+                continue
+            if index and filter_next:
+                filter_next = False
+                if quote and re.fullmatch(r"\.\.(?:[ \t]*\|[ \t]*objects)?", word.value):
+                    operands[start] = ""
+                    continue
+            record = re.fullmatch(r"(\$\{PWD\}|\$\(pwd\))(/(?:operations|record|passes)(?:/[\w.-]+)*)", word.value)
+            if record and quote != "'" and program != "curl" and ".." not in Path(record[2]).parts:
+                if not quote and not re.fullmatch(r"[\w./-]+", str(cwd)):
+                    return {}
+                operands[start + record.end(1)] = "." + record[2]
+            elif program == "curl" and re.fullmatch(r"https://[\w./-]+(?:\?[\w=,&-]+)?", word.value):
+                continue
+            elif not re.fullmatch(r"[\w./+-]+", word.value):
+                return {}
+    return operands if re.fullmatch(r"[ \t\n;&|]*", text[end:]) else {}
+
+
 def entries(source, key):
     values = source.get(key, [])
     if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
@@ -142,12 +190,15 @@ class Sources:
         return any(re.search(r"(?<![\w.-])" + re.escape(p.strip("/")) + r"(?![\w.-])", text)
                    for p in self.paths)
 
-    def denied(self, text, cwd):
+    def denied(self, text, cwd, *, inspection=False):
+        original = text
         text = unquote(text).replace("\\/", "/")
         if self.excluded(text.casefold()):
             return True
+        local = inspection_operands(text, cwd) if inspection and text == original and cwd == self.company else {}
         # Check the working directory and resolved local operands too, including aliases.
-        for word in [str(cwd), *PATH.findall(text)]:
+        words = (local.get(m.start(), m[0]) for m in PATH.finditer(text))
+        for word in [str(cwd), *words]:
             word = word.lstrip("@")
             if not word or "://" in word or len(word) > 4096:
                 continue
@@ -160,7 +211,8 @@ class Sources:
                 return True
             if target == self.company or self.company in target.parents:
                 continue
-            if ".." in path.parts or {"companies", "businesses", ".orchestrator"}.intersection(target.parts):
+            # An inspection exception requires all local paths to stay in this company.
+            if local or ".." in path.parts or {"companies", "businesses", ".orchestrator"}.intersection(target.parts):
                 return True
             if any(part in target.parts for part in ("operations", "record", "passes", "handover.json")):
                 return True

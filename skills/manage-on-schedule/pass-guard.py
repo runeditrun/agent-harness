@@ -301,7 +301,8 @@ class Guard:
     def command(self, command, cwd, *, shell=True, domain_step=None):
         # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
         compact = executed(command.replace("\\\n", ""))
-        if self.sources.denied(compact, cwd) or (shell and self.sources.shell_denied(compact)):
+        if (self.sources.denied(compact, cwd, inspection=shell and compact == command)
+                or (shell and self.sources.shell_denied(compact))):
             return "use only this Business and its permitted sources"
         if re.search(r"\b(?:rer_update\.py|release-watch\.py\b[^;&|\n]*--daily-intake)\b", compact):
             return "the starter owns launcher checks and daily intake"
