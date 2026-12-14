@@ -56,36 +56,48 @@ export async function companyWork(folder, record, handover, apps, previous, next
  const declared = jobs.length || runbooks.length || installed.length || choices || requests.length ||
   (!previous?.company && await existingRecord(record));
  const inventory = installed.map(row => [row.app, row.installation_id, row.address]).sort();
- // A pass acknowledges its own runbook edits on completion. Only outside edits
- // wake the manager through this cursor. Specialist results have their own cursor.
- const books = previous?.company?.revision === revision ? previous.company.books : revision;
+ // Ignore only the exact runbooks left by the last pass. Keep any outside
+ // edits it started with due for review against the successful snapshot.
+ const last = previous?.interrupted ?? previous?.company;
+ const books = last?.revision === revision ? last.books : revision;
  const grants = rows(handover.grants).map(({id, mode, state, permissions, reaches}) => digest([id, mode, state, permissions, reaches])).sort();
  const sources = digest([books, grants, jobs, rows(handover.decision_answers).map(digest).sort(), handover.move_guidance]);
  const input = { sources, books, revision, inventory: apps ? digest(inventory) : previous?.company?.inventory,
   result: state?.revision };
- let continuing = false;
  if (previous?.company || declared || state) {
   next.company = input;
   if (previous && !previous.company) reasons.push('Reconcile existing Business work and tool runbooks');
-  else if (previous?.company) {
-   if (sources !== previous.company.sources || input.inventory !== previous.company.inventory)
-    reasons.push('Business work or installations changed');
-   if (input.result !== previous.company.result) {
-    continuing = !reasons.length;
-    reasons.push('Reconcile specialist results and continue open Business work. Check steps and skipped in passes/company-work.json');
-   }
-  }
+  else if (previous?.company && (sources !== previous.company.sources || input.inventory !== previous.company.inventory))
+   reasons.push('Business work or installations changed');
  }
- // The continuation budget tracks Business input independently of helper progress.
+ // A daily pass or new Business work starts a fresh run, even alongside a result.
  const answers = rows(handover.wake).filter(row => row.reason === 'owner_answer' ||
   (row.reason === 'new_work' && !Object.hasOwn(handover, 'independent_new_work_at')));
  const inputs = [input.inventory, next.choices, next.outsideChoices, next.moves, next.access,
   requests, next.health, next.closedDoors, handover.independent_new_work_at,
   answers.map(row => row.at).sort()];
- // Progress still counts for the single chance to repair an invalid plan.
+ const business = digest([sources, ...inputs]);
+ const result = Boolean(previous?.company) && input.result !== previous.company.result;
+ // Only nextWork advances dailyAt. Deferred release intake can also run as --daily.
+ const daily = Boolean(previous) && next.dailyAt !== previous.dailyAt;
+ if (result) {
+  const fresh = daily || state?.cycle !== business;
+  if (state?.pause && !state.invalid) {
+   const action = fresh ? 'Plan afresh for this pass' : 'Write []';
+   const note = previous.interrupted?.result === input.result
+    ? 'check the company log for this pause and add the explanation only if missing'
+    : 'record why once in the company log';
+   reasons.push(`Specialist assignments paused. Reconcile results in passes/company-work.json and ${note}. ${action}`);
+  } else if (state?.pause && !fresh) {
+   reasons.push('Repair the paused plan with [] without repeating the stop note');
+  } else {
+   reasons.push('Reconcile specialist results and continue open Business work. Check steps and skipped in passes/company-work.json');
+  }
+ }
+ // Historical progress belongs only to the single chance to repair an invalid plan.
  const progress = Object.entries(state?.steps ?? {}).filter(([, row]) => ['done', 'advanced'].includes(row.state))
   .map(([id]) => id).sort();
- const scope = { tools, change: digest([sources, progress, ...inputs]), business: digest([sources, ...inputs]), continuing };
+ const scope = { tools, change: digest([sources, progress, ...inputs]), business, daily };
  // Older dispatchers could drop a successor without changing the result cursor.
  // Use the same admission rules once, before acknowledging the upgrade in the normal snapshot.
  if (next.company) {

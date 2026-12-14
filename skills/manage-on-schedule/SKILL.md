@@ -91,7 +91,14 @@ Use exact available tool keys and stable lowercase IDs (letters, digits, dot, co
 starting alphanumeric, up to 100 characters). Use request UUIDs for request work. No prose, commands,
 customer data, arbitrary intake or release jobs. End promptly so the runner can start all assignments together.
 
-The starter returns automatically to review results and limits consecutive batches on unchanged input.
+The starter returns automatically to review results. Keep working on unchanged input. Any batch with
+a `done` or `advanced` step resets the count. After eight consecutive batches with neither, the starter
+pauses assignments. On the pause review, reconcile the results and check the company log for this
+pause. Record the blocker and what would clear it only if missing, including after an interruption.
+While paused, keep doing your own work and write `[]` without repeating the note on repairs or other
+wakes. New Business work or the next daily management pass allows a fresh plan, even if the previous
+`pause` is still visible.
+
 Check prior plans against attempts and actual effects. Verify `done` for the completed assignment and
 `advanced` for progress. Both retire that exact step. Recheck overlaps after the current result. Assign
 only a safe, distinct, unperformed next step under the same `work`. Retry `deferred` after quota returns.

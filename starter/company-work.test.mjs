@@ -23,7 +23,17 @@ if (plan) {
  const books = (existsSync('record') ? 'record' : 'operations') + '/tools/';
  appendFileSync(books + 'orders.md', ' Checked.');
  const all = handover.wanted.map(({listing}) => ({tool:listing, work:'move', step:'stage'}));
- const steps = existsSync('passes/company-work.json') ? JSON.parse(readFileSync('passes/company-work.json')).steps : {};
+ const {steps, pause} = existsSync('passes/company-work.json') ? JSON.parse(readFileSync('passes/company-work.json')) : {steps:{}};
+ if (handover.jobs?.[0]?.pages) {
+   const step = handover.jobs[0].pages.find(id => !steps['orders/import/' + id]) ?? 'missing';
+   const row = {tool:'orders', work:'import', step};
+   const last = steps['orders/import/missing'];
+   if (last) row.resume = last.attempt;
+   const review = pause && !existsSync('retry');
+   if (review) appendFileSync('holds', 'Waiting for the missing page.\n');
+   writeFileSync(plan, JSON.stringify(review ? [] : [row]));
+   process.exit(0);
+ }
  const held = steps['support/move/stage'];
  if (held?.state === 'blocked') {
    writeFileSync(books + 'support.md', 'No write occurred. Stage from the corrected source path.');
@@ -47,6 +57,11 @@ if (plan) {
 } else {
  const {tool, work, step, resume} = JSON.parse(brief.match(/Assignment IDs .*?: (\{.*\})/)[1]);
  const output = brief.match(/passes\/helper-[a-f0-9]+\.result\.json/)[0];
+ if (work === 'import') {
+   appendFileSync('starts', [tool, work, step].join('/') + '\n');
+   writeFileSync(output, JSON.stringify({state:step === 'missing' ? 'blocked' : 'advanced'}));
+   process.exit(0);
+ }
  const hook = process.argv.includes('--settings')
    ? JSON.parse(process.argv[process.argv.indexOf('--settings')+1]).hooks.PreToolUse[0].hooks[0].command
    : JSON.parse(process.argv.find(a => a.startsWith('hooks.')).match(/command\s*=\s*(".*")/)[1]);
@@ -73,8 +88,7 @@ if (plan) {
 }
 `;
 
-for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} reconciles five tools, runs on progress and rests until new work`,
- { timeout: 60_000 }, async t => {
+async function company(t, desktop) {
  const folder = await realpath(await mkdtemp(join(tmpdir(), 'company-work-')));
  const path = name => join(folder, name);
  const read = name => readFile(path(name), 'utf8');
@@ -141,6 +155,12 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
   await until(async () => (await read('polls')).length >= count + 3);
   assert.equal((await json('starter-wakes.json')).dailyAt, dailyAt);
  };
+ return {path, read, write, json, handover, update, record, start, stop, until, starts, settled};
+}
+
+for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} reconciles five tools, runs on progress and rests until new work`,
+ { timeout: 60_000 }, async t => {
+ const {path, read, write, json, handover, update, record, start, stop, until, starts, settled} = await company(t, desktop);
  await update();
  start();
  await until(async () => (await starts()).length >= 5);
@@ -218,4 +238,36 @@ for (const desktop of [false, true]) test(`${desktop ? 'Desktop' : 'Managed'} re
  assert.equal(runs.filter(id => id.startsWith('support/')).length, 3);
  assert.equal(await read('effects'), before);
  assert.equal((await json('passes/company-work.json')).steps['orders/review/inspect'].state, 'interrupted');
+});
+
+test('a long import keeps advancing on one job and repeated holds come to rest across restart',
+ { timeout: 60_000 }, async t => {
+ const {path, read, write, json, handover, update, start, stop, until, starts, settled} = await company(t, false);
+ const pages = Array.from({length:10}, (_, i) => 'page-' + i);
+ handover.jobs = [{pages}];
+ await update();
+ start();
+ await until(() => stat(path('holds')));
+ await settled();
+ const runs = await starts();
+ assert.deepEqual(runs.slice(0, pages.length), pages.map(id => 'orders/import/' + id));
+ const holds = runs.slice(pages.length);
+ assert.ok(holds.length > 1 && holds.every(id => id === 'orders/import/missing'));
+ await stop();
+ start();
+ await settled();
+ assert.equal((await read('holds')).trim().split('\n').length, 1);
+ assert.deepEqual(await starts(), runs);
+ // Resume wakes the manager, which submits the exact held attempt again.
+ const managers = await read('managers');
+ await write('retry', '');
+ handover.stopped = true;
+ await update();
+ await until(async () => (await json('starter-wakes.json')).paused);
+ handover.stopped = false;
+ await update();
+ await until(async () => !(await json('starter-wakes.json')).paused);
+ await settled();
+ assert.equal((await read('managers')).length, managers.length + 1);
+ assert.deepEqual(await starts(), runs);
 });

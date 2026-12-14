@@ -106,8 +106,17 @@ async function run(file) {
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
   if (pending.length !== events.pending.length) await saveEvents({ ...events, pending });
  };
+ // Keep the pass's input paired with the runbooks it left behind. No wake, result
+ // or daily work is acknowledged until a pass actually succeeds.
+ const rememberInterruption = async ({ kind, next, record, code }) => {
+  if (kind !== 'pass' || !previous?.company || code === busy || code === exhausted) return;
+  const { books, result } = next.company;
+  const { revision } = await toolBooks(record);
+  if (revision === next.company.revision && result === previous.company.result) return;
+  await saveProgress({ ...previous, interrupted: { books, revision, result } });
+ };
  const stopWorker = async (paused = false) => {
-  // A manager pass can have only a snapshot change. Save it too if it succeeded before cancellation, never on TERM.
+  // Capture success before cancellation. A worker can handle TERM and exit zero.
   const running = [beside, worker].filter(Boolean).map(active => ({ active,
    finished: active.done && active.code === 0 && (active.event || active.toolEvents || active.kind === 'pass') }));
   for (const { active } of running) active.stop();
@@ -117,7 +126,7 @@ async function run(file) {
    if (finished) {
     try { await finishPass(active, paused); }
     catch { console.error('The Business starter could not save its completed wake.'); return; }
-   }
+   } else await rememberInterruption(active);
    if (active === beside) beside = undefined; else worker = undefined;
   }
  };
@@ -131,7 +140,10 @@ async function run(file) {
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
-  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) retryAt = Date.now() + retryMs;
+  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
+   await rememberInterruption(active);
+   retryAt = Date.now() + retryMs;
+  }
  };
  const noteRer = async () => {
   const manifest = await read(join(dirname(config.rer), '..', 'package.json'));

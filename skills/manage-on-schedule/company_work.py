@@ -155,6 +155,13 @@ def dispatch(plan, record, session):
         sys.exit(1)
     if not active(record, session):
         sys.exit(1)
+    # Legacy rounds included productive batches. Start fresh even if an old limit was reached.
+    fresh = scope["daily"] or state.get("cycle") != scope["business"]
+    reset = "rounds" in state or (fresh and "stalled" in state)
+    if reset:
+        state.pop("rounds", None)
+        state.pop("stalled", None)
+        state.pop("pause", None)
     try:
         items = read_plan(plan)
         domain = {"managed_domain": "check"}
@@ -180,21 +187,17 @@ def dispatch(plan, record, session):
             sys.exit(1)
     if requested and "domain" not in scope:
         skipped.append({"key": "managed_domain", "reason": "Wait for the managed domain owner answer."})
-    if not batch and not skipped and not state.get("skipped"):
+    if not batch and not skipped and not state.get("skipped") and not reset:
         return
-    # Bound even a manager inventing fresh steps on every result. Only consecutive
-    # result passes with unchanged Business input share the allowance.
-    rounds = state.get("rounds", 0) if scope["continuing"] and state.get("cycle") == scope["business"] else 0
-    if rounds >= 8:
-        skipped.extend({"key": key, "reason": "Continue on changed Business input or the next daily pass."}
-                       for key in batch)
+    if state.get("pause"):
+        skipped.extend({"key": key, "reason": "Assignments paused. See pause."} for key in batch)
         batch.clear()
     state.update(plan=plan.name, skipped=skipped)
     if not batch:
         save(state)
         return
     state.pop("invalid", None)
-    state.update(revision=uuid.uuid4().hex, cycle=scope["business"], rounds=rounds + 1)
+    state.update(revision=uuid.uuid4().hex, cycle=scope["business"])
     for key in batch:
         history.pop(key, None)  # retain latest attempt order for each tool and work
         history[key] = {"attempt": "helper-" + uuid.uuid4().hex, "change": scope["change"],
@@ -203,11 +206,23 @@ def dispatch(plan, record, session):
     save(state)
     with ThreadPoolExecutor(max_workers=len(batch)) as pool:
         running = {pool.submit(specialist, record, item, history[key]["attempt"]): key for key, item in batch.items()}
+        progressed = False
         for result in as_completed(running):
+            key = running.pop(result)
             try:
-                history[running[result]]["state"] = result.result()
+                outcome = result.result()
             except (OSError, ValueError, TypeError):
-                continue
+                outcome = "interrupted"
+            history[key]["state"] = outcome
+            # Save progress with its result even if another helper is interrupted.
+            # Only the last return can establish a whole batch without progress.
+            if outcome in ("done", "advanced"):
+                progressed = True
+                state["stalled"] = 0
+            elif not running and not progressed:
+                state["stalled"] = state.get("stalled", 0) + 1
+                if state["stalled"] >= 8:
+                    state["pause"] = "No step was completed or advanced in eight consecutive batches."
             save(state)
 
 
