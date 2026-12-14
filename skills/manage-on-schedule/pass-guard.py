@@ -28,6 +28,7 @@ from shell_text import executed, sending_flags
 MAIL = re.compile(
     r"(?i)\b(?:mail\.sender(?:\.revoke)?|mail\.send|messages?\.send|conversations\.reply)\b"
     r"|(?m:^)(?:mailx?|sendmail|alert-send\.sh|alert_send\.py)(?:\s|$)"
+    r"|(?m:^)rer\s+signin\b[^\n]*\s--mail\b"  # asks the tool to mail its owner; `rer signin` alone sends nothing
 )
 MAIL_HOST = re.compile(r"(?i)sendgrid|twilio|mailgun|mailchannels|postmark|(?:^|\.)resend\.com$")
 MAIL_PATH = re.compile(r"/api/(?:auth/)?(?:email-signin|request-sign-in|send-magic-link)\b")
@@ -44,6 +45,8 @@ HTTP_MUTATION = re.compile(
     # curl's write flags are case-sensitive: -d -F -T -K write, -D -f -t -k only read.
     r"|(?:^|\s)(?:-[a-zA-Z]*(?-i:[dFTK])\S*|--(?:data[\w-]*|form[\w-]*|json|upload-file|config|(?:post|body)-(?:data|file))\b)"
 )
+# A write flag counts only when the input runs a program that sends one: a brief's prose in code ("curl -d", "--json") does not.
+HTTP_CLIENT = re.compile(r"(?m)^(?:curl|wget|gh|xh)(?:\s|$)")
 # The relay sender a tool needs for its owner's sign-in mail: rer checks the destination and writes the settings to the named file,
 # and no message goes out. Any other form of mail.sender, and its revoke, stays refused.
 MAIL_SENDER = re.compile(r"\brer\s+business\s+call\s+mail\.sender(?![\w.])((?:[^;&|\n]|(?<=>)&(?=\d))*)")
@@ -58,7 +61,7 @@ CREDENTIAL = r"(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|autho
 SENSITIVE = re.compile(CREDENTIAL, re.I)
 REDACT = re.compile(
     rf"""(?i)\b(?:bearer|basic)\s+|\b[\w-]*{CREDENTIAL}[\w-]*[\\"']*\s*[=:]"""
-    rf"""|--[\w-]*{CREDENTIAL}[\w-]*\s+|(?<!\S)(?:-u|--user[=\s])|://[^/\s@]+@|-----BEGIN [^\n]*PRIVATE KEY"""
+    rf"""|--[\w-]*{CREDENTIAL}[\w-]*\s+|(?<!\S)(?:-u\s*|--user[=\s]+)['"]?[\w.@-]+:|://[^/\s@]+@|-----BEGIN [^\n]*PRIVATE KEY"""
 )
 OPAQUE = re.compile(r"[A-Za-z0-9+/_=-]{40,}")
 
@@ -391,7 +394,7 @@ class Guard:
             if not pids or not all(pid.isdecimal() and own_child(int(pid), agent_pid) for pid in pids):
                 return "signal only a verified exact PID belonging to this pass"
         old_service = any(matches_domain(host, VENDOR_DOMAINS | set(self.config.get("read_only_hosts", []))) for host in domains)
-        http_write = bool(HTTP_MUTATION.search(sending))
+        http_write = bool(HTTP_MUTATION.search(sending)) and bool(HTTP_CLIENT.search(acts))
         if old_service and http_write:
             return "old tools are GET or HEAD only"
         if OWNER_ACTION.search(acts) and (not urls or http_write):

@@ -27,19 +27,24 @@ READERS = {"cat", "tac", "head", "tail", "less", "more", "bat", "sed", "awk", "g
            "rg", "ag", "ack", "jq", "yq", "cut", "sort", "uniq", "tr", "nl", "paste", "column", "fold", "od", "xxd",
            "hexdump", "strings", "base64", "diff", "cp", "install", "rsync", "tar", "zip", "gzip", "dd", "split",
            "iconv", "plutil", "open", "pbcopy"}
+SEARCHES = {"grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"}
+FILTERS = {"-g", "--glob", "--iglob", "--include", "--exclude"}
 READ_CODE = re.compile(r"\bopen\s*\(|\.read_(?:text|bytes)\b|\bread(?:File|FileSync|TextFile)\b|createReadStream|"
                        r"\bjson\.load\b|\b(?:File|IO)\.read\b|dotenv|\bslurp\b|\bcopy(?:file|2|tree)?\s*\(|\bBun\.file\b")
 TOKEN = re.compile(r"""[^\s"'\x60<>|;&=(),\[\]{}]+""")
 URL = re.compile(r"""(?i)\b[a-z][a-z0-9+.-]*://[^\s"'\x60<>\\]+""")
 CODE = re.compile(r"(?:python[\d.]*|node|ruby|perl|deno|bun)")
 WRAPPERS = {"command", "builtin", "exec", "env", "noglob", "nohup", "sudo", "time", "xargs", "nice", "timeout"}
-# A string in code that starts with one of these is a command the code may run.
+# A string in code that starts with one of these, as a whole word, is a command the code may run: 'mail -s' and
+# ['mail', ...] are, 'mailbox_sends', 'mail.sends' and 'mailto:' are names. A shell builtin (history) cannot run from code.
 EMBEDDED = re.compile(
     r"""(?<![\w\\])[rbfuRBFU]{0,2}(['"`])\s*((?:[\w./$-]*/)?(?:rer|node|npx|pnpm|wrangler|python[\d.]*|sh|bash|zsh|curl|wget"""
-    r"""|git|gh|scp|sftp|kill|pkill|killall|launchctl|crontab|osascript|mailx?|sendmail|history|fc|[\w.-]+\.(?:py|sh|mjs))"""
-    r"""(?:\s[^'"`\n]*)?)\1?""")
+    r"""|git|gh|scp|sftp|kill|pkill|killall|launchctl|crontab|osascript|mailx?|sendmail|[\w.-]+\.(?:py|sh|mjs))"""
+    r"""(?![^\s'"`])(?:\s[^'"`\n]*)?)\1?""")
 OWNER = re.compile(
-    r"(?i)\b(?:(?:cloudflare|wrangler|provider|rer|business)[. /_-]+(?:connect|login|sign[-_]?in|authorize|approve)"
+    # `rer signin` gives the manager a session in its own company's deployed tool; that is using the tool, not a provider sign-in.
+    r"(?i)\b(?:(?:cloudflare|wrangler|provider|business)[. /_-]+(?:connect|login|sign[-_]?in|authorize|approve)"
+    r"|rer[. /_-]+(?:connect|login|authorize|approve)"
     r"|connect[. /_-]+cloudflare|business\s+call\s+['\"]?tool[._-]switch|cutover\.py\s+(?:apply|switch)"
     r"|recipients?[._-](?:add|invite)|notifications?[._-](?:send|test)|send[-_.]?(?:notification|test)|test[-_.]?notification)\b"
 )
@@ -134,7 +139,12 @@ class Runs:
             self.texts += [(base, word.value, True) for _, word in command.redirects]
             self.reads += [(base, word.value) for operator, word in command.redirects if operator in ("<", "<>")]
             if name in READERS:
-                self.reads += [(base, word) for word in args if not word.startswith("-")]
+                # A search's file filter (rg -g '*.sh') is judged inside the folders it searches, not in the cwd.
+                filters = {i for i in range(1, len(args)) if name in SEARCHES and args[i - 1] in FILTERS}
+                named = [word for i, word in enumerate(args) if not word.startswith("-") and i not in filters]
+                self.reads += [(base, word) for word in named]
+                folders = [path for path in (resolved(base, w) for w in named if "$" not in w) if path.is_dir()] or [base]
+                self.reads += [(folder, args[i]) for i in filters for folder in folders]
             self.run(name, args, base, depth)
             names = {w.rsplit("/", 1)[-1] for w in words}
             for heredoc in command.heredocs:
@@ -173,6 +183,8 @@ class Runs:
         self.texts.append((base, text, False))
         joined = re.sub(r"""(['"])\s*,\s*(['"])""", " ", text)  # ['rer', 'business', 'call', ...] reads as one line
         for match in EMBEDDED.finditer(joined):
+            if re.fullmatch(r"[\w-][\w.-]*/\S*", match[2]) and not re.search(r"\.(?:py|sh|mjs)$", match[2]):
+                continue  # a relative path alone, such as w/'closed/mail', names a file; it runs nothing
             try:
                 self.shell(match[2], base, depth + 1)
             except (Unreadable, RecursionError, IndexError):
@@ -251,6 +263,9 @@ class Sources:
         if inside(path, self.company):
             return False
         siblings = self.company.parent != home.resolve() and inside(path, self.company.parent)
+        if siblings and path != self.company.parent and not os.path.lexists(
+                self.company.parent / path.relative_to(self.company.parent).parts[0]):
+            return False  # a name beside the companies, such as a record's ../incidents/ link, that is no company's folder
         return path == (home / ".env").resolve() or siblings or inside(path, (home / ".orchestrator").resolve())
 
     def secret(self, path):

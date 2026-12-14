@@ -12,7 +12,10 @@ import unittest
 class ScheduledSources(unittest.TestCase):
     def test_all_roles_respect_business_and_private_exclusions(self):
         with tempfile.TemporaryDirectory() as folder:
-            home = Path(folder).resolve()
+            parent = Path(folder).resolve()
+            home = parent / "own"
+            home.mkdir()
+            (parent / "sibling").mkdir()
             (home / "passes").mkdir()
             (home / "record").mkdir()
             (home / "record/orders.md").write_text("Orders are ready.")
