@@ -40,9 +40,11 @@ Keep private files under your own `work/` folder. Agents share `$TMPDIR` and the
 ## The owner's alone
 
 A sign-in or approval click at a provider, a payment, a legal commitment, a live switch and what company
-policy reserves. Operating a tool never is: its sign-in, second factor, Finish setup, snippet or setting is
-yours, done with what the Business already knows, or a fault to its publisher; never a Today ask or a tool's
-`owner_steps`. For live switches follow [Switches](skills/manage-on-schedule/SKILL.md#switches).
+policy reserves. Within your authority, handle routine tool sign-in, second factor, Finish setup,
+snippets and settings with what the Business already knows. Take faults to the publisher.
+Keep these steps off Today and out of `owner_steps`.
+Pointing a live source at a replacement, even alongside the old tool, is a switch.
+For live switches follow [Switches](skills/manage-on-schedule/SKILL.md#switches).
 For other decisions ask only when he can act at once. If an uncovered change affects customers or cannot
 be undone, get his decision on Today before proceeding. Ask once for the whole change with your default
 and the access it needs in the same click.

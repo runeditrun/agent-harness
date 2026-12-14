@@ -25,7 +25,8 @@ Process private data under `work/` (0600 files), never in arguments, prompts, lo
 Remove temporary copies.
 
 Find methods in the installed version's docs or code. List and inspect objects for IDs and settings.
-Read every page in scope. Treat refused or incomplete reads as gaps. Trace the workflow across tools.
+Trace tomorrow’s workflow across tools. Record refused or incomplete reads and their impact.
+Never delay live work for historical comparisons, retention reviews or replacement restore drills.
 
 - Route open threads in rule order to queues and assignees, including unmatched mail. Preserve history,
   note visibility and reply drafts.
@@ -39,23 +40,27 @@ Read every page in scope. Treat refused or incomplete reads as gaps. Trace the w
 
 **Save it this pass.** Use the [authorised native or paired interface](../set-up/SKILL.md).
 For a seed, `import.start` (`app` = listing, `source` = old tool) only locates the importer.
-Stage privately. Skip any write that could send, page, publish or change live routing.
+Fix confirmed settings gaps that affect tomorrow’s work. Within existing write scope, stage only private,
+reversible changes inside the replacement, such as an unused inbound address, disabled alert rule
+or paused timer. Nothing live may point to them. Skip any write that could send, notify, page,
+publish, trigger work or change live behaviour. Even parallel routing is the owner’s switch.
+If unsure, leave it untouched.
 
-As soon as a destination is ready, carry one in-scope case through, verify it, then finish the rest.
+As soon as a destination is ready, move one in-scope case privately, verify it and continue with current work.
 Read existing work first, including partial imports and helper writes. Match by stable source ID or verified
 unique equivalent. Create missing dependencies, then rules, links and outstanding work. Apply only
-confirmed differences. Preserve newer edits and hold conflicts. After uncertain writes, verify what's
-missing before retrying with the same idempotency key where supported.
+confirmed differences. Preserve newer edits and hold conflicts. Leave uncertain writes for the manager
+to reconcile read-only. Retry only confirmed missing work with the same idempotency key where supported.
 
 Read back the saved work and compare normal and exception outcomes across tools using quiet previews
-or saved rules. Account for every source item as matched, moved, excluded or blocked. Reconcile counts
-and explain gaps. Leave unverified behaviour in `unproved`.
+or saved rules. Account for what you handled and disclose omissions. Leave unverified behaviour in
+`unproved`. Historical completeness never delays a proposal.
 
 **Continue.** Keep the last verified point, gaps, undo and next action in the tool's runbook.
 Note the source cursor, destination IDs and applied changes without customer data. Name missing access.
-Give the manager a separate readiness verdict and next executable step for this tool. Keep each
-independent move going now through the scheduled assignments. Resume waits when access arrives.
-Until switch, catch up from that point each pass. Recheck rules, removals and consent.
+Tell the manager in the runbook when the live job mostly works so they can propose it now. Otherwise
+name the one blocking live gap and next safe action. Resume waits when access arrives.
+Until switch, catch up on live work from that point each pass. Recheck rules, removals and consent.
 Follow [Switches](../manage-on-schedule/SKILL.md#switches) for the proposal and old-tool retention.
 Reconcile again before the owner switches on his exact Yes. Hold a changed plan. After switch, work from the
 destination and check for stragglers without replaying old work.

@@ -10,9 +10,11 @@ A name customers already use (DNS, a Worker route, a custom domain) moves only t
 limits during preparation. Use `--help` for each step.
 
 1. `plan` reads the live name. `rehearse` moves a disposable copy and back.
-2. Follow [Switches](../manage-on-schedule/SKILL.md#switches) for the recommendation. For a grant-bound
-   plan with a passed rehearsal, `ask` writes the one Today decision with the access the move needs.
-   Report it with `--need @<file>`.
+2. For a grant-bound plan with a passed rehearsal, `ask` drafts one Today decision with the access needed.
+   Before using the printed report command, complete `because` in that same file. Give the owner the
+   full [Switches](../manage-on-schedule/SKILL.md#switches) explanation, including what didn’t come across.
+   Leave the sealed `plan`, `class`, `request_id` and all other fields unchanged. Report that file with
+   `--need @<file>` only when Switches allows.
 3. Only on the owner’s own Yes to this exact plan, `apply` moves the name and checks it at the edge.
    A failed check puts it back. The owner can use `restore` to go back without a new Yes.
 

@@ -68,9 +68,10 @@ read-only from recorded intent, history and destination IDs. Preserve later edit
 operation, scope and exact safe refusal once through `session.report` (`--fault` for product faults).
 Record the dependency and wait only on that change. Keep independent work moving.
 
-In `tool/work/step`, `work` identifies one stable objective and `step` one action toward it. An earlier
-`done` does not cover a distinct unperformed step. Give a separate objective its own stable `work` and
-runbook entry. Never rename work or steps to bypass a wait, prior effect, interruption or retry guard.
+In `tool/work/step`, `work` identifies one stable objective and `step` one action toward it. For moves,
+propose when ready. Give helpers the live gap to close. Never add checks to fill a plan.
+An earlier `done` does not cover a distinct unperformed step. Give a separate objective its own stable
+`work` and runbook entry. Never rename work or steps to bypass a wait, prior effect, interruption or retry guard.
 
 For each independent tool with work you can do **now**, give the runner one assignment in the same pass.
 Record its exact scope, prerequisite, last verified point, allowed effects, undo and success check under that
@@ -86,7 +87,7 @@ Keep a refusal closed and report it once. Preserve the exact attempt. Never spli
 action to get it through. A corrected handoff cannot override a refusal or supply missing authority.
 
 Write a private JSON array at the supplied plan path, for example
-`[{"tool":"orders","work":"move-rules","step":"compare"},{"tool":"page","work":"history-coverage","step":"check-dates"}]`.
+`[{"tool":"orders","work":"move-rules","step":"stage-timer"},{"tool":"page","work":"notices","step":"draft"}]`.
 Use exact available tool keys and stable lowercase IDs (letters, digits, dot, colon, underscore or hyphen,
 starting alphanumeric, up to 100 characters). Use request UUIDs for request work. No prose, commands,
 customer data, arbitrary intake or release jobs. End promptly so the runner can start all assignments together.
@@ -114,7 +115,10 @@ If you cannot read the inputs or the guard fails to evaluate, leave the plan abs
 Never touch the checkpoint, schedule a wake or manufacture a step to check again. A continuation does
 not bring daily work or release intake forward.
 
-**Readiness on Today.** Verify the latest handoffs and report once in the ordinary pass. Use private
+**Readiness on Today.** Keep `--need` off readiness reports. A [switch decision](#switches) goes
+in its own working report in the same pass.
+
+Verify the latest handoffs and report readiness once in the ordinary pass. Use private
 JSON arrays and omit flags with no rows. The runner closes without either array. Do not repeat news,
 turn progress into an ask or start another pass.
 
@@ -239,27 +243,38 @@ Check prior asks and answers first. Never repeat a pending or answered ask. Stay
 
 ## Switches
 
-Every pass, whatever woke you, weigh the tool nearest to switching on the company’s real work.
-If it mostly works, put that switch on Today as one decision with your recommendation.
-You never perform a switch or a live route change. Proposing one on Today is your job.
-Say what moves, what changes for customers, what you could and couldn’t compare and what didn’t
-come across. Explain access to both tools during the overlap and how you’ll catch up until the switch.
-A way back means the old tool stays live, readable and restorable (its alerts or routes can be turned
-back on) for at least a week after the switch. Name any unproved return of new or changed records
-to the old tool in the decision. That is never a reason to hold the recommendation.
-Record each verdict and its evidence. Keep closing gaps without writing to the old tool.
+Every ordinary pass, choose the tool nearest to switching. A switch can cover part of a job or run
+both tools in parallel. Only the owner can point a live source at the replacement.
+
+- If it mostly works, submit one whole recommendation on Today before ending, subject to the limits below.
+- Otherwise name the one gap that would change what customers or staff get tomorrow, such as intake,
+  alerts, pages, replies or public notices. Work on it now. [Fix and verify](../process-move/SKILL.md)
+  the relevant settings inside the replacement where authorised. If blocked, name what would clear it.
+
+Say what moves, what stays, what changes for people, what you could and couldn’t compare, how to
+access both tools and how you’ll catch up. Under what didn’t come across, summarise missing or
+mismatched history (including identity or byte differences), retention, replacement restore drills
+and any unproved return of later changes. These never delay a proposal or take priority over live gaps.
+Explain how the owner can restore the old alerts or routes. Keep the old tool live, read-only and
+restorable for at least a week after switching.
+
+Record the verdict and evidence. These instructions supersede your earlier notes requiring complete
+history, restore drills or proof of returning later changes. Correct stale guidance once in the runbooks
+and log without rewriting history, owner answers, holds or exclusions.
 
 Before submitting, check `decision.inventory`, prior asks and answers across all tools. Hold if inventory
 cannot be read or lists a pending `cutover` or `tool.switch` need. An incomplete but readable inventory
 is available. Propose one switch at a time. While a switch is settling or its submission or outcome
 is uncertain, hold the next and reconcile read-only. Respect holds and daily limits.
-Never repeat or rekey a proposal. Local preparation alone does not put it to the owner.
+A ready proposal saved only in the record, including a parallel run, still belongs on Today.
+If you know it never went to Business, submit it now. A missing card alone cannot settle a prior
+attempt. Never repeat or rekey a proposal. Record any hold and reconcile uncertainty read-only.
 
-Use [`cutover`](../cut-over/SKILL.md) for a live name. Otherwise write a JSON file with a quoted
-`cat` heredoc and submit it with `session.report --state working --need @<file>`. Set `kind` to
-`"decision"`, `class` to `"tool.switch"` and bind a stable `request_id` (e.g. `switch-<tool>-<yyyymmdd>`)
-to the exact plan. Give the question in `words`, the proposed change in `action`, the reason and
-gaps in `because` and your recommended answer in `default`.
+Submit one Today decision in its own `session.report --state working --need @<file>`.
+Use [`cutover`](../cut-over/SKILL.md) for a live name within existing limits. For other switches
+first write the JSON file with a quoted `cat` heredoc. Set `kind` to `"decision"`, `class` to
+`"tool.switch"` and bind a stable `request_id` to the exact plan. Give the question in `words`,
+the change in `action`, reasons and gaps in `because` and your recommendation in `default`.
 
 Only the owner can switch or restore. Each switch needs his own explicit Yes to that exact plan, once.
 A request, standing authority or another answer never counts. Immediately before he switches, confirm
