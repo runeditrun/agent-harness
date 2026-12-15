@@ -155,8 +155,9 @@ test('a filed job starts once, alone, on its one named connection, closes with i
 });
 
 test('Stop ends the running job whole and holds it silently; the job never starts again and queued work resumes', { timeout: 90_000 }, async t => {
- // The owner also edits another choice while the job runs: the change is not the job's alone, so it is held.
- const c = await company(t, { onWorking: handover => { handover.wanted = [choice('uptime', 'Watch both sites'), handover.wanted[1], choice('newtool', 'Trial the new tool')]; } });
+ // The owner also chooses another tool while the job runs: that change is not the job's, so it wakes as usual. Only the
+ // job's own tool, appended in the same read, is held.
+ const c = await company(t, { onWorking: handover => { handover.wanted = [...handover.wanted, choice('status', 'Show the status page'), choice('newtool', 'Trial the new tool')]; } });
  await c.write('agent-blocks', '');
  const run = c.start();
  await c.until(() => c.read('agent.pid').then(Number), run);
@@ -182,8 +183,8 @@ test('Stop ends the running job whole and holds it silently; the job never start
  assert.ok(passes.every(row => row.kind === 'codex' && !row.job));
  const ordinary = passes.find(row => /starter woke this pass: .*owner_answer/.test(row.prompt));
  assert.match(ordinary.prompt, /Business resumed/);
- assert.doesNotMatch(ordinary.prompt, /tool choices changed/);
- assert.equal((await c.receipt('hold')).result, 'non_exact');
+ assert.match(ordinary.prompt, /tool choices changed/);
+ assert.equal((await c.receipt('hold')).result, 'append_unproven');
  await quietFor(c, run, 1500);
  assert.equal((await c.runs()).filter(row => row.job).length, 1);
  assert.equal(c.closes().length, 0);

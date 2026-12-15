@@ -48,10 +48,12 @@ restart or a lost runner holds it, also once taken but not yet started; it is ne
 locks' identities before taking them, so a lock a lost runner leaves is released once that runner and its process group
 are gone, and other work resumes; a lock of any other identity is never touched. It runs through `agent_pool.py --only` on that connection alone, and its terminal keeps the attempt's own
 usage finding, read after the run. Its receipts are in `passes/jobs/<id>/` (`skills/manage-on-schedule/manager_job.py`).
-Afterwards the starter moves its saved cursors only when the Business's choices are unchanged; a change, an append of the
-job's `listing` included, is held in `hold.json`, since nothing the starter receives shows which session made an append:
-its choice or release wake stays down only while the Business shows exactly what it showed after the job and the saved
-cursors are as they were. The first other change wakes as usual.
+Afterwards the starter compares the job's own rows, its `listing`'s (every choice for a job that names none), with the
+Business's choices at dispatch. A change there, an append of the `listing` included, is held in `hold.json`, since
+nothing the starter receives shows which session made it: while those rows are exactly as the job left them they read as
+they were before it, so they wake nothing and are never saved as seen. Every other change, made before, during or after
+the job, wakes as usual, also when it comes in the same read. The first read in which the job's rows differ ends that
+hold for good (`hold-ended.json`), so the same rows returning later, across a restart too, wake like any change.
 
 Managed companies keep one rer in `sandbox/rer`. Desktop companies select their launcher through
 `.rer-home/data/rer/current` and retain the immutable version that runs the system service.

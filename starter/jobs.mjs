@@ -3,13 +3,11 @@
 // A company whose settings name no job and that has no receipts or filing never reaches past jobsPresent.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { catalogueRelease, nextWork } from './wakes.mjs';
 
 const exec = promisify(execFile);
-const choicesChanged = 'The Business’s tool choices changed';
 const lifecycle = (config, ...args) => exec('python3', ['-I', '-B', join(config.harness, 'skills', 'manage-on-schedule', 'manager-job.py'), ...args],
  { cwd: config.folder, env: { PATH: '/usr/bin:/bin', RER_STARTER_SETTINGS: config.settingsFile }, timeout: 60_000 });
 const folder = (config, job) => join(config.folder, 'passes', 'jobs', job);
@@ -17,6 +15,14 @@ const readJson = async path => {
  try { return JSON.parse(await readFile(path, 'utf8')); }
  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
 };
+// Every job folder under passes/jobs, by id.
+const jobId = /^[a-z0-9][a-z0-9-]{2,63}$/;
+async function jobFolders(config) {
+ try {
+  return (await readdir(join(config.folder, 'passes', 'jobs'), { withFileTypes: true }))
+   .filter(entry => entry.isDirectory() && jobId.test(entry.name)).map(entry => entry.name).sort();
+ } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+}
 
 async function jobsPresent(config) {
  if (existsSync(join(config.folder, 'passes', 'jobs'))) return true;
@@ -54,74 +60,65 @@ export async function reconcileJobs(config, stopped = false) {
  await lifecycle(config, 'reconcile', config.folder, ...(stopped ? ['stopped'] : []));
 }
 
-// What the job's comparison reads of a choice: its tool, the owner's words and why, and its release.
-const fields = ['listing', 'words', 'keep', 'reason', 'replaces', 'replaces_from', 'owner_workflow', 'version', 'source_revision', 'selection_held'];
-const project = rows => rows.map(row => JSON.stringify(fields.map(field => row?.[field] ?? null)));
-// Every cursor a choice moves (wakes.mjs nextWork): catalogue and outside choices, owner moves, and releases.
-const choiceCursors = ['choices', 'outsideChoices', 'moves', 'releases'];
-const pick = from => Object.fromEntries(choiceCursors.map(key => [key, from?.[key]]));
-const sameCursors = (a, b) => choiceCursors.every(key => a[key] === b?.[key]);
-const cursors = (handover, wanted, previous) => pick(nextWork({ ...handover, wanted }, {}, previous).next);
+// What the job's comparison reads of a choice: its tool, the owner's words and why, its source, and its release.
+const fields = ['listing', 'words', 'source_url', 'keep', 'reason', 'replaces', 'replaces_from', 'owner_workflow', 'version', 'source_revision', 'selection_held'];
+const project = rows => rows.map(row => JSON.stringify(fields.map(field => row?.[field] ?? null))).sort();
+const list = value => Array.isArray(value) ? value : [];
+// The rows a job's own effect can be: those of the one tool it may add, or every choice for a job that names no tool.
+const inScope = (row, listing) => listing === null || row?.listing === listing;
+const scoped = (rows, listing) => list(rows).filter(row => inScope(row, listing));
+const same = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((row, index) => row === b[index]);
 
-// After a job's terminal, once: the saved cursors move only when the Business's choices are exactly as they were before
-// the job (no change at all) and nothing else moved them since they were saved. A row the job appears to have appended
-// is never taken by its shape: the owner adding the same tool meanwhile looks the same. Only the append reply's
-// appended.{listing, selection_id} from the committed batch, matched to this manager's handover row, would show it was
-// the job's, and no reply reaches the starter from the pass, so such a change is held as append_unproven.
-// A hold records the cursors it keeps (as saved) and the ones the Business showed after the job (applyHold). Other
-// cursors and queued events are untouched.
-export async function settleJob(config, job, handover, previous) {
+// After a job's terminal, once: its effect is what changed in its rows (its listing's, or every choice for a job that
+// names no tool) between the Business's choices at dispatch and the first read after it ended. None: reconciled as
+// unchanged, and every other change, made before or during the job, wakes as usual. Otherwise it is held: a row the job
+// appears to have appended is never taken by its shape, since the owner adding the same tool meanwhile looks the same.
+// Only the append reply's appended.{listing, selection_id} from the committed batch, matched to this manager's handover
+// row, would show it was the job's, and no reply reaches the starter from the pass. hold.json records those rows as they
+// were before the job (kept) and as it left them (held); jobView keeps them quiet.
+export async function settleJob(config, job, handover) {
  const dir = folder(config, job.id);
- if (existsSync(join(dir, 'reconciled.json')) || existsSync(join(dir, 'hold.json'))) return null;
+ if (existsSync(join(dir, 'reconciled.json')) || existsSync(join(dir, 'hold.json'))) return;
  const dispatched = await readJson(join(dir, 'dispatched.json'));
+ const at = new Date().toISOString();
  // Held before it started (its claim interrupted or stopped): no agent ran, so it moved nothing and holds nothing.
  if (!dispatched) {
-  await writeFile(join(dir, 'reconciled.json'), JSON.stringify({ result: 'not_started', at: new Date().toISOString() }) + '\n', { flag: 'wx', mode: 0o600 });
-  return null;
+  await writeFile(join(dir, 'reconciled.json'), JSON.stringify({ result: 'not_started', at }) + '\n', { flag: 'wx', mode: 0o600 });
+  return;
  }
- const before = dispatched?.wanted_before, after = handover.wanted;
- let result = 'non_exact', taken = null;
- if (Array.isArray(before) && Array.isArray(after) && previous) {
-  const prior = project(before), now = project(after);
-  const same = prior.length === now.length && prior.every((row, index) => row === now[index]);
-  const appended = now.length === prior.length + 1 && prior.every((row, index) => row === now[index])
-   && typeof dispatched.listing === 'string' && after.at(-1)?.listing === dispatched.listing
-   && !before.some(row => row?.listing === dispatched.listing);
-  const residual = cursors(handover, appended ? after.slice(0, -1) : after, previous);
-  const untouched = sameCursors(residual, previous);
-  if (same && untouched) {
-   result = 'unchanged';
-   taken = cursors(handover, after, previous);
-  } else if (appended && untouched) result = 'append_unproven';
+ const listing = typeof dispatched.listing === 'string' ? dispatched.listing : null;
+ const kept = scoped(dispatched.wanted_before, listing), held = project(scoped(handover.wanted, listing));
+ if (same(project(kept), held)) {
+  await writeFile(join(dir, 'reconciled.json'), JSON.stringify({ result: 'unchanged', at }) + '\n', { flag: 'wx', mode: 0o600 });
+  return;
  }
- const at = new Date().toISOString();
- if (taken) await writeFile(join(dir, 'reconciled.json'), JSON.stringify({ result, at }) + '\n', { flag: 'wx', mode: 0o600 });
- else await writeFile(join(dir, 'hold.json'), JSON.stringify({ result, kept: pick(previous), held: cursors(handover, after, previous), at }) + '\n', { flag: 'wx', mode: 0o600 });
- return taken;
+ const result = listing !== null && Array.isArray(dispatched.wanted_before) && kept.length === 0 && held.length === 1 ? 'append_unproven' : 'non_exact';
+ await writeFile(join(dir, 'hold.json'), JSON.stringify({ result, listing, kept, held, at }) + '\n', { flag: 'wx', mode: 0o600 });
 }
 
-// Every job's hold.json: what its effect keeps down.
-export async function heldCursors(config, jobs) {
+// The Business's choices as the wakes read them (nextWork). While a held job's rows are exactly as it left them, they
+// read as they were before it, so the job's own unproven effect wakes nothing and is never saved as seen. Every other row
+// reads as it is: a choice or release the owner or anyone made before, during or after the job wakes as usual, also when
+// it comes in the same read as the job's effect. The first read in which a job's rows are otherwise ends its hold for
+// good (hold-ended.json, beside its receipts), so those rows coming back later, across any restart, wake like any change.
+// Newest hold first: a later job on the same tool began from the rows an earlier one left.
+export async function jobView(config, handover) {
+ if (!Array.isArray(handover.wanted)) return handover;
  const holds = [];
- for (const job of jobs ?? []) {
-  const hold = await readJson(join(folder(config, job.id), 'hold.json'));
-  if (hold) holds.push(hold);
+ for (const id of await jobFolders(config)) {
+  const dir = folder(config, id);
+  if (existsSync(join(dir, 'hold-ended.json'))) continue;
+  const hold = await readJson(join(dir, 'hold.json'));
+  if (Array.isArray(hold?.kept) && Array.isArray(hold.held) && typeof hold.at === 'string') holds.push({ dir, ...hold });
  }
- return holds;
-}
-
-// A hold keeps a wake down, and its saved cursors as they were, only while nothing moved since the job: the saved cursors
-// are still the ones it kept and the Business shows exactly what it showed after the job. The first other change, the
-// owner's or anyone's, wakes as usual and is saved, and the hold no longer matches.
-const holdGroups = [[['choices', 'outsideChoices', 'moves'], choicesChanged], [['releases'], catalogueRelease]];
-export function applyHold(work, holds, previous) {
- let { reasons, next } = work;
- for (const [keys, reason] of holdGroups) {
-  const held = holds.some(hold => keys.every(key => previous?.[key] === hold.kept?.[key] && next[key] === hold.held?.[key])
-   && keys.some(key => hold.held?.[key] !== hold.kept?.[key]));
-  if (!held) continue;
-  reasons = reasons.filter(row => row !== reason);
-  next = { ...next, ...Object.fromEntries(keys.map(key => [key, previous?.[key]])) };
+ let wanted = handover.wanted;
+ for (const hold of holds.sort((a, b) => b.at.localeCompare(a.at))) {
+  const listing = typeof hold.listing === 'string' ? hold.listing : null;
+  if (same(project(scoped(wanted, listing)), hold.held)) wanted = [...wanted.filter(row => !inScope(row, listing)), ...hold.kept];
+  else {
+   await writeFile(join(hold.dir, 'hold-ended.json'), JSON.stringify({ at: new Date().toISOString() }) + '\n', { flag: 'wx', mode: 0o600 })
+    .catch(error => { if (error.code !== 'EEXIST') throw error; });
+  }
  }
- return { ...work, reasons, next };
+ return wanted === handover.wanted ? handover : { ...handover, wanted };
 }

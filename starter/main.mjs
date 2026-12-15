@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { call, linkPack, runJob, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { companyWork, toolBooks } from './company-work.mjs';
-import { applyHold, endJob, heldCursors, jobStatus, reconcileJobs, settleJob } from './jobs.mjs';
+import { endJob, jobStatus, jobView, reconcileJobs, settleJob } from './jobs.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { catalogueRelease, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes, releaseWakes } from './wakes.mjs';
@@ -265,16 +265,12 @@ async function run(file) {
      await reconcileJobs(config);
      continue;
     }
-    for (const job of jobs?.filter(job => job.state === 'terminal') ?? []) {
-     const taken = await settleJob(config, job, handover, previous);
-     if (taken) await saveProgress({ ...previous, ...taken });
-    }
+    for (const job of jobs?.filter(job => job.state === 'terminal') ?? []) await settleJob(config, job, handover);
     const armed = setup ? undefined : jobs?.find(job => job.state === 'armed');
     if (armed && Date.now() >= jobRetryAt) {
      if (!worker && !beside) worker = begin('job', runJob(config, armed.id), { job: armed.id });
      continue;
     }
-    const jobHolds = await heldCursors(config, jobs);
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;
@@ -327,7 +323,7 @@ async function run(file) {
      const pending = events.pending.filter(row => row.reason !== 'tool_event' && (row.reason !== 'release' || (watchConfigured && !firstManagement)));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
-     const { reasons, next, daily } = applyHold(nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases), jobHolds, previous);
+     const { reasons, next, daily } = nextWork(await jobView(config, handover), health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending === true);
      const watchDue = watchConfigured && Date.now() >= nextRelease;

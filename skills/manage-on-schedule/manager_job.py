@@ -19,9 +19,9 @@ and its usage finding (attempt-claude.log, attempt-claude.usage.json) are made t
 the pass and specialist locks each runner took together (take_lock) until they are gone, so the job runs beside no other
 pass, and what a lost runner left is released by proof, never by age (manager-job.py release). A runner lost or stopped
 after taking both and before dispatched.json leaves its record, and the job is held once, never started later. The
-starter adds reconciled.json or hold.json for the job's effect on its saved cursors (starter/jobs.mjs). Each is created
-once and never replaced, so a job is never started twice, and a Stop, crash, refusal or unclear end is held, never
-retried or reported again.
+starter adds reconciled.json or hold.json for the job's effect on its saved cursors, and hold-ended.json once that hold
+no longer matches (starter/jobs.mjs). Each is created once and never replaced, so a job is never started twice, and a
+Stop, crash, refusal or unclear end is held, never retried or reported again.
 
 A company whose settings name no job and that has no receipts never reaches past `known()`.
 """
