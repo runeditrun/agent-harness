@@ -9,21 +9,28 @@ case "$pass_id" in helper-*) export MANAGER_RUNNER_PID=$$ ;; esac
 kind=$RER_AGENT_KIND
 binary=$RER_AGENT_BIN
 model=$RER_AGENT_MODEL
+# agent_pool.py --only names the attempt's one model here; it takes effect only for that same model.
+only=${RER_AGENT_ONLY:-}
 # The selected kind follows this attempt into its rer Business replies.
-unset RER_AGENT_BIN RER_AGENT_MODEL
+unset RER_AGENT_BIN RER_AGENT_MODEL RER_AGENT_ONLY
+{ [ "$kind" = claude ] && [ -n "$model" ] && [ "$only" = "$model" ]; } || only=
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # One protected marker per invocation, independent of wall time, concurrent seats and guard.log.
 # Only an evaluated denial (10) leaves it intact on a nonzero hook exit. Both refusals block the tool.
 guard_ok=$(mktemp "$company/passes/.tool-guard.XXXXXXXX")
 trap 'rm -f "$guard_ok"' EXIT
-settings=$(python3 -I - "$kind" "$guard_ok" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
+settings=$(python3 -I - "$kind" "$only" "$guard_ok" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
 import json, shlex, sys
-mode, marker, *args = sys.argv[1:]
+mode, only, marker, *args = sys.argv[1:]
 guard = shlex.join(["python3", "-I", *args, "--runner"])
 guard += ' || { [ "$?" = 10 ] || /bin/rm -f ' + shlex.quote(marker) + '; exit 2; }'
 hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
 if mode == "claude":
-    print(json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "hooks": {"PreToolUse": hook}}))
+    settings = {"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "hooks": {"PreToolUse": hook}}
+    if only:
+        # One named model: remove the tools that start a sub-agent or another model's reader or search.
+        settings["permissions"] = {"deny": ["Agent", "Task", "WebFetch", "WebSearch"]}
+    print(json.dumps(settings))
 else:
     print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
 PY
