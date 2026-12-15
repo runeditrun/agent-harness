@@ -15,9 +15,9 @@ const harness = fileURLToPath(new URL('..', import.meta.url));
 const job = 'tool-trial-1', model = 'claude-opus-5-5';
 const choice = (listing, words) => ({ listing, words, reason: 'chosen', version: '1.0.0', source_revision: 'a'.repeat(40) });
 
-// A synthetic company with one named job filed by the operator's door, an open ordinary job, a queued owner answer and a
-// tool event. Only the model CLIs and the Business are fakes; the starter, run-pass.sh, the pool, run-agent.sh and
-// manager-job.py are real.
+// A synthetic company with one named job filed by the operator's door on a connection its settings save, an open ordinary
+// job, a queued owner answer and a tool event. Only the model CLIs and the Business are fakes; the starter, run-pass.sh,
+// the pool, run-agent.sh and manager-job.py are real.
 async function company(t, { close = 'accept', onWorking } = {}) {
  const root = await mkdtemp(join(tmpdir(), 'filed-job-'));
  const write = (name, text) => writeFile(join(root, name), text, { mode: 0o600 });
@@ -56,18 +56,19 @@ Read the status page and fix its footer.
  const claudeHome = join(root, 'claude-home');
  await write('starter.json', JSON.stringify({ folder: root, harness, node: process.execPath, rer, env, origin: business.origin,
   agent: [{ kind: 'codex', home: join(root, 'codex-home'), model: 'gpt-6.3-astra', bin: join(root, 'bin/codex') },
-   { kind: 'claude', home: claudeHome, model, bin: join(root, 'bin/claude') }],
-  jobs: [{ id: job, agent: { kind: 'claude', home: claudeHome, model }, listing: 'newtool' }] }));
+   { kind: 'claude', home: claudeHome, model, bin: join(root, 'bin/claude') }] }));
  const settings = JSON.parse(await readFile(join(root, 'starter.json'), 'utf8'));
- // The settings as a holder or operator lands them: whole, by one rename.
- const bind = async jobs => {
-  const { jobs: _, ...rest } = settings;
-  await write('starter.json.next', JSON.stringify(jobs === undefined ? rest : { ...rest, jobs }));
+ const [codexAgent, claudeAgent] = settings.agent;
+ // The settings as a holder regenerates them, with these saved connections: whole, by one rename.
+ const regenerate = async agent => {
+  await write('starter.json.next', JSON.stringify({ ...settings, agent }));
   await rename(join(root, 'starter.json.next'), join(root, 'starter.json'));
  };
  const lifecycle = (args, input = '') => execFileSync('python3', ['-I', '-B', join(harness, 'skills', 'manage-on-schedule', 'manager-job.py'), ...args],
   { input, env: { PATH: '/usr/bin:/bin', RER_STARTER_SETTINGS: join(root, 'starter.json') }, stdio: ['pipe', 'pipe', 'ignore'] }).toString();
- lifecycle(['file', root, job], 'Install the signed release the ordinary way and record it.\n');
+ // The operator's choice, from the connections the settings save.
+ const [chosen] = JSON.parse(lifecycle(['choices']));
+ lifecycle(['file', root, job, chosen.home, chosen.model, 'newtool'], 'Install the signed release the ordinary way and record it.\n');
 
  const services = [];
  const start = () => {
@@ -97,7 +98,7 @@ Read the status page and fix its footer.
  };
  const receipt = name => json(`passes/jobs/${job}/${name}.json`);
  const closes = () => reports.filter(row => row.state === 'finished' || row.state === 'stopped');
- return { root, business, handover, reports, closes, start, write, read, json, runs, until, receipt, answer, toolEvent, settings, bind, lifecycle };
+ return { root, business, handover, reports, closes, start, write, read, json, runs, until, receipt, answer, toolEvent, codexAgent, claudeAgent, regenerate, lifecycle };
 }
 
 const quietFor = async (c, run, ms) => {
@@ -227,13 +228,14 @@ test('a close in flight when the starter dies is held ambiguous by the next star
  assert.equal(c.closes().length, 1);
 });
 
-test('a changed or ineligible binding never starts the job, and a refusal holds it: no other connection or model takes it', { timeout: 120_000 }, async t => {
- for (const [name, agent] of [
-  ['an alias', ({ claudeHome }) => ({ kind: 'claude', home: claudeHome, model: 'opus' })],
-  ['an unsaved home', ({ root }) => ({ kind: 'claude', home: join(root, 'other-claude-home'), model })],
+test('a changed, repeated or removed connection never starts the job, and a refusal holds it: no other connection or model takes it', { timeout: 150_000 }, async t => {
+ for (const [name, agents] of [
+  ['an alias', c => [c.codexAgent, { ...c.claudeAgent, model: 'opus' }]],
+  ['a repeated home', c => [c.codexAgent, c.claudeAgent, { ...c.claudeAgent }]],
+  ['a removed home', c => [c.codexAgent]],
  ]) {
   const c = await company(t);
-  await c.bind([{ ...c.settings.jobs[0], agent: agent({ root: c.root, claudeHome: join(c.root, 'claude-home') }) }]);
+  await c.regenerate(agents(c));
   const run = c.start();
   await c.until(async () => (await c.json('starter-events.json')).pending.length === 0 && (await c.runs()).length >= 2, run);
   const runs = await c.runs();
@@ -262,10 +264,15 @@ test('a changed or ineligible binding never starts the job, and a refusal holds 
  assert.equal(c.closes().length, 0);
 });
 
-test('a filed job whose binding is gone never runs or enters ordinary intake, other work goes on, and it runs once when bound again', { timeout: 90_000 }, async t => {
+test('a filing names only a saved connection, and one whose connection is gone never runs or enters ordinary intake; regenerated with it again, it runs once', { timeout: 90_000 }, async t => {
  const c = await company(t);
- // A holder start rewrites the settings without jobs between filing and dispatch.
- await c.bind(undefined);
+ // A filing grants nothing: an alias, an unsaved home or a Codex home is refused and leaves nothing.
+ for (const [home, chosen] of [[c.claudeAgent.home, 'opus'], [join(c.root, 'other-claude-home'), model], [c.codexAgent.home, model]]) {
+  assert.throws(() => c.lifecycle(['file', c.root, 'other-job', home, chosen], 'Another text.\n'));
+ }
+ assert.ok(!existsSync(join(c.root, 'passes', 'jobs', 'other-job', 'filing.json')));
+ // A holder start regenerates the settings without that home (it read as signed out) between filing and dispatch.
+ await c.regenerate([c.codexAgent]);
  const first = c.start();
  await c.until(async () => (await c.json('starter-events.json')).pending.length === 0 && (await c.runs()).length >= 2
   && !existsSync(join(c.root, 'passes/.lock')) && !existsSync(join(c.root, 'passes/.specialist-lock')), first);
@@ -280,17 +287,20 @@ test('a filed job whose binding is gone never runs or enters ordinary intake, ot
  assert.doesNotMatch(await c.read('record/manager-jobs.md'), /Install the signed release/);
  assert.ok(!existsSync(join(c.root, 'passes', 'jobs', job, 'dispatched.json')));
  assert.deepEqual(JSON.parse(c.lifecycle(['status', c.root])).jobs.map(row => row.state), ['unbound']);
- assert.match(first.output, new RegExp(`Filed manager job ${job} is not configured`));
- // A filing is never replaced: a second filing is refused and changes nothing.
- assert.throws(() => c.lifecycle(['file', c.root, job], 'Another text.\n'));
+ assert.match(first.output, new RegExp(`Filed manager job ${job} waits: the settings do not save`));
 
- // The same binding named again: the job runs once, alone, and a further restart starts nothing of it.
- await c.bind(c.settings.jobs);
+ // A later regeneration saves the same connection again, in the holder's own order: the job runs once, alone, and a
+ // further restart starts nothing of it.
+ await c.regenerate([c.claudeAgent, c.codexAgent]);
  await c.until(async () => (await c.receipt('terminal')).outcome, second);
  assert.equal((await c.receipt('terminal')).remote.result, 'accepted');
  const ran = (await c.runs()).filter(row => row.job);
  assert.deepEqual(ran.map(row => [row.kind, row.model, row.home]), [['claude', model, join(c.root, 'claude-home')]]);
  assert.match(ran[0].prompt, /Install the signed release/);
+ // A filing is never replaced: a second filing on its saved connection is refused and changes nothing.
+ const filed = await c.read(`passes/jobs/${job}/filing.json`);
+ assert.throws(() => c.lifecycle(['file', c.root, job, c.claudeAgent.home, model, 'newtool'], 'Another text.\n'));
+ assert.equal(await c.read(`passes/jobs/${job}/filing.json`), filed);
  await c.until(async () => !existsSync(join(c.root, 'passes/.lock')) && !existsSync(join(c.root, 'passes/.specialist-lock')), second);
  second.service.kill('SIGTERM');
  await second.exited;
