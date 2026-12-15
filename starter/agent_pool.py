@@ -217,6 +217,8 @@ def invoke_only(config, path, prefix, command, prompt, agent, kind, home, model)
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, forward)
     with log_path.open("xb") as log:
+        if caught:  # Stop reached the pool before the CLI started: it never starts
+            return 128 + caught[0]
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
         child.append(proc)
         if caught:
@@ -251,8 +253,11 @@ def invoke_only(config, path, prefix, command, prompt, agent, kind, home, model)
                                    signal=signal.Signals(-code).name if code < 0 else None, held_open=held_open,
                                    interrupted_by=signal.Signals(caught[0]).name if caught else None)
     data = json.dumps(found, sort_keys=True).encode()
-    with usage_path.open("xb") as out:
-        out.write(data)
+    try:
+        with usage_path.open("xb") as out:
+            out.write(data)
+    except FileExistsError:
+        pass  # made by the pass during the run: the printed digest makes the caller read it as a mismatch
     print(hashlib.sha256(data).hexdigest(), flush=True)
     if caught:
         return 128 + caught[0]
