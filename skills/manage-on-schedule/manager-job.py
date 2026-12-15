@@ -2,15 +2,19 @@
 """A named manager job's lifecycle (manager_job.py says what it is). Nothing here mails, retries or resumes.
 
 Operator:
-    manager-job.py file COMPANY JOB                 file the configured job once with its text (stdin) and exact binding,
-                                                    as passes/jobs/JOB/filing.json; refused if not configured or filed
+    manager-job.py choices                          the saved Claude connections a job can be filed on, [{"home",
+                                                    "model"}], from the settings as generated
+    manager-job.py file COMPANY JOB HOME MODEL [LISTING]   file the job once with its text (stdin) on that saved
+                                                    connection exactly, as passes/jobs/JOB/filing.json; refused unless the
+                                                    settings save it now, or if the job is filed
 Starter:
     manager-job.py status COMPANY                   {"invalid": bool, "jobs": [{"id", "state", "listing", "stranded",
-                                                    "limited_until"}]} state: unfiled, armed, unbound (filed, but the
-                                                    settings do not name it with exactly its binding: it waits and holds
-                                                    nothing back), dispatched or terminal; stranded: a lost runner of the
-                                                    job left a lock or its claim; limited_until: an armed job's connection
-                                                    is at its limit until then (epoch seconds), else 0
+                                                    "limited_until"}]} invalid: the settings cannot be read; state:
+                                                    unfiled, armed, unbound (filed, but the settings do not save its
+                                                    connection exactly once as filed: it waits and holds nothing back),
+                                                    dispatched or terminal; stranded: a lost runner of the job left a
+                                                    lock or its claim; limited_until: an armed job's connection, as bound
+                                                    now, is at its limit until then (epoch seconds), else 0
     manager-job.py end COMPANY JOB stopped|interrupted   the outcome of a job pass the starter ended
     manager-job.py reconcile COMPANY [stopped]      hold a started job whose runner is gone (ambiguous, ending what its
                                                     group left running) or orphaned, ending the orphan; after Stop, end
@@ -22,7 +26,7 @@ Runner (run-pass.sh):
                                                     while either is held)
     manager-job.py dispatch COMPANY PASS_ID JOB RUNNER_PID   under both locks: start the job once, print its prompt; held
                                                     (exit 1) if the Business says Stop; refused unless bound as filed
-    manager-job.py connection COMPANY JOB           its filed and still configured connection's home and model and the
+    manager-job.py connection COMPANY JOB           its filed and still saved connection's home and model and the
                                                     pool's attempt prefix, NUL-separated
     manager-job.py close COMPANY PASS_ID JOB STATUS [USAGE_SHA256]   the one close and outcome (manager_job_close.py),
                                                     with the digest agent_pool.py --only printed for its usage finding
@@ -64,20 +68,22 @@ def hold(company, job, reason, pass_id=None):
 
 
 def the_job(company, job):
-    """(configured job, filing): only a filing the settings name with exactly its binding runs, never rebound."""
-    return manager_job.bound(company, job, manager_job.configured(manager_job.settings_path()))
+    """The filing: it runs only while the settings save its connection exactly as filed, and is never rebound."""
+    return manager_job.bound(company, job, manager_job.settings_path())
 
 
-def file(company, job, text):
-    """The operator's one filing of a configured job: its exact binding and text, created once, never replaced."""
-    jobs = manager_job.configured(manager_job.settings_path())
-    if job not in jobs:
-        raise Refused("not_configured")
+def file(company, job, home, model, listing, text):
+    """The operator's one filing: the job's text on one connection the settings save now, chosen by its exact home and
+    full model ID, created once and never replaced. It adds no connection and changes no settings."""
+    agent = manager_job.chosen(home, model)
+    if listing is not None and not manager_job.LISTING.fullmatch(listing):
+        raise Refused("listing_invalid")
     if not text.strip() or len(text.encode()) > manager_job.ENTRY_MAX:
         raise Refused("text_invalid")
+    manager_job.eligible(manager_job.settings_path(), agent)
     try:
         manager_job.create_once(manager_job.job_dir(company, job) / "filing.json",
-                                {**manager_job.binding(jobs[job]), "text": text, "at": manager_job.now_utc()})
+                                {"job": job, "agent": agent, "listing": listing, "text": text, "at": manager_job.now_utc()})
     except FileExistsError:
         raise Refused("already_filed")
     log(f"{job} filed")
@@ -120,7 +126,7 @@ def prompt(company, record, pass_id, job, entry):
 
 
 def dispatch(company, pass_id, job, runner_pid):
-    config, filed = the_job(company, job)
+    filed = the_job(company, job)
     if not manager_job.PASS_ID.fullmatch(pass_id):
         raise Refused("pass_id_invalid")
     folder = manager_job.job_dir(company, job)
@@ -128,7 +134,7 @@ def dispatch(company, pass_id, job, runner_pid):
         raise Refused("already_started")
     record = manager_job.record_of(company)
     entry = filed["text"]
-    if limited(company, config["agent"]):
+    if limited(company, filed["agent"]):
         log(f"{job} waits for its connection's limit to reset")
         return None
     answer = handover()
@@ -146,10 +152,10 @@ def dispatch(company, pass_id, job, runner_pid):
     wanted = answer.get("wanted")
     # The starter compares the Business's choices after the job with these (starter/jobs.mjs).
     manager_job.create_once(folder / "dispatched.json", {
-        "job": job, "pass_id": pass_id, "at": manager_job.now_utc(), "listing": config.get("listing"),
+        "job": job, "pass_id": pass_id, "at": manager_job.now_utc(), "listing": filed["listing"],
         "runner": {"pid": int(runner_pid), "start": runner[1]}, "starter": {"pid": runner[0], "start": starter[1]},
-        "agent": {"kind": config["agent"]["kind"], "model": config["agent"]["model"],
-                  "home_sha256": manager_job.sha256(config["agent"]["home"].encode())},
+        "agent": {"kind": filed["agent"]["kind"], "model": filed["agent"]["model"],
+                  "home_sha256": manager_job.sha256(filed["agent"]["home"].encode())},
         "filing_sha256": manager_job.sha256(entry.encode()),
         "wanted_before": wanted if isinstance(wanted, list) else None,
     })
@@ -318,27 +324,32 @@ def stranded(company, job):
     return any(held_locks(company, record) or claimed(company, job, path) for path, record in lost_locks(company, job))
 
 
+def listing(company, job):
+    """The tool a filed job may add, or None (also for a filing that cannot be read)."""
+    try:
+        return (manager_job.filing(company, job) or {}).get("listing")
+    except Refused:
+        return None
+
+
 def status(company):
     invalid, jobs = manager_job.known(company, manager_job.settings_path())
-    return {"invalid": invalid, "jobs": [{"id": job, "state": state, "listing": (config or {}).get("listing"),
+    return {"invalid": invalid, "jobs": [{"id": job, "state": state, "listing": listing(company, job),
                                           "stranded": stranded(company, job),
-                                          "limited_until": limited(company, config["agent"]) if state == "armed" else 0}
-                                         for job, config, state in jobs]}
+                                          "limited_until": limited(company, filed["agent"]) if filed else 0}
+                                         for job, state, filed in jobs]}
 
 
 def notice(company):
     lines = []
-    for job, config, state in manager_job.known(company, manager_job.settings_path())[1]:
+    for job, state, _ in manager_job.known(company, manager_job.settings_path())[1]:
         if state == "terminal":
             outcome = manager_job.read_json(manager_job.job_dir(company, job) / "terminal.json")["outcome"]
             lines.append(f"Manager job {job} ran once in its own pass and is {outcome}. Never take it up or repeat it.")
-        elif state != "unfiled" or config:
-            try:
-                listing = (config or manager_job.filing(company, job) or {}).get("listing")
-            except Refused:
-                listing = None
-            tool = f", with the {listing} tool it sets up," if isinstance(listing, str) and manager_job.LISTING.fullmatch(listing) else ""
-            lines.append(f"Manager job {job} runs only in its own pass. Leave it{tool} to that pass.")
+        elif state != "unfiled":
+            tool = listing(company, job)  # checked as a listing when the filing is read
+            sets_up = f", with the {tool} tool it sets up," if tool else ""
+            lines.append(f"Manager job {job} runs only in its own pass. Leave it{sets_up} to that pass.")
     return "\n".join(lines)
 
 
@@ -348,11 +359,15 @@ def main(argv):
     os.umask(0o077)
     command, *args = argv
     try:
+        if command == "choices" and not args:
+            print(json.dumps(manager_job.choices(manager_job.settings_path())))
+            return 0
         company = Path(args[0]).resolve()
-        if command == "file" and len(args) == 2:
+        if command == "file" and len(args) in (4, 5):
             if not manager_job.JOB.fullmatch(args[1]):
                 raise Refused("job_invalid")
-            file(company, args[1], sys.stdin.buffer.read().decode("utf-8"))
+            file(company, args[1], args[2], args[3], args[4] if len(args) == 5 else None,
+                 sys.stdin.buffer.read().decode("utf-8"))
         elif command == "status" and len(args) == 1:
             print(json.dumps(status(company)))
         elif command == "lock" and len(args) == 3:
@@ -368,7 +383,7 @@ def main(argv):
                 return 1
             sys.stdout.write(text)
         elif command == "connection" and len(args) == 2:
-            agent = the_job(company, args[1])[0]["agent"]
+            agent = the_job(company, args[1])["agent"]
             sys.stdout.write(agent["home"] + "\0" + agent["model"] + "\0" + str(company / manager_job.attempt_prefix(args[1])) + "\0")
         elif command == "close" and len(args) in (4, 5):
             digest = args[4] if len(args) == 5 and manager_job_close.DIGEST.fullmatch(args[4]) else None

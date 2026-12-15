@@ -1,17 +1,16 @@
 """A named manager job that runs once, alone, in its own pass on one saved connection.
 
-The starter settings (which nothing inside the seal writes) authorize it in `jobs`:
-
-    "jobs": [{"id": "<id>", "agent": {"kind": "claude", "home": "<absolute home>", "model": "<model>"},
-              "listing": "<the tool it may add, optional>"}]
-
-`agent` must be the one saved connection at its home, exactly, named by a full model ID: the connection
-starter/agent_pool.py --only runs alone. The job is filed once, by the operator, with `manager-job.py file`, as
-passes/jobs/<id>/filing.json: its exact binding (the configured job) and its text. It is never in the record's shared
-manager-jobs.md, so no ordinary pass takes it up. The filing carries no authority of its own: the job runs only while
-the settings name the same id with exactly the binding it was filed with, on that saved connection. A missing or changed
-binding leaves it `unbound`: it waits, starts nothing and holds back nothing. A filing is never replaced or rebound;
-another binding is another job. Its pass is an ordinary manager pass with the ordinary guard, Business session and Stop.
+The operator files it once with `manager-job.py file`, choosing one Claude connection the starter settings already save
+(their generated `agent` list, which nothing inside the seal writes) by its exact home and full model ID, as
+passes/jobs/<id>/filing.json: {"job", "agent": {"kind": "claude", "home", "model"}, "listing", "text", "at"}. That
+choice is stored once, there and nowhere else; nothing is added to the settings. It is never in the record's shared
+manager-jobs.md, so no ordinary pass takes it up. The filing grants nothing: each read (status, dispatch, connection,
+and the pool's own `--only` check) takes the settings as they are now, and the job runs only while their `agent` list
+saves the filed home exactly once, as Claude, with the filed model. A settings file regenerated with that same
+connection keeps it armed; one that removes, repeats or changes it, or settings that cannot be read, leave it `unbound`:
+it waits, starts nothing and holds nothing back, and it runs once the same connection is saved again. A filing is never
+replaced or rebound; another connection is another job. Its pass is an ordinary manager pass with the ordinary guard,
+Business session and Stop.
 
 Its receipts are passes/jobs/<id>/ (the guard keeps every pass out): filing.json, dispatched.json (its only start),
 closing.json (its one claimed close) and terminal.json (its only outcome, manager_job_close.py). The pool's attempt log
@@ -23,7 +22,7 @@ starter adds reconciled.json or hold.json for the job's effect on its saved curs
 no longer matches (starter/jobs.mjs). Each is created once and never replaced, so a job is never started twice, and a
 Stop, crash, refusal or unclear end is held, never retried or reported again.
 
-A company whose settings name no job and that has no receipts never reaches past `known()`.
+A company with no filing and no receipts never reaches past `known()`.
 """
 
 import ctypes
@@ -72,35 +71,49 @@ def settings_path():
     return os.environ.get("RER_STARTER_SETTINGS", "")
 
 
-def configured(settings):
-    """{id: job} from the starter settings, each checked against the saved connections. Raises Refused if malformed."""
-    if not settings:
-        return {}
-    config = json.loads(Path(settings).read_bytes(), object_pairs_hook=unique)
-    jobs = config.get("jobs")
-    if jobs is None:
-        return {}
-    agents = config.get("agent")
-    if not isinstance(jobs, list) or not isinstance(agents, list) or config.get("desktop") is True:
-        raise Refused("jobs_invalid")
-    found = {}
-    for job in jobs:
-        if not (isinstance(job, dict) and {"id", "agent"} <= set(job) <= {"id", "agent", "listing"}
-                and isinstance(job["id"], str) and JOB.fullmatch(job["id"]) and job["id"] not in found):
-            raise Refused("jobs_invalid")
-        agent = job["agent"]
-        if not (isinstance(agent, dict) and set(agent) == {"kind", "home", "model"} and agent["kind"] == "claude"
-                and isinstance(agent["home"], str) and os.path.isabs(agent["home"])
-                and isinstance(agent["model"], str) and MODEL.fullmatch(agent["model"])):
-            raise Refused("jobs_invalid")
-        if "listing" in job and not (isinstance(job["listing"], str) and LISTING.fullmatch(job["listing"])):
-            raise Refused("jobs_invalid")
-        # The pool's rule (named_connection): the home is saved once, as this kind and model.
-        saved = [entry for entry in agents if isinstance(entry, dict) and entry.get("home") == agent["home"]]
-        if len(saved) != 1 or saved[0].get("kind") != agent["kind"] or saved[0].get("model") != agent["model"]:
-            raise Refused("connection_absent")
-        found[job["id"]] = job
-    return found
+def saved(settings):
+    """The starter settings' saved connections (`agent`), as the pool reads them. Refused settings_invalid if they cannot
+    be read, are a desktop's, or save any connection without a kind, an absolute home and a model."""
+    try:
+        config = json.loads(Path(settings).read_bytes(), object_pairs_hook=unique) if settings else None
+    except (OSError, ValueError):
+        raise Refused("settings_invalid")
+    agents = config.get("agent") if isinstance(config, dict) else None
+    if not isinstance(agents, list) or not agents or config.get("desktop") is True:
+        raise Refused("settings_invalid")
+    for entry in agents:
+        if not (isinstance(entry, dict) and entry.get("kind") in ("claude", "codex")
+                and isinstance(entry.get("home"), str) and os.path.isabs(entry["home"])
+                and isinstance(entry.get("model"), str) and entry["model"].strip()):
+            raise Refused("settings_invalid")
+    return agents
+
+
+def eligible(settings, agent):
+    """Nothing if the settings save agent's home exactly once, as Claude, with agent's model (the pool's rule,
+    named_connection); else Refused with why: connection_absent, connection_duplicate or connection_changed."""
+    at_home = [entry for entry in saved(settings) if entry["home"] == agent["home"]]
+    if not at_home:
+        raise Refused("connection_absent")
+    if len(at_home) > 1:
+        raise Refused("connection_duplicate")
+    if at_home[0]["kind"] != "claude" or at_home[0]["model"] != agent["model"]:
+        raise Refused("connection_changed")
+
+
+def choices(settings):
+    """[{"home", "model"}]: every connection a job can be filed on, in the settings' order."""
+    agents = saved(settings)
+    homes = [entry["home"] for entry in agents]
+    return [{"home": entry["home"], "model": entry["model"]} for entry in agents
+            if entry["kind"] == "claude" and MODEL.fullmatch(entry["model"]) and homes.count(entry["home"]) == 1]
+
+
+def chosen(home, model):
+    """The connection an operator names, by absolute home and full model ID (an alias can name another model later)."""
+    if not (isinstance(home, str) and os.path.isabs(home) and isinstance(model, str) and MODEL.fullmatch(model)):
+        raise Refused("connection_invalid")
+    return {"kind": "claude", "home": home, "model": model}
 
 
 def record_of(company):
@@ -132,26 +145,25 @@ def filing(company, job):
     except ValueError:
         raise Refused("filing_invalid")
     if not (isinstance(filed, dict) and set(filed) == {"job", "agent", "listing", "text", "at"} and filed["job"] == job
-            and isinstance(filed["text"], str) and filed["text"].strip() and len(filed["text"].encode()) <= ENTRY_MAX):
+            and isinstance(filed["text"], str) and filed["text"].strip() and len(filed["text"].encode()) <= ENTRY_MAX
+            and (filed["listing"] is None or isinstance(filed["listing"], str) and LISTING.fullmatch(filed["listing"]))
+            and isinstance(filed["agent"], dict) and filed["agent"].get("kind") == "claude"
+            and set(filed["agent"]) == {"kind", "home", "model"}):
+        raise Refused("filing_invalid")
+    try:
+        chosen(filed["agent"]["home"], filed["agent"]["model"])
+    except Refused:
         raise Refused("filing_invalid")
     return filed
 
 
-def binding(job):
-    """What a configured job binds, as a filing records it: its id, its one saved connection and its tool."""
-    return {"job": job["id"], "agent": job["agent"], "listing": job.get("listing")}
-
-
-def bound(company, job, jobs):
-    """(configured job, filing) when the settings authorize the filing exactly; Refused with why it cannot run."""
+def bound(company, job, settings):
+    """The filing, when the settings save its connection now exactly as filed; Refused with why it cannot run."""
     filed = filing(company, job)
     if filed is None:
         raise Refused("not_filed")
-    if job not in jobs:
-        raise Refused("not_configured")
-    if binding(jobs[job]) != {key: filed[key] for key in ("job", "agent", "listing")}:
-        raise Refused("binding_changed")
-    return jobs[job], filed
+    eligible(settings, filed["agent"])
+    return filed
 
 
 def create_once(path, value):
@@ -174,33 +186,38 @@ def create_once(path, value):
 
 
 def received(company):
-    """Every job with receipts, configured or not (a job taken out of the settings keeps its history)."""
+    """Every job with a filing or receipts."""
     root = company / STATE
     return sorted(p.name for p in root.iterdir() if p.is_dir() and JOB.fullmatch(p.name)) if root.is_dir() else []
 
 
-def state(company, job, jobs):
+def state(company, job, settings):
+    """(state, the filing as bound now when armed, else None)."""
     folder = job_dir(company, job)
     if (folder / "terminal.json").exists():
-        return "terminal"
+        return "terminal", None
     if (folder / "dispatched.json").exists():
-        return "dispatched"
+        return "dispatched", None
     try:
-        bound(company, job, jobs or {})
+        filed = bound(company, job, settings)
     except Refused as why:
-        # Filed but not authorized as filed (no binding, another binding, unreadable settings or filing): it waits.
-        return "unfiled" if str(why) == "not_filed" else "unbound"
-    return "armed"
+        # Filed but its connection is not saved now as filed (removed, repeated, changed, unreadable settings or
+        # filing): it waits.
+        return ("unfiled" if str(why) == "not_filed" else "unbound"), None
+    return "armed", filed
 
 
 def known(company, settings):
-    """[(id, configured job or None, state)] for every configured job and every job with receipts or a filing."""
+    """(settings unreadable, [(id, state, bound filing or None)]) for every job with a filing or receipts."""
+    jobs = received(company)
+    if not jobs:
+        return False, []
     try:
-        jobs = configured(settings)
-    except (Refused, OSError, ValueError):
-        jobs = None
-    ids = sorted(set(jobs or {}) | set(received(company)))
-    return jobs is None, [(job, (jobs or {}).get(job), state(company, job, jobs)) for job in ids]
+        saved(settings)
+        invalid = False
+    except Refused:
+        invalid = True
+    return invalid, [(job, *state(company, job, settings)) for job in jobs]
 
 
 class _BsdInfo(ctypes.Structure):

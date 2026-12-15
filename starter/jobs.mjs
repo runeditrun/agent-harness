@@ -29,14 +29,14 @@ async function jobFolders(config) {
  } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
 
-// A job the settings name but nobody filed has no folder, and the starter has nothing to start, settle or hold for it.
+// A company with no filing has no passes/jobs, and the starter has nothing to start, settle or hold for it.
 const jobsPresent = config => existsSync(join(config.folder, 'passes', 'jobs'));
 
 // [{ id, state: unfiled|armed|unbound|dispatched|terminal, listing, stranded, limited_until }], or null for a company with no
-// named job. unbound: filed, but the settings do not name it with exactly the binding it was filed with; it never starts
-// and holds nothing back. stranded: a lost runner of the job left a lock, proven by the identity it recorded before taking
-// it, or its claim on a job it took and never started, which reconcile holds. limited_until: an armed job's connection is
-// at its limit until then (epoch seconds), so it is not due and other work goes on.
+// named job. unbound: filed, but the settings do not save the connection it was filed on exactly once as filed; it never
+// starts and holds nothing back. stranded: a lost runner of the job left a lock, proven by the identity it recorded before
+// taking it, or its claim on a job it took and never started, which reconcile holds. limited_until: an armed job's
+// connection is at its limit until then (epoch seconds), so it is not due and other work goes on.
 // While manager-job.py cannot answer, the receipts alone say what they can (receiptStatus): no job starts then.
 const toldUnbound = new Set();
 let toldUnavailable = false;
@@ -51,11 +51,11 @@ export async function jobStatus(config) {
  }
  toldUnavailable = false;
  const { invalid, jobs } = answer;
- if (invalid) console.error('The Business starter cannot read its filed jobs; none starts.');
+ if (invalid) console.error('The Business starter cannot read the connections its settings save; no filed job starts.');
  for (const job of jobs) {
   if (job.state !== 'unbound' || toldUnbound.has(job.id)) continue;
   toldUnbound.add(job.id);
-  console.error(`${new Date().toISOString()} Filed manager job ${job.id} is not configured with the connection it was filed with; it waits and other work goes on.`);
+  console.error(`${new Date().toISOString()} Filed manager job ${job.id} waits: the settings do not save the connection it was filed on; other work goes on.`);
  }
  return jobs;
 }
