@@ -147,6 +147,13 @@ export function runPass(config, reasons, event, also = [], daily = false, launch
  });
 }
 
+// A filed job (jobs.mjs) in a manager pass of its own on its one saved Claude connection; its id goes in on stdin.
+export function runJob(config, job) {
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, 'claude', '--user', '--job'], {
+  input: job, extraEnv: { RER_RELEASE_INTAKE: config.releaseIntake === 'immediate' ? 'immediate' : 'daily', RER_COMPANY_WORK: '' },
+ });
+}
+
 export function runSpecialists(config, events) {
  const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--specialist'], {

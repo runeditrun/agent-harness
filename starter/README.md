@@ -35,6 +35,24 @@ connection its sign-in alone. In a Claude home that is the managed policy files,
 the locks Claude holds to renew the sign-in. A Codex connection's `home` is `<company>/.seal/codex-<name>` and its
 `auth` the host's `auth.json`, the one file of that Codex home the seal opens (Codex renews it there).
 
+A named manager job can run alone in a pass of its own: the settings' `jobs` names its id and one of the saved Claude
+connections exactly, and the operator files it once with
+`RER_STARTER_SETTINGS=<settings.json> python3 -I skills/manage-on-schedule/manager-job.py file <company> <id> < text`,
+which records that exact binding and the text in `passes/jobs/<id>/filing.json`, never in the shared manager-jobs.md, so
+no ordinary pass takes it up. A filing never replaces another and is never rebound: while the settings do not name the
+id with exactly its filed binding (a holder start dropped `jobs`, or another connection is named), it is `unbound`, starts
+nothing and holds nothing back; it runs once the same binding is named again. The starter starts
+it once, when nothing else runs, and starts nothing beside it. Its runner takes the pass lock and the specialist lock
+together, so no specialist runs beside it either; either held leaves the job armed for later. Stop, a shutdown, a
+restart or a lost runner holds it, also once taken but not yet started; it is never retried. Its runner records both
+locks' identities before taking them, so a lock a lost runner leaves is released once that runner and its process group
+are gone, and other work resumes; a lock of any other identity is never touched. It runs through `agent_pool.py --only` on that connection alone, and its terminal keeps the attempt's own
+usage finding, read after the run. Its receipts are in `passes/jobs/<id>/` (`skills/manage-on-schedule/manager_job.py`).
+Afterwards the starter moves its saved cursors only when the Business's choices are unchanged; a change, an append of the
+job's `listing` included, is held in `hold.json`, since nothing the starter receives shows which session made an append:
+its choice or release wake stays down only while the Business shows exactly what it showed after the job and the saved
+cursors are as they were. The first other change wakes as usual.
+
 Managed companies keep one rer in `sandbox/rer`. Desktop companies select their launcher through
 `.rer-home/data/rer/current` and retain the immutable version that runs the system service.
 The harness checks the selected launcher against the settled npm version before tool release intake and requests that

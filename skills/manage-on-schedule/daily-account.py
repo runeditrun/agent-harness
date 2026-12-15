@@ -10,6 +10,7 @@ Only checked items from passes/<PASS_ID>.account.json merge into passes/account/
 for the pass's UTC day, keyed by kind and words.
 
 A paired desktop posts this pass's lines unless policy holds them. Elsewhere explicit admission drains pending days.
+A filed job's pass (cause job) only merges its lines; the next ordinary pass publishes them.
 The door upserts by key, so a resend after a crash is harmless. No line is ever mailed.
 
 The log also records counts and refusal codes, never the words.
@@ -43,7 +44,7 @@ EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 PHONE = re.compile(r"(?<![\w.,])\+?\d(?:[ ()-]?\d){8,}(?![\w,])")
 TOKEN = re.compile(r"[A-Za-z0-9_+/=-]{24,}")
 EVIDENCE_PART = re.compile(r"^(?:(?:manager|specialist)-\d{8}T\d{6}Z|[0-9a-f]{7,40}|[A-Za-z0-9_][A-Za-z0-9._/-]{0,100})$")
-CAUSES = {"daily", "wake", "specialist", "release", "scheduled"}
+CAUSES = {"daily", "wake", "specialist", "release", "scheduled", "job"}
 
 
 class Refused(ValueError):
@@ -282,7 +283,8 @@ def main(argv):
         ledger_path = folder / f"{day}.json"
         ledger, added = merge(ledger_path, day, lines)
         log({"date": day, "added": added})
-        if not publication_admitted(company, desktop):
+        # A filed job's pass writes only its one claimed close; its lines wait here for the next ordinary pass.
+        if cause == "job" or not publication_admitted(company, desktop):
             log({"publication": "held"})
         elif not desktop:
             publish(company, folder, now, log)

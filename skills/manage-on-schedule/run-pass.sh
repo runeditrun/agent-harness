@@ -1,7 +1,7 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake | --daily | --specialist]
-# --wake and --daily read the starter's reasons and --specialist its events on stdin; the prompt reaches the agent on stdin too, never in
-# argv, which every process of this user can read.
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--release <tool> <repo> <tag> <commit> <run-url> | --wake | --daily | --specialist | --job]
+# --wake and --daily read the starter's reasons, --specialist its events and --job a filed job's id (manager-job.py) on stdin; the prompt
+# reaches the agent on stdin too, never in argv, which every process of this user can read.
 set -euo pipefail
 refuse() { echo "run-pass.sh: refused: $1" >&2; exit 3; }
 not_ours() { [ -f "$1" ] && [ ! -L "$1" ] && [ ! -O "$1" ] && [ ! -w "$1" ]; }
@@ -13,7 +13,7 @@ trigger=${4:-}
 case "$trigger" in
   '') ;;
   --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
-  --wake|--daily|--specialist) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
+  --wake|--daily|--specialist|--job) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
   *) refuse "unknown starter wake" ;;
 esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -21,6 +21,12 @@ starter_wake=
 if [ "$trigger" = --wake ] || [ "$trigger" = --daily ] || [ "$trigger" = --specialist ]; then
   starter_wake=$(cat)
   [ -n "$starter_wake" ] || refuse "give the starter wake on stdin"
+fi
+if [ "$trigger" = --job ]; then
+  job_id=$(cat)
+  [[ "$job_id" =~ ^[a-z0-9][a-z0-9-]{2,63}$ ]] || refuse "give the filed job's id on stdin"
+  [ "$agent" = claude ] || refuse "a filed job runs on its saved Claude connection"
+  [ -n "${RER_STARTER_SETTINGS:-}" ] || refuse "a filed job runs on the starter's saved connection"
 fi
 if [ "$user_mode" != --user ]; then
   d=$company; while :; do { [ ! -O "$d" ] && [ ! -w "$d" ]; } || refuse "$d can be changed by $(id -un)"; [ "$d" = / ] && break; d=$(dirname "$d"); done
@@ -34,8 +40,14 @@ mkdir -p passes work
 # routine manager pass instead of waiting it out; one specialist pass runs at a time.
 lock=passes/.lock
 [ "$trigger" != --specialist ] || lock=passes/.specialist-lock
-# The holder may leave between mkdir and inspection. Preserve EEXIST as busy even then.
-if python3 -IS - "$lock" <<'PY'
+# A filed job's runner takes the same lock and the specialist lock too, so the job runs beside no other pass, each with
+# its identity recorded first, so a lock it leaves when lost is released only by proof (manager-job.py lock and release).
+# Any other pass: the holder may leave between mkdir and inspection. Preserve EEXIST as busy even then. 75 is busy.
+took=0
+if [ "$trigger" = --job ]; then
+  python3 -I "$here/manager-job.py" lock "$company" "$job_id" "$$" 2>> passes/manager-job.log || took=$?
+else
+  python3 -IS - "$lock" <<'PY' || took=$?
 import os, stat, sys
 lock = sys.argv[1]
 try:
@@ -48,14 +60,18 @@ except FileExistsError:
         pass
     sys.exit(75)
 PY
-then
-  trap 'rmdir "$company/$lock"' EXIT
-else
-  [ "$?" -eq 75 ] || refuse "cannot acquire the pass lock"
+fi
+[ "$took" -eq 0 ] || [ "$took" -eq 75 ] || refuse "cannot acquire the pass lock"
+if [ "$took" -eq 75 ]; then
   echo "$(date -u +%FT%TZ) a ${trigger#--}${trigger:+ }pass is already running" >> passes/skipped.log
   [ -z "$trigger" ] || exit 75
   exit 0
 fi
+trap 'rmdir "$company/$lock"' EXIT
+# A job runner's lock record goes with its locks once dispatch has answered. A runner lost or ended before that leaves
+# its record, the claim manager-job.py holds once (release), so a taken job is never started after a restart or unpause.
+claim_open=1
+[ "$trigger" != --job ] || trap 'rmdir "$company/passes/.specialist-lock" "$company/$lock" && { [ -n "$claim_open" ] || rm -f "$company/passes/jobs/$job_id/lock-$$-"*.json; }' EXIT
 if [ "$trigger" = --release ]; then
   python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
     [ "$?" -eq 77 ] && exit 77
@@ -65,8 +81,8 @@ fi
 readonly starter_settings=${RER_STARTER_SETTINGS:-}
 readonly release_intake=${RER_RELEASE_INTAKE:-daily}
 launcher_ready=${RER_RELEASE_LAUNCHER_READY:-}
-# An ordinary daily-mode pass cannot authorize intake, even with missing or stale starter readiness.
-if [ "$release_intake" != immediate ] && [ "$trigger" != --daily ] && [ "$trigger" != --release ]; then
+# An ordinary daily-mode pass cannot authorize intake, even with missing or stale starter readiness. Nor can a filed job's.
+if [ "$trigger" = --job ] || { [ "$release_intake" != immediate ] && [ "$trigger" != --daily ] && [ "$trigger" != --release ]; }; then
   launcher_ready=no
 # A dispatched release can spend time in proof verification. Recheck at the locked pass before showing it.
 elif [ "$trigger" != --specialist ] && { [ -z "$launcher_ready" ] || [ "$trigger" = --release ]; }; then
@@ -111,7 +127,15 @@ stamp=$(command -p date -u +%Y%m%dT%H%M%SZ)
 seat=manager
 [ "$trigger" != --specialist ] || seat=specialist
 readonly pass_id="$seat-$stamp"
-if [ "$trigger" = --specialist ]; then
+if [ "$trigger" = --job ]; then
+  # Started once, durably, before the agent starts; 79 leaves it armed, 1 held it under Stop and 3 refused it. exec: the
+  # runner is its parent.
+  status=0
+  prompt=$(exec python3 -I "$here/manager-job.py" dispatch "$company" "$pass_id" "$job_id" "$$" 2>> passes/manager-job.log) || status=$?
+  # Only dispatch's own answer settles the claim; a dispatch ended by a signal leaves it open.
+  case $status in 0|1|3|79) claim_open= ;; esac
+  [ "$status" -eq 0 ] || exit "$status"
+elif [ "$trigger" = --specialist ]; then
   prompt="Run one scheduled specialist pass for $company. Read pack/AGENTS.md and pack/roles/specialist.md.
 The company record is $record. Use Business session $pass_id. Work each of these tool events:
 $starter_wake"
@@ -128,6 +152,9 @@ Keep sign-in links out of the report. Never perform a switch or change a live ro
   elif [ "$release_intake" = daily ]; then
     prompt+=$'\n'"Routine releases wait for daily intake. Work on a release early only if its signed release fixes this company's own reported fault or current outage. Follow the scheduled skill."
   fi
+  # Filed jobs that run in their own pass (manager-job.py); nothing, not even a log, for a company without one.
+  jobs=$(python3 -I "$here/manager-job.py" notice "$company" 2>&1) || { printf '%s\n' "$jobs" >> passes/manager-job.log; jobs=; }
+  [ -z "$jobs" ] || prompt+=$'\n'"$jobs"
   if [ -f launch/launch-brief.md ]; then
     prompt+=$'\n'"Read launch/launch-brief.md for the company's completion format. Business reports stay started or working."
   fi
@@ -170,7 +197,17 @@ fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
 status=0
-if [ -n "$starter_settings" ]; then
+usage_sha256=
+if [ "$trigger" = --job ]; then
+  # Its one saved connection alone: the pool tries nothing else. Its log and usage finding go in the job's guarded
+  # receipts, and the finding's digest comes back on the pool's own stdout, which nothing the agent starts can write.
+  if { IFS= read -r -d '' job_home && IFS= read -r -d '' job_model && IFS= read -r -d '' job_prefix; } < <(python3 -I "$here/manager-job.py" connection "$company" "$job_id" 2>> passes/manager-job.log); then
+    usage_sha256=$(printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$job_prefix" \
+      --only claude "$job_home" "$job_model" -- "${attempt[@]}" --pool) || status=$?
+  else
+    status=3
+  fi
+elif [ -n "$starter_settings" ]; then
   printf '%s' "$prompt" | python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' \
@@ -182,7 +219,13 @@ if [ "$status" = 0 ] && [ -n "$plan" ]; then
 fi
 # Only the locked runner knows how the whole pass ended. Use its selected launcher, never a session name or
 # final report supplied by the agent. Pool exit 76 means every connection was unavailable before work.
-if ! account_active=$(python3 -I - "$pass_id" "$status" <<'PYTHON'
+# A filed job's runner closes it once (manager_job_close.py): one claimed, silent report, never sent again.
+account_active=
+if [ "$trigger" = --job ]; then
+  python3 -I "$here/manager-job.py" close "$company" "$pass_id" "$job_id" "$status" "$usage_sha256" 2>> passes/manager-job.log || {
+    [ "$status" -ne 0 ] || status=1
+  }
+elif ! account_active=$(python3 -I - "$pass_id" "$status" <<'PYTHON'
 import json, os, subprocess, sys
 
 session, status = sys.argv[1:]
@@ -234,6 +277,7 @@ case "$trigger" in
   --specialist) cause=specialist ;;
   --wake) cause=wake ;;
   --daily) cause=daily ;;
+  --job) cause=job ;;
 esac
 RER_PASS_ACTIVE="$account_active" python3 -I "$here/daily-account.py" "$company" "$pass_id" "$cause" "$status" 2>> passes/account-errors.log || true
 exit "$status"

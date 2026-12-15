@@ -316,6 +316,7 @@ class Guard:
                  self.company / "pack", self.company / "passes/.lock", self.company / "passes/.specialist-lock",
                  self.company / "passes/company-work.json", self.company / "passes/domain-work.json",
                  self.company / "passes/today-asks.json", self.company / "passes/today-asks.lock",
+                 self.company / "passes/jobs",
                  Path(__file__).resolve().parent.parent.parent]
         if path.parent == self.company / "passes" and path.name.endswith(".plan.json") and not self.session.startswith("manager-"):
             return True

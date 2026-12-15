@@ -5,8 +5,9 @@ import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
+import { call, linkPack, runJob, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
 import { companyWork, toolBooks } from './company-work.mjs';
+import { applyHold, endJob, heldCursors, jobStatus, reconcileJobs, settleJob } from './jobs.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { catalogueRelease, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes, releaseWakes } from './wakes.mjs';
@@ -84,7 +85,7 @@ async function run(file) {
  // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
  // event starts while a routine manager pass runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
- let launcherRetryAt = 0;
+ let launcherRetryAt = 0, jobRetryAt = 0;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -123,6 +124,8 @@ async function run(file) {
   // Both end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
   for (const { active, finished } of running) {
    await active.completed;
+   // Stop or shutdown ended a filed job's pass: its one outcome is held, with no report, mail or retry.
+   if (active.kind === 'job') await endJob(config, active.job, paused ? 'stopped' : 'interrupted').catch(() => console.error('The Business starter could not hold its filed job.'));
    if (finished) {
     try { await finishPass(active, paused); }
     catch { console.error('The Business starter could not save its completed wake.'); return; }
@@ -137,6 +140,8 @@ async function run(file) {
  };
  const settle = async active => {
   const { kind, code, event } = active;
+  // A filed job records its own outcome. One that did not start (busy, waiting or refused) is looked at again later.
+  if (kind === 'job') { jobRetryAt = Date.now() + retryMs; return; }
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
@@ -181,6 +186,8 @@ async function run(file) {
     pollDelay = pollMs;
     if (handover.stopped) {
      await stopWorker(true);
+     // Stop reaches a filed job's runner this starter did not start (a former starter's orphan) too.
+     if ((await jobStatus(config))?.some(job => job.state === 'dispatched' || job.stranded)) await reconcileJobs(config, true);
      if (previous && !previous.paused) {
       await saveProgress({ ...previous, paused: true }).catch(() => {
        console.error('The Business starter could not save its pause state.');
@@ -243,8 +250,31 @@ async function run(file) {
      } else {
       await settle(worker);
       worker = undefined;
+      // A job's effect is compared with a handover read after it ended.
+      if (kind === 'job') continue;
      }
     }
+    // A filed job runs alone: it starts when nothing else runs, nothing new starts before it, and nothing starts
+    // beside it. One a former starter started keeps its window while that starter supervises it, and is then held.
+    // An unbound job (its binding gone or changed) never starts and holds nothing back.
+    // What a lost job runner left is settled by proof (manager-job.py release): a claim it took is held, never started
+    // later, and its locks are released so queued work resumes.
+    const jobs = await jobStatus(config);
+    if (worker?.kind === 'job') continue;
+    if (jobs?.some(job => job.state === 'dispatched' || job.stranded)) {
+     await reconcileJobs(config);
+     continue;
+    }
+    for (const job of jobs?.filter(job => job.state === 'terminal') ?? []) {
+     const taken = await settleJob(config, job, handover, previous);
+     if (taken) await saveProgress({ ...previous, ...taken });
+    }
+    const armed = setup ? undefined : jobs?.find(job => job.state === 'armed');
+    if (armed && Date.now() >= jobRetryAt) {
+     if (!worker && !beside) worker = begin('job', runJob(config, armed.id), { job: armed.id });
+     continue;
+    }
+    const jobHolds = await heldCursors(config, jobs);
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;
@@ -297,7 +327,7 @@ async function run(file) {
      const pending = events.pending.filter(row => row.reason !== 'tool_event' && (row.reason !== 'release' || (watchConfigured && !firstManagement)));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
      // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
-     const { reasons, next, daily } = nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
+     const { reasons, next, daily } = applyHold(nextWork(handover, health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases), jobHolds, previous);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending === true);
      const watchDue = watchConfigured && Date.now() >= nextRelease;

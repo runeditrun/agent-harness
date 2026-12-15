@@ -10,6 +10,7 @@ import { deviceCredentialHandle } from '@runeditrun/rer/internal/cli/business/st
 export const rer = fileURLToPath(import.meta.resolve('@runeditrun/rer/internal/global/rer.mjs'));
 
 // An isolated paired device. The real CLI initializes MCP, calls the tools, and handles 401 and bearer renewal.
+// business.report may answer a session.report later (a promise) or with an HTTP status alone ({ httpStatus }).
 export async function businessFixture(t, root, handover) {
  const device = randomUUID(), bearer = 'bz_task_' + randomUUID();
  const business = { mode: 'running', calls: [], refusals: [] };
@@ -34,10 +35,11 @@ export async function businessFixture(t, root, handover) {
   else if (method === 'tools/call') {
    business.calls.push({ mode: business.mode, tool: params.name });
    if (params.name === 'read_handover') result = { structuredContent: { ...handover, stopped: business.mode === 'stopped' } };
-   else if (params.name === 'session.report' && business.report) result = business.report(params.arguments);
+   else if (params.name === 'session.report' && business.report) result = await business.report(params.arguments);
    else if (params.name === 'installations.list') result = { structuredContent: { apps: [] } };
    else if (business.call) result = business.call(params.name, params.arguments);
   }
+  if (result?.httpStatus) return json(result.httpStatus, {});
   if (!result) return json(400, {});
   json(200, { jsonrpc: '2.0', id, result });
  });
