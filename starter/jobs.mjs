@@ -1,15 +1,20 @@
 // The starter's side of a named manager job (skills/manage-on-schedule/manager_job.py): which jobs exist, its own pass,
 // its outcome when the starter ends that pass or finds it orphaned, and the job's effect on the saved cursors.
-// A company whose settings name no job and that has no receipts or filing never reaches past jobsPresent.
+// A company with no filed job (no passes/jobs) never reaches past jobsPresent.
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { childEnv } from './processes.mjs';
 
 const exec = promisify(execFile);
-const lifecycle = (config, ...args) => exec('python3', ['-I', '-B', join(config.harness, 'skills', 'manage-on-schedule', 'manager-job.py'), ...args],
- { cwd: config.folder, env: { PATH: '/usr/bin:/bin', RER_STARTER_SETTINGS: config.settingsFile }, timeout: 60_000 });
+// The python3 every other starter child finds (its settings' and the seal's PATH), and nothing else of their environment.
+const lifecycle = (config, ...args) => {
+ const { PATH } = childEnv(config);
+ return exec('python3', ['-I', '-B', join(config.harness, 'skills', 'manage-on-schedule', 'manager-job.py'), ...args],
+  { cwd: config.folder, env: { ...(PATH === undefined ? {} : { PATH }), RER_STARTER_SETTINGS: config.settingsFile }, timeout: 60_000 });
+};
 const folder = (config, job) => join(config.folder, 'passes', 'jobs', job);
 const readJson = async path => {
  try { return JSON.parse(await readFile(path, 'utf8')); }
@@ -24,26 +29,47 @@ async function jobFolders(config) {
  } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
 
-async function jobsPresent(config) {
- if (existsSync(join(config.folder, 'passes', 'jobs'))) return true;
- const settings = await readJson(config.settingsFile);
- return settings?.jobs !== undefined;
-}
+// A job the settings name but nobody filed has no folder, and the starter has nothing to start, settle or hold for it.
+const jobsPresent = config => existsSync(join(config.folder, 'passes', 'jobs'));
 
-// [{ id, state: unfiled|armed|unbound|dispatched|terminal, listing, stranded }], or null for a company with no named job.
-// unbound: filed, but the settings do not name it with exactly the binding it was filed with; it never starts and holds
-// nothing back. stranded: a lost runner of the job left a lock, proven by the identity it recorded before taking it, or
-// its claim on a job it took and never started, which reconcile holds.
+// [{ id, state: unfiled|armed|unbound|dispatched|terminal, listing, stranded, limited_until }], or null for a company with no
+// named job. unbound: filed, but the settings do not name it with exactly the binding it was filed with; it never starts
+// and holds nothing back. stranded: a lost runner of the job left a lock, proven by the identity it recorded before taking
+// it, or its claim on a job it took and never started, which reconcile holds. limited_until: an armed job's connection is
+// at its limit until then (epoch seconds), so it is not due and other work goes on.
+// While manager-job.py cannot answer, the receipts alone say what they can (receiptStatus): no job starts then.
 const toldUnbound = new Set();
+let toldUnavailable = false;
 export async function jobStatus(config) {
- if (!await jobsPresent(config)) return null;
- const { stdout } = await lifecycle(config, 'status', config.folder);
- const { invalid, jobs } = JSON.parse(stdout);
+ if (!jobsPresent(config)) return null;
+ let answer;
+ try { answer = JSON.parse((await lifecycle(config, 'status', config.folder)).stdout); }
+ catch (error) {
+  if (!toldUnavailable) console.error(`${new Date().toISOString()} The Business starter cannot read its filed jobs' status (${error.code ?? error.name}); none starts and other work goes on.`);
+  toldUnavailable = true;
+  return receiptStatus(config);
+ }
+ toldUnavailable = false;
+ const { invalid, jobs } = answer;
  if (invalid) console.error('The Business starter cannot read its filed jobs; none starts.');
  for (const job of jobs) {
   if (job.state !== 'unbound' || toldUnbound.has(job.id)) continue;
   toldUnbound.add(job.id);
   console.error(`${new Date().toISOString()} Filed manager job ${job.id} is not configured with the connection it was filed with; it waits and other work goes on.`);
+ }
+ return jobs;
+}
+
+// What the receipts show without manager-job.py: a terminal job is settled as usual; a started one, or one with a runner's
+// lock record (a live runner of a former starter, or what a lost one left), is dispatched or stranded, so the starter
+// waits on its reconcile instead of starting anything beside it. Nothing is ever armed.
+async function receiptStatus(config) {
+ const jobs = [];
+ for (const id of await jobFolders(config)) {
+  const dir = folder(config, id), has = name => existsSync(join(dir, name));
+  const state = has('terminal.json') ? 'terminal' : has('dispatched.json') ? 'dispatched' : 'filed';
+  const stranded = (await readdir(dir)).some(name => /^lock-.*\.json$/.test(name));
+  jobs.push({ id, state, listing: null, stranded });
  }
  return jobs;
 }

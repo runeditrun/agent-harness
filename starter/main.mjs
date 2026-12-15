@@ -256,7 +256,8 @@ async function run(file) {
     }
     // A filed job runs alone: it starts when nothing else runs, nothing new starts before it, and nothing starts
     // beside it. One a former starter started keeps its window while that starter supervises it, and is then held.
-    // An unbound job (its binding gone or changed) never starts and holds nothing back.
+    // An unbound job (its binding gone or changed) never starts and holds nothing back, nor does one whose connection is
+    // at its limit until that resets.
     // What a lost job runner left is settled by proof (manager-job.py release): a claim it took is held, never started
     // later, and its locks are released so queued work resumes.
     const jobs = await jobStatus(config);
@@ -266,7 +267,7 @@ async function run(file) {
      continue;
     }
     for (const job of jobs?.filter(job => job.state === 'terminal') ?? []) await settleJob(config, job, handover);
-    const armed = setup ? undefined : jobs?.find(job => job.state === 'armed');
+    const armed = setup ? undefined : jobs?.find(job => job.state === 'armed' && !(job.limited_until * 1000 > Date.now()));
     if (armed && Date.now() >= jobRetryAt) {
      if (!worker && !beside) worker = begin('job', runJob(config, armed.id), { job: armed.id });
      continue;

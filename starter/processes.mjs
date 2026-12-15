@@ -15,7 +15,7 @@ const sealKeys = ['HOME', 'PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', '
  'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'ANTHROPIC_MODEL',
  'STARTER_SEALED'];
 const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};
-const childEnv = config => ({ ...config.env, ...sealed });
+export const childEnv = config => ({ ...config.env, ...sealed });
 
 export async function call(config, tool, args = [], signal) {
  try {

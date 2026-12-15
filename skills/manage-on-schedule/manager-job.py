@@ -5,11 +5,12 @@ Operator:
     manager-job.py file COMPANY JOB                 file the configured job once with its text (stdin) and exact binding,
                                                     as passes/jobs/JOB/filing.json; refused if not configured or filed
 Starter:
-    manager-job.py status COMPANY                   {"invalid": bool, "jobs": [{"id", "state", "listing", "stranded"}]}
-                                                    state: unfiled, armed, unbound (filed, but the settings do not name
-                                                    it with exactly its binding: it waits and holds nothing back),
-                                                    dispatched or terminal; stranded: a lost runner of the job left a
-                                                    lock or its claim
+    manager-job.py status COMPANY                   {"invalid": bool, "jobs": [{"id", "state", "listing", "stranded",
+                                                    "limited_until"}]} state: unfiled, armed, unbound (filed, but the
+                                                    settings do not name it with exactly its binding: it waits and holds
+                                                    nothing back), dispatched or terminal; stranded: a lost runner of the
+                                                    job left a lock or its claim; limited_until: an armed job's connection
+                                                    is at its limit until then (epoch seconds), else 0
     manager-job.py end COMPANY JOB stopped|interrupted   the outcome of a job pass the starter ended
     manager-job.py reconcile COMPANY [stopped]      hold a started job whose runner is gone (ambiguous, ending what its
                                                     group left running) or orphaned, ending the orphan; after Stop, end
@@ -83,11 +84,13 @@ def file(company, job, text):
 
 
 def limited(company, agent):
+    """When the connection's limit resets (epoch seconds), or 0 if it is not at its limit."""
     try:
         limits = json.loads((company / "passes" / ".agent-limits.json").read_text())
     except FileNotFoundError:
-        return False
-    return limits.get(agent["kind"] + ":" + agent["home"], 0) > time.time()
+        return 0
+    until = limits.get(agent["kind"] + ":" + agent["home"], 0)
+    return until if until > time.time() else 0
 
 
 def handover():
@@ -318,7 +321,9 @@ def stranded(company, job):
 def status(company):
     invalid, jobs = manager_job.known(company, manager_job.settings_path())
     return {"invalid": invalid, "jobs": [{"id": job, "state": state, "listing": (config or {}).get("listing"),
-                                          "stranded": stranded(company, job)} for job, config, state in jobs]}
+                                          "stranded": stranded(company, job),
+                                          "limited_until": limited(company, config["agent"]) if state == "armed" else 0}
+                                         for job, config, state in jobs]}
 
 
 def notice(company):

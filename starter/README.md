@@ -53,7 +53,10 @@ Business's choices at dispatch. A change there, an append of the `listing` inclu
 nothing the starter receives shows which session made it: while those rows are exactly as the job left them they read as
 they were before it, so they wake nothing and are never saved as seen. Every other change, made before, during or after
 the job, wakes as usual, also when it comes in the same read. The first read in which the job's rows differ ends that
-hold for good (`hold-ended.json`), so the same rows returning later, across a restart too, wake like any change.
+hold for good (`hold-ended.json`), so the same rows returning later, across a restart too, wake like any change. A job
+whose connection is at its limit is not due until the limit resets, so other work goes on meanwhile; while
+`manager-job.py status` cannot answer, no job starts, a terminal one is still settled from its receipts, and the starter
+waits on a started or locked one instead of running anything beside it.
 
 Managed companies keep one rer in `sandbox/rer`. Desktop companies select their launcher through
 `.rer-home/data/rer/current` and retain the immutable version that runs the system service.
