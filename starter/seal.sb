@@ -69,7 +69,7 @@
 
 ; /private/tmp and this user's temp folder: closed but for xcrun's cache. The company's TMPDIR is its own temp folder in
 ; the account's home (~/.rer-seal/<8 hex>, re-opened below), so rer's job, server and policy sockets are made there. Sockets
-; other programs keep in these places (other companies' and the fleet's rer sockets among them) cannot be connected to.
+; other programs keep in these places (other companies' rer sockets among them) cannot be connected to.
 (deny file-read-data (literal "/private/tmp"))
 (deny file-read* file-write*
   (regex #"^/private/tmp/[^/]+/")

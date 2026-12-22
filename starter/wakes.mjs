@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto';
 
-const day = 24 * 3600_000;
+// The loop this snapshot was written by. A company new to this loop (a first connection, a finished setup, or a snapshot
+// from an earlier loop) has a session due at once; after that the manager chooses when it runs next (main.mjs, nextWakeAt).
+export const loop = 'thin-1';
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const empty = fingerprint([]);
 const list = value => Array.isArray(value) ? value : [];
 const eventKinds = new Set(['new_work', 'owner_answer', 'release']);
 export const releaseWakes = new Set(['release', 'release_answer', 'rer_updated']);
 export const catalogueRelease = 'A tool’s published release changed';
+export const chosenReason = 'The time you chose for your next session';
+export const unsetReason = 'No time is set for your next session: choose the work, and the next time';
+export const firstReason = 'First session on this harness: read the role and the record, and choose the work';
 // A tool door the starter cannot read for a reason the company manager fixes, and the wake reason it gives.
 const closedStates = {
  seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events cannot wake its specialist',
@@ -92,7 +97,19 @@ export function queueRerVersion(version, events) {
  return { ...events, rer: version, pending };
 }
 
-export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}, immediateReleases = false) {
+// What this starter has seen of each tool address: its current health and when it first observed it (ISO UTC). A
+// later probe with the same result keeps the first observation; a changed result starts a new one. Only actual probe
+// results are recorded, so a wake never states an onset earlier than the starter saw.
+export function observeHealth(seen, health, at) {
+ return Object.fromEntries(Object.entries(health).map(([address, healthy]) =>
+  [address, seen[address]?.healthy === healthy ? seen[address] : { healthy, at }]));
+}
+
+// What is due for the company's manager: a session when something changed (reasons lists each change once; an unchanged
+// input never wakes again), or when the time the manager chose for its next session has come (nextWakeAt, main.mjs). A
+// company new to this loop, or a snapshot on it with no chosen time, has one due at once.
+export function nextWork(handover, health, previous, now = Date.now(), releasePending = false, doors = {}, immediateReleases = false,
+ healthSeen = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
@@ -114,10 +131,13 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  // A plain catalogue needs no extra fields. Keep already saved empty pairs stable too.
  const details = outsideChoices !== empty || moves !== empty || (previous?.outsideChoices === empty && previous.moves === empty)
   ? { outsideChoices, moves } : {};
+ // The standing direction is the owner's own words to the manager: a new revision is read at once.
+ const direction = fingerprint(handover.standing_direction ?? null);
  const changedHealth = Object.keys(health).filter(address =>
   previous?.health?.[address] === undefined ? !health[address] : previous.health[address] !== health[address]);
- // A seeded or older snapshot without dailyAt is due at once.
- const daily = !previous || !(now - previous.dailyAt < day);
+ const current = previous?.loop === loop;
+ const chosenAt = current && typeof previous.nextWakeAt === 'string' ? Date.parse(previous.nextWakeAt) : NaN;
+ const nextAt = Number.isFinite(chosenAt) ? chosenAt : now;
  const reasons = [];
  if (!previous) reasons.push('First connection');
  if (previous?.paused) reasons.push('Business resumed');
@@ -130,17 +150,26 @@ export function nextWork(handover, health, previous, now = Date.now(), releasePe
  if ((previous?.choices && choices !== previous.choices) || (previous?.outsideChoices && outsideChoices !== previous.outsideChoices)
   || (priorMoves && moves !== priorMoves))
   reasons.push('The Business’s tool choices changed');
+ if (previous?.direction !== undefined && direction !== previous.direction) reasons.push('The owner’s standing direction changed: read standing_direction in read_handover and follow it from now');
  if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push(catalogueRelease);
- if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(changedHealth.map(url => new URL(url).hostname))].join(', '));
- // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily pass retries it).
+ // Each changed tool by hostname only, with its result and when the starter first saw it.
+ const results = changedHealth.map(address => {
+  const since = healthSeen[address]?.healthy === health[address] ? `, seen since ${healthSeen[address].at}` : '';
+  return `${new URL(address).hostname} (${health[address] ? 'recovered' : 'failed'}${since})`;
+ });
+ if (changedHealth.length) reasons.push('Tool health changed at ' + [...new Set(results)].join(', '));
+ // Once per tool and state: a door still closed the same way on later polls does not wake again (the daily session retries it).
  const closed = Object.keys(doors).filter(app => closedStates[doors[app]]).map(app => `${app}:${doors[app]}`);
  const newlyClosed = closed.filter(door => !list(previous?.closedDoors).includes(door));
  for (const [state, words] of Object.entries(closedStates)) {
   const apps = newlyClosed.filter(door => door.endsWith(':' + state)).map(door => door.slice(0, -state.length - 1));
   if (previous && apps.length) reasons.push(`${words}: ${apps.join(', ')}`);
  }
- if (daily && previous) reasons.push('Daily management pass');
- return { reasons, next: { wake, access, releases, choices, ...details, health,
+ if (previous && !current) reasons.push(firstReason);
+ else if (previous && !Number.isFinite(chosenAt)) reasons.push(unsetReason);
+ else if (previous && now >= nextAt) reasons.push(chosenReason);
+ return { reasons, next: { loop, wake, access, releases, choices, ...details, direction, health,
   closedDoors: [...new Set([...list(previous?.closedDoors), ...closed])].filter(door => doors[door.split(':')[0]] !== 'readable').sort(),
-  dailyAt: daily ? now : previous.dailyAt, paused: false }, daily: daily && Boolean(previous) };
+  // Only a session that succeeds moves it, to the time it chose (main.mjs).
+  nextWakeAt: new Date(nextAt).toISOString(), paused: false } };
 }

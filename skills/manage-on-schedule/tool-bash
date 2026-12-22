@@ -1,0 +1,11 @@
+#!/bin/bash
+# The manager CLI's Bash tool shell (tool-life names it in CLAUDE_CODE_SHELL; the CLI takes a path with "bash").
+# The CLI starts it as a new session and process group. Its keeper stays in that group and, once the session's CLI has
+# ended, ends what the shell left there (`cmd &`, nohup); tool-keeper.py says how. A service started in its own session
+# (setsid) is not in the group and runs on.
+# One keeper per group: a tool-bash run again as the same process (bash -c execs a lone command) starts none.
+if [ -n "${RER_TOOL_LIFE:-}" ] && [ "${RER_TOOL_KEPT:-}" != "$$" ]; then
+  export RER_TOOL_KEPT=$$
+  python3 -I -B "${BASH_SOURCE[0]%/*}/tool-keeper.py" "$RER_TOOL_LIFE" "$$" < /dev/null > /dev/null 2>&1 &
+fi
+exec /bin/bash "$@"

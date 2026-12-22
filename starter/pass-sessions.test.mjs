@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { businessFixture, rer } from './fixtures/business.mjs';
-import { runPass, runSpecialists } from './processes.mjs';
+import { runPass, runBeside } from './processes.mjs';
 
 async function scheduled(t, { specialist = false, exit = 0, mode = 'running' } = {}) {
  const folder = await mkdtemp(join(tmpdir(), 'scheduled-'));
@@ -37,24 +37,19 @@ const { execFileSync } = require('node:child_process');
 const session = readFileSync(0, 'utf8').match(/(?:manager|specialist)-[0-9T]+Z/)[0];
 if (${mode !== 'silent'}) execFileSync(process.execPath, [process.env.RER_STARTER_RER, 'business', 'call', 'session.report',
  '--session', session, ...${JSON.stringify(progress)}, '--json']);
+console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Checking the site.' }] } }));
 process.exitCode = ${exit};
 `, { mode: 0o700 });
  const config = { folder, harness: fileURLToPath(new URL('..', import.meta.url)), settingsFile, node: process.execPath,
   agent: { kind: 'claude', bin }, rer, desktop: !specialist, env: { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
    RER_BUSINESS_STATE_DIR: business.directory, RER_BUSINESS_CREDENTIAL_DIR: join(business.directory, 'credentials') } };
  await writeFile(settingsFile, JSON.stringify(config));
- const work = specialist ? runSpecialists(config, [{ kind: 'check_down', id: 'one' }])
-  : runPass(config, ['Owner request'], undefined, [], false, false);
+ const work = specialist ? runBeside(config, [{ kind: 'check_down', id: 'one' }])
+  : runPass(config, ['Owner request']);
  t.after(() => work.stop());
  assert.equal(await work.completed, exit);
  assert.equal(existsSync(lock), false);
- if (reports.length) {
-  const day = reports[0].session.split('-')[1].slice(0, 8).replace(/^(....)(..)/, '$1-$2-');
-  assert.equal(existsSync(join(folder, 'passes/account', day + '.json')), false);
-  const log = await readFile(join(folder, 'passes/account/publish.log'), 'utf8');
-  const runs = log.trim().split('\n').map(line => JSON.parse(line)).filter(row => 'exit' in row);
-  assert.deepEqual(runs.map(row => [row.pass, row.exit]), [[reports[0].session, exit]]);
- }
+ if (reports.length) assert.match(reports[0].session, /^(manager|specialist)-\d{8}T\d{6}Z$/);
  return { reports, folder };
 }
 

@@ -1,0 +1,17 @@
+#!/bin/bash
+# tool-life COMPANY CLI ARGS...: one Claude CLI session with its lifeline, for a scheduled session (run-agent.sh) and a
+# setup session (starter/agent_pool.py) alike.
+# What a Bash tool shell leaves behind (`cmd &`, nohup) ends with the session: each shell's keeper (tool-bash,
+# tool-keeper.py) ends its own group once every writer of $life/open has closed. Only the CLI holds one (fd 9), so that
+# is when the CLI has gone, by a normal close, Stop or a crash. This then waits for the keepers; a TERM waits for the CLI
+# (which ends its own live shells) and exits through the same wait. The CLI's exit status is this script's.
+# Callers also name tool-bash in the CLI's --settings env, which outranks a CLAUDE_CODE_SHELL in its settings files.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+life=$(mktemp -d "$1/passes/.tool-life.XXXXXXXX")
+shift
+trap 'python3 -I -B "$here/tool-keeper.py" --wait "$life"; rm -rf "$life"' EXIT
+trap 'exit 143' TERM
+mkfifo "$life/open"
+: > "$life/keepers"
+CLAUDE_CODE_SHELL="$here/tool-bash" RER_TOOL_LIFE="$life" "$@" 9<> "$life/open"

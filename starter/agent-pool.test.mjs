@@ -8,7 +8,9 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { businessFixture, rer } from './fixtures/business.mjs';
-import { startSetup, takeLock } from './processes.mjs';
+import { startSetup, takeSetupLock } from './processes.mjs';
+import { nextWork } from './wakes.mjs';
+import { running } from './fixtures/running.mjs';
 
 test('setup attributes replies to each selected agent across home and provider changes', async t => {
  const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-setup-pool-')));
@@ -26,22 +28,35 @@ readFileSync(0);
 const { CODEX_HOME, CLAUDE_CONFIG_DIR, RER_AGENT_KIND, RER_AGENT_BIN, RER_AGENT_MODEL, RER_STARTER_SETTINGS } = process.env;
 appendFileSync('attempts', JSON.stringify({ CODEX_HOME, CLAUDE_CONFIG_DIR, RER_AGENT_KIND,
  RER_AGENT_BIN, RER_AGENT_MODEL, RER_STARTER_SETTINGS }) + '\\n');
-if (process.argv[2] === 'exec') {
+// Claude is tried first even when listed last (the harness runs on Claude); it and the first Codex home are at their limit.
+if (process.argv[2] === '-p') {
+ console.log(JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour' } }));
+ console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Request rejected' }] }, parent_tool_use_id: null, error: 'rate_limit' }));
+ process.exitCode = 1;
+} else if (CODEX_HOME.endsWith('home-0')) {
  console.log(JSON.stringify({ type: 'turn.failed', error: { code: 'usage_limit_reached' } }));
  process.exitCode = 1;
 }
 `, { mode: 0o700 });
- const setup = startSetup(config, 'setup-test', [], await takeLock(config));
+ const setup = startSetup(config, 'setup-test', [], await takeSetupLock(config));
  assert.equal(await setup.completed, 0);
  const attempts = (await readFile(join(folder, 'attempts'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
  assert.deepEqual(attempts, [
+  { CLAUDE_CONFIG_DIR: agent[2].home, RER_AGENT_KIND: 'claude' },
   { CODEX_HOME: agent[0].home, RER_AGENT_KIND: 'codex' },
   { CODEX_HOME: agent[1].home, RER_AGENT_KIND: 'codex' },
-  { CLAUDE_CONFIG_DIR: agent[2].home, RER_AGENT_KIND: 'claude' },
  ]);
+
+ // A company connected with Codex alone still gets its manager: Codex takes the scheduled session no Claude connection can.
+ await writeFile(config.settingsFile, JSON.stringify({ ...config, agent: agent[1] }), { mode: 0o600 });
+ const session = spawnSync('python3', ['-I', join(config.harness, 'starter/agent_pool.py'), config.settingsFile, join(folder, 'passes/manager'),
+  '--', '/bin/sh', '-c', 'cat; printf " %s" "$RER_AGENT_KIND" "$RER_AGENT_MODEL" "$RER_AGENT_EFFORT"'],
+  { cwd: folder, env: { ...env, RER_SESSION_MODE: 'manager' }, input: 'brief' });
+ assert.equal(session.status, 0, String(session.stderr));
+ assert.equal(await readFile(join(folder, 'passes/manager-codex.log'), 'utf8'), 'brief codex chosen high');
 });
 
-test('a manager tries Codex first and skips both limited homes on a later wake after restart', { timeout: 60_000 }, async t => {
+test('a scheduled session runs on the Claude connections in order, passes over Codex, and skips a limited home on a later wake after restart', { timeout: 60_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;
  const stop = async () => {
@@ -68,7 +83,7 @@ test('a manager tries Codex first and skips both limited homes on a later wake a
  const agents = [
   { kind: 'claude', bin: join(root, 'claude'), home: join(root, 'claude-home'), model: 'opus' },
   { kind: 'codex', bin: join(root, 'codex'), home: join(root, 'codex-home'), model: 'custom-model' },
-  { kind: 'claude', bin: join(root, 'claude-next'), home: join(root, 'claude-next-home'), model: 'opus' },
+  { kind: 'claude', bin: join(root, 'claude-next'), home: join(root, 'claude-next-home'), model: 'claude-next-model' },
  ];
  const path = name => join(root, name);
  await Promise.all(agents.map(async ({ kind, bin, home }) => {
@@ -86,13 +101,15 @@ appendFileSync('agent-attempts.jsonl', JSON.stringify({
  kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
 for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
-if (!${limited}) require('node:fs').writeFileSync(prompt.match(/passes\\/[\\w-]+\\.plan\\.json/)[0], '[]');
 process.exitCode = ${limited} ? 1 : 0;
 `, { mode: 0o700 });
  }));
  await writeFile(path('pass.env'), "export CLAUDE_CONFIG_DIR='./stale-claude-home' CODEX_HOME='./stale-codex-home'\n", { mode: 0o600 });
  const harness = fileURLToPath(new URL('..', import.meta.url));
  const settings = path('starter.json');
+ // A company already running on this loop, so the wake starts a watch.
+ const now = Date.now();
+ await writeFile(path('starter-wakes.json'), JSON.stringify(running(nextWork({ ...handover, wake: [] }, {}, null, now).next, now)));
  const env = { HOME: root, PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, RER_BUSINESS_STATE_DIR: business.directory };
  await writeFile(settings, JSON.stringify({ folder: root, harness, agent: agents, env, node: process.execPath, rer, origin: business.origin }), { mode: 0o600 });
  const start = () => {
@@ -130,16 +147,19 @@ process.exitCode = ${limited} ? 1 : 0;
  };
 
  start();
- const firstPass = await completedPass(3);
- assert.deepEqual(firstPass.map(attempt => attempt.kind), ['codex', 'claude', 'claude']);
- const [codex, claude, next] = firstPass;
+ const firstPass = await completedPass(2);
+ // A scheduled session runs on a Claude connection's own model: Codex takes no scheduled session and is never routed one.
+ assert.deepEqual(firstPass.map(attempt => attempt.kind), ['claude', 'claude']);
+ const [claude, next] = firstPass;
  assert.equal(next.home, agents[2].home);
  assert.equal(claude.home, agents[0].home);
- assert.equal(codex.home, agents[1].home);
- assert.equal(codex.args[codex.args.indexOf('--model') + 1], agents[1].model);
+ for (const attempt of firstPass) assert.deepEqual([attempt.args[attempt.args.indexOf('--model') + 1], attempt.args[attempt.args.indexOf('--effort') + 1]],
+  [agents.find(agent => agent.home === attempt.home).model, 'high']);
+ const routes = (await readFile(path('passes/routes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+ assert.ok(routes.some(row => row.kind === 'claude' && row.model === 'claude-next-model' && row.effort === 'high'));
+ assert.ok(routes.every(row => row.kind !== 'codex' || /takes no scheduled session/.test(row.note)));
  const passId = claude.prompt.match(/Use pass id (\S+)\./)?.[1];
  assert.ok(passId);
- assert.ok(codex.prompt.includes(passId));
  assert.ok(next.prompt.includes(passId));
  for (const attempt of firstPass) {
   assert.equal(attempt.locked, true);
@@ -147,9 +167,9 @@ process.exitCode = ${limited} ? 1 : 0;
   assert.ok(attempt.prompt.includes(JSON.stringify(firstWake)));
   assert.ok(attempt.args.every(arg => !arg.includes(JSON.stringify(firstWake))));
  }
- const hook = codex.args.find(arg => arg.startsWith('hooks.PreToolUse='))?.match(/command\s*=\s*("(?:\\.|[^"\\])*")/);
- assert.ok(hook, 'Codex has a PreToolUse guard');
- const toolStatus = command => spawnSync('/bin/bash', ['-c', JSON.parse(hook[1])], {
+ const hook = JSON.parse(next.args[next.args.indexOf('--settings') + 1]).hooks.PreToolUse[0].hooks[0].command;
+ assert.ok(hook, 'Claude has a PreToolUse guard');
+ const toolStatus = command => spawnSync('/bin/bash', ['-c', hook], {
   cwd: root, env, input: JSON.stringify({ tool_name: 'exec_command', tool_input: { command, workdir: root } }),
  }).status;
  assert.equal(toolStatus('pwd'), 0);
@@ -159,11 +179,11 @@ process.exitCode = ${limited} ? 1 : 0;
  const nextWake = { reason: 'new_work', at: new Date().toISOString() };
  handover.wake.push(nextWake);
  start();
- const allAttempts = await completedPass(4);
- assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['codex', 'claude', 'claude', 'claude']);
- assert.ok(allAttempts[3].prompt.includes(JSON.stringify(nextWake)));
- assert.equal(allAttempts[3].home, agents[2].home);
- assert.equal(allAttempts[3].replyKind, 'claude');
+ const allAttempts = await completedPass(3);
+ assert.deepEqual(allAttempts.map(attempt => attempt.kind), ['claude', 'claude', 'claude']);
+ assert.ok(allAttempts[2].prompt.includes(JSON.stringify(nextWake)));
+ assert.equal(allAttempts[2].home, agents[2].home);
+ assert.equal(allAttempts[2].replyKind, 'claude');
  assert.ok(Date.now() / 1000 < resetsAt);
  assert.deepEqual(await stop(), [0, null]);
 });

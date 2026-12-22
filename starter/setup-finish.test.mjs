@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { setupRace, summary } from './fixtures/setup-race.mjs';
+
+// After a restart (or the five-minute retry), does the starter start setup again?
+const restarted = async race => {
+ await race.stop();
+ await race.setMode('idle');
+ race.start();
+ await race.settle();
+ return summary(race);
+};
+
+test('a setup that finishes during a starter poll stays finished: the starter adds nothing after it, saves setup, and takes a waiting request next', { timeout: 60_000 }, async t => {
+ const request = { id: '0b4f8a52-5c1e-4b8e-9a3d-2f6c7e1d9a40', asked_at: new Date().toISOString(), state: 'open' };
+ const race = await setupRace({ mode: 'during-poll', requests: [request] });
+ t.after(() => race.close());
+ race.start();
+ await race.until(() => race.exists('agent-running'), 'the setup agent');
+ // The starter's poll takes its view of the sessions; then the agent reports finished, is answered and exits.
+ await race.hold();
+ await race.agentGo();
+ await race.agentGone();
+ await race.release();
+ await race.settle();
+ const seen = await summary(race);
+ t.diagnostic('after the poll: ' + JSON.stringify(seen));
+ assert.deepEqual(seen.reports, ['started by starter', 'finished by agent']);
+ assert.equal(seen.snapshot, 'saved');
+ assert.ok(seen.passes[0]?.includes(request.id), 'the first session after setup takes the waiting request');
+ const again = await restarted(race);
+ t.diagnostic('after a restart: ' + JSON.stringify(again));
+ assert.equal(again.setups, 1);
+});
+
+test('a final report that arrives late, after the starter read the sessions, is not obscured and setup is not started again', { timeout: 60_000 }, async t => {
+ const race = await setupRace({ mode: 'late' });
+ t.after(() => race.close());
+ race.start();
+ await race.agentGone();
+ // The agent's report went unanswered. The Business commits it only after the starter's next read has taken its view.
+ await race.hold();
+ await race.commitLate();
+ await race.release();
+ await race.settle();
+ const seen = await summary(race);
+ t.diagnostic('after the late arrival: ' + JSON.stringify(seen));
+ assert.deepEqual(seen.reports, ['started by starter', 'finished by agent, late']);
+ const again = await restarted(race);
+ t.diagnostic('after a restart: ' + JSON.stringify(again));
+ assert.equal(again.setups, 1);
+ assert.ok(again.passes.some(line => /First management after setup/.test(line)));
+});
+
+test('a setup that ends with no final report is started again, and the starter writes nothing into the ended session', { timeout: 60_000 }, async t => {
+ const race = await setupRace({ mode: 'lost' });
+ t.after(() => race.close());
+ race.start();
+ await race.agentGone();
+ await race.settle();
+ const seen = await summary(race);
+ t.diagnostic('after the agent ended unreported: ' + JSON.stringify(seen));
+ assert.deepEqual(seen.reports, ['started by starter']);
+ assert.equal(seen.snapshot, 'none');
+ const again = await restarted(race);
+ t.diagnostic('after a restart: ' + JSON.stringify(again));
+ assert.equal(again.setups, 2);
+ assert.deepEqual(again.newest, ['started', 'started']);
+});
+
+test('a setup whose starter is lost is started again by the next starter only once its group has ended, naming the earlier attempt', { timeout: 60_000 }, async t => {
+ const race = await setupRace({ mode: 'idle' });
+ t.after(() => race.close());
+ race.start();
+ await race.until(async () => (await race.setups()).length === 1, 'the setup agent');
+ await race.crash();
+ race.start();
+ await race.settle();
+ assert.equal((await summary(race)).setups, 1, 'no second setup while the first one\'s group lives');
+ // The computer loses that group without a finished report.
+ const group = Number(await readFile(join(race.root, 'company', 'passes', '.lock-owner'), 'utf8'));
+ assert.ok(group > 1);
+ process.kill(-group, 'SIGKILL');
+ await race.until(async () => (await race.setups()).length === 2, 'the next setup agent');
+ const starts = (await race.reports()).filter(row => row.state === 'started');
+ assert.deepEqual(starts.map(row => row.supersedes), ['', starts[0].session]);
+});

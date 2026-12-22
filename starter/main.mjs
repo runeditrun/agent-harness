@@ -1,16 +1,15 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, runJob, runPass, runSpecialists, startSetup, takeLock, updateRer, watchReleases } from './processes.mjs';
-import { companyWork, toolBooks } from './company-work.mjs';
-import { endJob, jobStatus, jobView, reconcileJobs, settleJob } from './jobs.mjs';
+import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
-import { catalogueRelease, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes, releaseWakes } from './wakes.mjs';
+import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
+import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
@@ -19,6 +18,22 @@ const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78;
 const handoverWakes = new Set(['owner_answer', 'new_work']);
 // A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
 const tellLimitMs = 20 * 60_000;
+// The manager writes the UTC time it wants its next session at to <record>/next-session. A time after this session started
+// is its choice; none, or an older one, means a day after this session started. A time sooner than a quarter hour or later
+// than a week from now is taken as that bound, so a typo neither spins sessions nor silences the company; the owner's words,
+// requests and tool events wake it sooner. Every time is the starter's own clock, never a file's.
+const nextMinMs = 15 * 60_000, nextDefaultMs = 24 * 3600_000, nextMaxMs = 7 * 24 * 3600_000;
+const recordOf = folder => join(folder, existsSync(join(folder, 'record')) ? 'record' : 'operations');
+async function chosenNext(folder, startedAt, now = Date.now()) {
+ const path = join(recordOf(folder), 'next-session');
+ let at = NaN;
+ try {
+  const info = await stat(path);
+  if (info.isFile() && info.size < 4096) at = Date.parse((await readFile(path, 'utf8')).trim().split('\n')[0]);
+ } catch {}
+ if (!(at > startedAt)) at = startedAt + nextDefaultMs;
+ return new Date(Math.min(Math.max(at, now + nextMinMs), now + nextMaxMs)).toISOString();
+}
 
 async function poolReadyAt(config) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
@@ -56,7 +71,8 @@ function failure(error) {
  return `${typeof error.code === 'string' ? error.code : error.name ?? 'unknown'}${at ? ` at ${at[1]}:${at[2]}` : ''}`;
 }
 
-// The starter reports only started and working: a finished or stopped report can mail the owner, and those are the agent's.
+// The starter reports into a setup session only before its agent starts (started), and otherwise only its own agent-limit
+// waiting: anything it wrote into a session after the agent began could land after the agent's own final report and hide it.
 async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
@@ -75,80 +91,81 @@ async function run(file) {
  const eventFile = join(dirname(file), 'starter-events.json');
  // The watch receipt: this process's own count of fulfilled polls per watch, so a timed preflight can attribute one to it.
  const watchFile = join(dirname(file), 'starter-watch.json');
+ // The installed harness identities completed passes ran on (install.mjs), apart from the snapshot an older starter rewrites.
+ const installFile = join(dirname(file), 'starter-install.json'), harnessIdentity = harnessWatch(config.harness);
+ let installs = await readInstalls(installFile);
  const receipt = { pid: process.pid, started_at: new Date().toISOString(), watches: {} };
  const available = new Map(), access = new Map();
  let apps, nextApps = 0, nextToolPoll = 0;
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
- // The fleet test computer can retry a closed door after a restart. Daily installs must not wake a manager for an unchanged door.
+ // Only immediate release intake retries a closed door after a restart: a daily install must not wake a manager for an unchanged door.
  if (immediateReleases && previous?.closedDoors) previous = { ...previous, closedDoors: [] };
- // worker holds passes/.lock (setup, manager pass, release); beside is a specialist wake under its own lock, so a tool's
- // event starts while a routine manager pass runs instead of queuing behind it.
- let worker, beside, health = previous?.health ?? {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
- let launcherRetryAt = 0, jobRetryAt = 0;
+ // worker holds passes/.lock (setup, manager session, release); beside is a manager session for tool events under its own
+ // lock, so a tool's event starts while another session runs instead of queuing behind it.
+ let worker, beside, health = previous?.health ?? {}, healthSeen = {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
+ let launcherRetryAt = 0;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
  const business = (tool, args, signal = stop.signal) => call(config, tool, args, signal);
- const report = (session, state, words) => business('session.report', ['--session', session, '--state', state, '--words', words]);
+ const report = (session, state, words, supersedes) => business('session.report', ['--session', session, '--state', state, '--words', words, ...supersedes !== undefined ? ['--supersedes', supersedes] : []]);
+ // Every setup start is marked, so the Business keeps one attempt: it names the newest unfinished setup session of a fresh handover
+ // or, with none, is the first start (''). There is no unguarded fallback and no resend. Any refusal or
+ // unknown outcome throws, so no agent runs under that name; the next turn starts a new name from a new handover.
+ const startSetupSession = (session, earlier) => report(session, 'started', 'Your background agent is starting setup.', earlier);
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
- // A pass acknowledges its own wake and every handover wake it was also named (one pass reads one current handover). A
+ // A session acknowledges its own wake and every handover wake it was also named (one session reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
- const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt, record }, paused = false) => {
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, startedAt, installed }, paused = false) => {
   if (next) {
-   if (kind === 'pass' && next.company) next.company.revision = (await toolBooks(record)).revision;
-   const progress = kind === 'setup' ? { ...next, firstManagementPending: true } : next;
+   // A finished setup leaves the first session to read what each tool saved; a manager session sets its next time.
+   const progress = kind === 'setup' ? { ...next, firstManagementPending: true }
+    : kind === 'pass' ? { ...next, nextWakeAt: await chosenNext(config.folder, startedAt) } : next;
    await saveProgress(paused ? { ...progress, paused: true } : progress);
   }
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
   if (pending.length !== events.pending.length) await saveEvents({ ...events, pending });
+  // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
+  if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
+   installs = acknowledge(installs, installed);
+   await save(installFile, installs).catch(() => console.error('The Business starter could not save its installation record.'));
+  }
  };
- // Keep the pass's input paired with the runbooks it left behind. No wake, result
- // or daily work is acknowledged until a pass actually succeeds.
- const rememberInterruption = async ({ kind, next, record, code }) => {
-  if (kind !== 'pass' || !previous?.company || code === busy || code === exhausted) return;
-  const { books, result } = next.company;
-  const { revision } = await toolBooks(record);
-  if (revision === next.company.revision && result === previous.company.result) return;
-  await saveProgress({ ...previous, interrupted: { books, revision, result } });
- };
+ // No wake is acknowledged and no next time set until a session actually succeeds.
  const stopWorker = async (paused = false) => {
   // Capture success before cancellation. A worker can handle TERM and exit zero.
   const running = [beside, worker].filter(Boolean).map(active => ({ active,
    finished: active.done && active.code === 0 && (active.event || active.toolEvents || active.kind === 'pass') }));
   for (const { active } of running) active.stop();
-  // Both end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
+  // All end within one grace period; their wakes are saved one at a time (each rewrites starter-events.json).
   for (const { active, finished } of running) {
    await active.completed;
-   // Stop or shutdown ended a filed job's pass: its one outcome is held, with no report, mail or retry.
-   if (active.kind === 'job') await endJob(config, active.job, paused ? 'stopped' : 'interrupted').catch(() => console.error('The Business starter could not hold its filed job.'));
    if (finished) {
     try { await finishPass(active, paused); }
     catch { console.error('The Business starter could not save its completed wake.'); return; }
-   } else await rememberInterruption(active);
-   if (active === beside) beside = undefined; else worker = undefined;
+   }
+   if (active === beside) beside = undefined; else if (active === worker) worker = undefined;
   }
  };
  const begin = (kind, work, fields = {}) => {
   const active = { ...work, ...fields, kind, startedAt: Date.now(), done: false, code: -1 };
-  work.completed.then(code => { active.code = code; active.done = true; });
+  work.completed.then(code => {
+   active.code = code;
+   active.done = true;
+  });
   return active;
  };
  const settle = async active => {
   const { kind, code, event } = active;
-  // A filed job records its own outcome. One that did not start (busy, waiting or refused) is looked at again later.
-  if (kind === 'job') { jobRetryAt = Date.now() + retryMs; return; }
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
-  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'specialist' || event)) {
-   await rememberInterruption(active);
-   retryAt = Date.now() + retryMs;
-  }
+  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
  };
  const noteRer = async () => {
   const manifest = await read(join(dirname(config.rer), '..', 'package.json'));
@@ -178,6 +195,8 @@ async function run(file) {
     return;
    }
    let readHandover = false;
+   // A setup is judged only from a read begun after its whole process group ended: every report the agent saw answered is in it.
+   const setupEnded = worker?.kind === 'setup' && worker.done;
    try {
     const handover = await business('read_handover');
     if (typeof handover?.stopped !== 'boolean') throw Error('Business returned an invalid handover.');
@@ -186,8 +205,6 @@ async function run(file) {
     pollDelay = pollMs;
     if (handover.stopped) {
      await stopWorker(true);
-     // Stop reaches a filed job's runner this starter did not start (a former starter's orphan) too.
-     if ((await jobStatus(config))?.some(job => job.state === 'dispatched' || job.stranded)) await reconcileJobs(config, true);
      if (previous && !previous.paused) {
       await saveProgress({ ...previous, paused: true }).catch(() => {
        console.error('The Business starter could not save its pause state.');
@@ -197,13 +214,17 @@ async function run(file) {
     }
     // A publisher's answer to a held release reaches the manager through the record it reads (wakes.mjs).
     const holds = immediateReleases && await read(join(config.folder, 'passes', 'release-dispositions.json'));
-    const record = join(config.folder, existsSync(join(config.folder, 'record')) ? 'record' : 'operations');
-    const intake = holds && await readText(join(record, 'manager-jobs.md'));
+    const intake = holds && await readText(join(recordOf(config.folder), 'manager-jobs.md'));
     const requested = queueRequests(handover, queueWakes(handover, events, immediateReleases));
     const queued = intake ? queueReleaseAnswers(intake, holds, requested) : requested;
     if (queued !== events) await saveEvents(queued);
     const sessions = Array.isArray(handover.sessions) ? handover.sessions : [];
     const setup = !previous && !sessions.some(row => row.session.startsWith('setup-') && row.state === 'finished');
+    // A setup whose starter was lost keeps the pass lock past its own end; with setup done it is let go here. A live holder
+    // (this starter's own setup among them) keeps its flock, so this lets go of nothing still running.
+    if (!setup && await releaseEndedSetup(config)) {
+     console.log(`${new Date().toISOString()} The Business starter (${process.pid}) released the pass lock of a setup that ended without its starter.`);
+    }
     if (Date.now() >= nextApps) {
      try {
       const listed = await business('installations.list');
@@ -236,13 +257,11 @@ async function run(file) {
      await settle(beside);
      beside = undefined;
     }
-    if (worker?.done) {
+    if (worker?.done && (worker.kind !== 'setup' || setupEnded)) {
      const { kind, session, code } = worker;
      if (kind === 'setup') {
       const state = sessions.find(row => row.session === session)?.state;
-      const reported = terminal.has(state);
-      if (!reported) await report(session, 'working', 'This setup session ended before its final report. Your background agent will start again shortly.');
-      if (reported && code === 0) await finishPass(worker);
+      if (terminal.has(state) && code === 0) await finishPass(worker);
       else if (code !== exhausted) retryAt = Date.now() + retryMs;
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
@@ -250,32 +269,12 @@ async function run(file) {
      } else {
       await settle(worker);
       worker = undefined;
-      // A job's effect is compared with a handover read after it ended.
-      if (kind === 'job') continue;
      }
-    }
-    // A filed job runs alone: it starts when nothing else runs, nothing new starts before it, and nothing starts
-    // beside it. One a former starter started keeps its window while that starter supervises it, and is then held.
-    // An unbound job (its binding gone or changed) never starts and holds nothing back, nor does one whose connection is
-    // at its limit until that resets.
-    // What a lost job runner left is settled by proof (manager-job.py release): a claim it took is held, never started
-    // later, and its locks are released so queued work resumes.
-    const jobs = await jobStatus(config);
-    if (worker?.kind === 'job') continue;
-    if (jobs?.some(job => job.state === 'dispatched' || job.stranded)) {
-     await reconcileJobs(config);
-     continue;
-    }
-    for (const job of jobs?.filter(job => job.state === 'terminal') ?? []) await settleJob(config, job, handover);
-    const armed = setup ? undefined : jobs?.find(job => job.state === 'armed' && !(job.limited_until * 1000 > Date.now()));
-    if (armed && Date.now() >= jobRetryAt) {
-     if (!worker && !beside) worker = begin('job', runJob(config, armed.id), { job: armed.id });
-     continue;
     }
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;
-    // The installer consumes a request after its attempt. A request left behind by a busy lock is still due.
+    // The installer consumes a request after its attempt. A request left behind by a busy lock or running specialists is still due.
     const asked = worker || beside ? null : await lstat(join(config.folder, 'work', 'rer-update')).catch(() => null);
     if (asked?.isFile()) {
      const unlock = await takeLock(config);
@@ -291,7 +290,10 @@ async function run(file) {
     if (setupDeferred) continue;
     if ((!worker || !beside) && Date.now() >= retryAt) {
      if (Date.now() >= nextHealth) {
-      if (apps) health = await watchTools(apps);
+      if (apps) {
+       health = await watchTools(apps);
+       healthSeen = observeHealth(healthSeen, health, new Date().toISOString());
+      }
       nextHealth = Date.now() + healthMs;
      }
      if (stop.signal.aborted) break;
@@ -317,47 +319,49 @@ async function run(file) {
       continue;
      }
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
-     if (!setup && !beside && toolEvents.length) beside = begin('specialist', runSpecialists(config, toolEvents), { toolEvents });
+     if (!setup && !beside && toolEvents.length) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
      if (worker) continue;
      // A finished setup can already be in the Business when a starter restarts before saving its local snapshot.
      const firstManagement = previous?.firstManagementPending || (!previous && !setup);
      const pending = events.pending.filter(row => row.reason !== 'tool_event' && (row.reason !== 'release' || (watchConfigured && !firstManagement)));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
-     // A chosen tool whose door the Business will not open for this computer yet (not paired) is the manager's to pair.
-     const { reasons, next, daily } = nextWork(await jobView(config, handover), health, previous, Date.now(), releasePending, Object.fromEntries(available), immediateReleases);
-     if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
-     const intakeDue = !immediateReleases && (daily || previous?.releaseIntakePending === true);
-     const watchDue = watchConfigured && Date.now() >= nextRelease;
-     // Company work can wake the manager between daily intakes without authorizing a launcher check.
-     const launcherDue = immediateReleases ? watchDue || pending.length > 0 || reasons.length > 0 : intakeDue;
-     const scope = !setup && await companyWork(config.folder, record, handover, apps, previous, next, reasons);
-     const ready = !setup && launcherDue && await launcherReady();
+     // Read before the stop check: a TERM during the walk starts nothing.
+     const installed = await harnessIdentity();
      if (stop.signal.aborted) break;
-     const event = pending.find(row => ready || !releaseWakes.has(row.reason));
-     const passReasons = ready ? reasons : reasons.filter(reason => reason !== catalogueRelease);
-     if (!ready && immediateReleases && previous) next.releases = previous.releases;
-     // Daily company work can finish on schedule. Keep release intake due until its own pass succeeds.
-     if (intakeDue && !ready) next.releaseIntakePending = true;
-     if (intakeDue && ready && !daily) passReasons.push('Daily tool release intake is due');
+     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending,
+      Object.fromEntries(available), immediateReleases, healthSeen);
+     if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
+     const watchDue = watchConfigured && Date.now() >= nextRelease;
+     const [event] = pending;
+     // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
+     if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
+     if (stop.signal.aborted) break;
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
-      const unlock = await takeLock(config);
-      if (unlock) {
+      const lock = await takeSetupLock(config);
+      if (lock) {
+       if (lock.takenOver) console.log(`${new Date().toISOString()} The Business starter (${process.pid}) took over the pass lock of a setup that ended without its starter.`);
        const session = 'setup-' + randomUUID();
-       try { await report(session, 'started', 'Your background agent is starting setup.'); } catch (error) { await unlock(); throw error; }
-       if (stop.signal.aborted) { await unlock(); break; }
-       worker = begin('setup', startSetup(config, session, reasons, unlock), { session, next });
+       const earlier = sessions.find(row => row.session.startsWith('setup-') && row.state !== 'finished')?.session ?? '';
+       try {
+        // A Business that did not keep the mark (one without supersedes) protects nothing, so no agent runs under it.
+        const kept = await startSetupSession(session, earlier);
+        if (kept?.supersedes !== earlier) throw Object.assign(Error('Business did not keep supersedes.'), { tool: 'session.report', code: 'supersedes_not_kept' });
+       } catch (error) { await lock.unlock(); throw error; }
+       if (stop.signal.aborted) { await lock.unlock(); break; }
+       // The first session follows a finished setup at once.
+       worker = begin('setup', startSetup(config, session, reasons, lock, earlier), { session, next, installed: installed.id });
       }
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
-     } else if (event || passReasons.length) {
-      // Every other queued owner answer or new work rides on this pass instead of waking one pass each.
+     } else if (event || reasons.length) {
+      // Every other queued owner answer or new work rides on this session instead of waking one each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, passReasons, event, also, daily || (intakeDue && ready), ready, scope), { event, also, next, record });
+      worker = begin('pass', runPass(config, reasons, event, also), { event, also, next, installed: installed.id });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
-      if (watchDue && ready) {
+      if (watchDue && await launcherReady()) {
        nextRelease = Date.now() + releaseMs;
        worker = begin('release', watchReleases(config));
       }

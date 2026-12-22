@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find verified releases and holds that are due for the daily pass or an immediate test-company pass.
+"""Find verified releases and holds that are due for the daily pass or an immediate-intake pass.
 
 A release counts when the publisher's signed notice verifies against the company's or site's publisher keys with the paired
 rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. A named run

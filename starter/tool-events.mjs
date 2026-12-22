@@ -89,14 +89,21 @@ async function spoolIssues(call) {
 }
 
 // A failed read carries a short reason for the watch receipt: where it stopped and the refusal code, never a message or payload.
-// `code` is the Business or door refusal the starter acts on (seed_token_unavailable, door_refused).
-const failed = (reason, cause, code = cause?.code) => Object.assign(Error('The tool watch could not read its paired door.'), { reason, code, ended: cause?.ended });
+// `code` is the Business or door refusal the starter acts on (seed_token_unavailable, door_refused). `reading` is which of
+// four the failure is, from the answer itself: the Business's own refusal says it, and a door that turns the bearer away
+// (HTTP 401 or 403) is access denied; a failure that says nothing is the service erroring or timing out.
+const failed = (reason, cause, code = cause?.code, reading = cause?.reading) => Object.assign(Error('The tool watch could not read its paired door.'),
+ { reason, code, reading, ended: cause?.ended });
+
+// A door's short bearer is kept per tool and scope set: the watch asks one scope, the scoreboard every scope the door declares.
+const scopesOf = source => source.scopes ?? [source.scope];
+const held = source => `${source.app} ${scopesOf(source).join(' ')}`;
 
 async function access(source, business, cache, signal) {
- const held = cache.get(source.app);
- if (held && held.until > Date.now()) return held;
- cache.delete(source.app);
- const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: [source.scope] })], signal)
+ const key = held(source), kept = cache.get(key);
+ if (kept && kept.until > Date.now()) return kept;
+ cache.delete(key);
+ const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: scopesOf(source) })], signal)
   .catch(error => { throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error); });
  let resource;
  try { resource = new URL(granted?.resource); } catch { throw failed('access:invalid'); }
@@ -106,30 +113,44 @@ async function access(source, business, cache, signal) {
  const life = Number.isSafeInteger(granted.expires_in) ? granted.expires_in * 1000 : 0;
  const entry = { url: resource.href, origin: resource.origin, installation_id: granted.installation_id, token: granted.access_token,
   until: Date.now() + life - toolPollMs };
- if (life > toolPollMs) cache.set(source.app, entry);
+ if (life > toolPollMs) cache.set(key, entry);
  return entry;
 }
 
-async function readTool(source, business, cache, signal) {
+// One paired door, opened with the company's own short bearer: rpc(method, params) answers a JSON-RPC result and
+// call(name, args) a tool's structured content.
+export async function openDoor(source, business, cache, signal) {
  const door = await access(source, business, cache, signal);
- const rows = await source.read(async (name, args) => {
+ const rpc = async (method, params, name = method) => {
   // The seed doors are stateless MCP. A redirect must never receive the bearer.
   const response = await fetch(door.url, {
    method: 'POST', redirect: 'error', signal,
    headers: { Authorization: `Bearer ${door.token}`, 'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream', Origin: door.origin, 'MCP-Protocol-Version': '2025-11-25' },
-   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   }).catch(() => { throw failed(signal.aborted ? 'timeout' : `${name}:network`); });
   if (!response.ok) {
-   cache.delete(source.app);
+   cache.delete(held(source));
    // A paired door that turns the company's own bearer away (no company policy has reached it yet) is the manager's to fix.
-   throw failed(`${name}:http-${response.status}`, undefined, response.status === 401 ? 'door_refused' : undefined);
+   throw failed(`${name}:http-${response.status}`, undefined, response.status === 401 ? 'door_refused' : undefined,
+    [401, 403].includes(response.status) ? 'access denied' : undefined);
   }
   const { result } = await response.json().catch(() => { throw failed(`${name}:not-json`); });
-  if (!result?.structuredContent || result.isError) { cache.delete(source.app); throw failed(`${name}:refused`); }
+  if (!result) { cache.delete(held(source)); throw failed(`${name}:refused`); }
+  return result;
+ };
+ const call = async (name, args) => {
+  const result = await rpc('tools/call', { name, arguments: args }, name);
+  if (!result.structuredContent || result.isError) { cache.delete(held(source)); throw failed(`${name}:refused`); }
   return result.structuredContent;
- }).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
- return { installation_id: door.installation_id, rows };
+ };
+ return { installation_id: door.installation_id, url: door.url, rpc, call };
+}
+
+async function readTool(source, business, cache, signal) {
+ const { installation_id, call } = await openDoor(source, business, cache, signal);
+ const rows = await source.read(call).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
+ return { installation_id, rows };
 }
 
 // Each settled result is { app, tool, readable, reason, code } plus the events it found.

@@ -251,7 +251,7 @@ def main(argv):
     # The company's temp folder, its TMPDIR, is ~/.rer-seal/<8 hex>: in this user's own home, never in the shared /private/tmp,
     # which clean-ups and the system's sweep empty. Sockets need a short path (sun_path holds 104 bytes, its NUL included):
     # rer's job supervisor socket name is 60 bytes and Chromium's singleton socket 54, so the folder stays under 43 bytes,
-    # and the company folder (~/.orchestrator/companies/setup-<8 hex>, 51 bytes) cannot hold it. main.mjs makes it again
+    # and a company folder is often longer than that already. main.mjs makes it again
     # before each turn if it goes, and ends for the service to start it here when its parent went too.
     account_fd = os.open(os.path.realpath(account), os.O_RDONLY | os.O_DIRECTORY)
     seals_fd = private_dir('.rer-seal', account_fd)

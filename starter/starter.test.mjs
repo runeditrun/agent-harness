@@ -5,107 +5,45 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { catalogueRelease, nextWork } from './wakes.mjs';
+import { chosenReason, firstReason, nextWork, observeHealth, unsetReason } from './wakes.mjs';
 import { publicAddress, watchTools } from './health.mjs';
 
-test('a quiet catalogue keeps its original checkpoint and notices the first owner detail after restart', () => {
- const now = Date.now();
- const suggested = { listing: 'lamp', reason: 'Publish status', replaces: 'Old Page', replaces_from: 'proposal' };
- const plain = { listing: 'uptime' };
- const wanted = [suggested, plain];
- const initial = nextWork({ wanted }, {}, null, now);
- assert.deepEqual(initial.reasons, ['First connection']);
- const saved = JSON.stringify(initial.next);
- assert.deepEqual(Object.keys(initial.next), ['wake', 'access', 'releases', 'choices', 'health', 'closedDoors', 'dailyAt', 'paused']);
- for (const immediate of [false, true]) {
-  const poll = (rows, cursor) => nextWork({ wanted: rows }, {}, JSON.parse(cursor), now + 1000, false, {}, immediate);
-  const quiet = poll([plain, suggested], saved);
-  assert.deepEqual(quiet.reasons, []);
-  assert.equal(JSON.stringify(quiet.next), saved);
-  for (const rows of [
-   [{ ...suggested, replaces_from: 'owner' }, plain],
-   [suggested, { ...plain, owner_workflow: 'Escalate outages' }],
-  ]) {
-   const changed = poll(rows, saved);
-   assert.deepEqual(changed.reasons, ['The Business’s tool choices changed']);
-   assert.equal(changed.next.choices, initial.next.choices);
-   assert.doesNotMatch(JSON.stringify(changed), /Old Page|Escalate|Publish status/);
-   const checkpoint = JSON.stringify(changed.next);
-   assert.deepEqual(poll(rows, checkpoint).reasons, []);
-   const cleared = poll(wanted, checkpoint);
-   assert.deepEqual(cleared.reasons, changed.reasons);
-   assert.equal(JSON.stringify(cleared.next), saved);
-  }
- }
-});
-
-test('outside project, source and keep edits each wake once without disclosing the choice', () => {
- const now = Date.now();
- const original = { words: 'Uptime Kuma', reason: 'Monitor uptime', replaces: 'Old Watch' };
- const baseline = { wanted: [original] };
- // Existing installations have the purpose digest but no outside identities.
- const installed = nextWork(baseline, {}, null, now).next;
- delete installed.outsideChoices;
- const upgraded = nextWork(baseline, {}, installed, now + 1000);
- assert.deepEqual(upgraded.reasons, []);
- assert.equal(upgraded.next.dailyAt, now);
- const saved = JSON.parse(JSON.stringify(upgraded.next));
- const source = 'https://github.example/checks';
- const linked = { ...original, source_url: source };
- for (const [from, to] of [
-  [original, { ...original, words: 'Gatus' }],
-  [original, { keep: original.words, reason: original.reason, replaces: original.replaces }],
-  [{ keep: 'Alpha' }, { keep: 'Beta' }], [linked, { ...linked, source_url: source + '-fork' }],
-  [original, { ...original, replaces: 'Other Watch' }],
- ]) {
-  const previous = from === original ? saved : nextWork({ wanted: [from] }, {}, null, now).next;
-  const work = nextWork({ wanted: [to] }, {}, previous, now + 2000, false, {}, true);
-  assert.equal(work.reasons.length, 1);
-  assert.equal(work.next.releases, previous.releases);
-  assert.ok(!work.reasons.includes(catalogueRelease));
-  assert.doesNotMatch(JSON.stringify(work), /Kuma|Gatus|Watch|Alpha|Beta|github|Monitor uptime/);
-  assert.deepEqual(nextWork({ wanted: [to] }, {}, work.next, now + 3000).reasons, []);
- }
- // A change detectable by the old digest still wakes on the first upgraded poll.
- assert.equal(nextWork({ wanted: [] }, {}, installed, now + 1000).reasons.length, 1);
-});
-
-test('choice identity ignores order, catalogue churn and report state but keeps each purpose with its tool', () => {
- const seed = { listing: 'lamp', version: 'before', source_revision: 'one', name: 'Lamp' };
- const check = { words: 'Gatus', reason: 'Monitor uptime' }, page = { words: 'Cachet', reason: 'Publish status' };
- const before = nextWork({ wanted: [seed, check, page] }, {}, null).next;
- const rolled = { ...seed, version: 'after', source_revision: 'two', name: 'Lamp Status', repository: 'changed',
-  run_url: 'https://example.test/new', release_signature: { signature: 'new' }, selection_held: true };
- const current = { wanted: [page, rolled, check], sessions: [{ session: 'manager', words: 'Checked', state: 'finished' }] };
- assert.deepEqual(nextWork(current, {}, before).reasons, []);
- assert.deepEqual(nextWork(current, {}, before, Date.now(), false, {}, true).reasons, [catalogueRelease]);
- const swapped = [rolled, { ...check, reason: page.reason }, { ...page, reason: check.reason }];
- const work = nextWork({ wanted: swapped }, {}, before);
- assert.equal(work.reasons.length, 1);
- assert.ok(!work.reasons.includes(catalogueRelease));
- assert.equal(work.next.choices, before.choices);
- assert.notEqual(work.next.outsideChoices, before.outsideChoices);
- assert.deepEqual(nextWork({ wanted: swapped }, {}, work.next).reasons, []);
-});
-
-test('due owner work, one health transition and a changed release each wake a pass once across restarts', () => {
- const now = Date.parse('2026-12-04T01:00:00Z');
+test('due owner work, one health transition and a changed release each wake a session once across restarts, and the manager chooses when it runs next', () => {
+ const now = Date.parse('2026-12-04T01:00:00Z'), iso = ms => new Date(ms).toISOString();
  const at = new Date(now + 30_000).toISOString();
  const tool = 'https://status.example/';
  const handover = { wake: [{ reason: 'Owner decided', at }], hand_off: [],
   wanted: [{ listing: 'status', version: '1.0.0', source_revision: 'one' }] };
  const start = nextWork(handover, { [tool]: true }, null, now);
  assert.deepEqual(start.reasons, ['First connection']);
- assert.deepEqual(nextWork(handover, { [tool]: true }, start.next, now + 29_000).reasons, []);
+ assert.deepEqual(nextWork(handover, { [tool]: true }, { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 29_000).reasons, []);
  const changed = { ...handover, wanted: [{ listing: 'status', version: '1.1.0', source_revision: 'two' }] };
- const woke = nextWork(changed, { [tool]: false }, start.next, now + 30_000, false, {}, true);
- assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed', 'Tool health changed at status.example']);
- const stored = JSON.parse(JSON.stringify(woke.next));
+ // The first failing probe is the onset the wake gives; a later unchanged probe keeps it.
+ const failedAt = new Date(now + 10_000).toISOString(), recoveredAt = new Date(now + 40_000).toISOString();
+ const failing = observeHealth(observeHealth({}, { [tool]: false }, failedAt), { [tool]: false }, at);
+ const woke = nextWork(changed, { [tool]: false }, { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 30_000, false, {}, true, failing);
+ assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed',
+  `Tool health changed at status.example (failed, seen since ${failedAt})`]);
+ // A session ran and chose its next one for two hours on.
+ const stored = { ...JSON.parse(JSON.stringify(woke.next)), nextWakeAt: iso(now + 7_200_000) };
  assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 60_000).reasons, []);
- assert.deepEqual(nextWork(changed, { [tool]: true }, stored, now + 60_000).reasons, ['Tool health changed at status.example']);
+ assert.deepEqual(nextWork(changed, { [tool]: true }, stored, now + 60_000, false, {}, false, observeHealth(failing, { [tool]: true }, recoveredAt)).reasons,
+  [`Tool health changed at status.example (recovered, seen since ${recoveredAt})`]);
  assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
- assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 86_400_000).reasons, ['Daily management pass']);
- assert.ok(nextWork(changed, {}, {}, now).reasons.includes('Daily management pass'));
+ // The chosen time wakes it, and keeps waking it until a session succeeds and moves it.
+ const due = nextWork(changed, { [tool]: false }, stored, now + 7_200_000);
+ assert.deepEqual(due.reasons, [chosenReason]);
+ assert.equal(due.next.nextWakeAt, iso(now + 7_200_000));
+ // A snapshot on this loop with no chosen time (a driver cleared it) is due at once.
+ assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, nextWakeAt: undefined }, now + 60_000).reasons, [unsetReason]);
+ // A snapshot from an earlier pack line has a session due at once.
+ const turnover = nextWork(changed, { [tool]: false }, { ...stored, loop: 'earlier', nextWakeAt: iso(now + 86_400_000), dailyAt: now }, now + 60_000);
+ assert.deepEqual([turnover.reasons, turnover.next.nextWakeAt, turnover.next.dailyAt], [[firstReason], iso(now + 60_000), undefined]);
+ // The owner's direction wakes it once.
+ const directed = { ...changed, standing_direction: { words: 'Focus on revenue.', revision: 2 } };
+ const told = nextWork(directed, { [tool]: false }, stored, now + 60_000);
+ assert.deepEqual(told.reasons, ['The owner’s standing direction changed: read standing_direction in read_handover and follow it from now']);
+ assert.deepEqual(nextWork(directed, { [tool]: false }, told.next, now + 90_000).reasons, []);
 });
 
 test('the unattended health check only reads public HTTPS without credentials or query values', async () => {
@@ -150,8 +88,8 @@ process.stdout.write(JSON.stringify(answers[tool] ?? { ok: true }));
  await until(() => readFile(join(root, 'agent-pid'), 'utf8').then(Boolean));
  const args = await readFile(join(root, 'agent-args'), 'utf8');
  // The prompt reaches the agent on stdin: argv is readable by every process of this user.
- assert.match(await readFile(join(root, 'agent-stdin'), 'utf8'), /The Business starter woke this pass: First connection/);
- assert.doesNotMatch(args, /woke this pass|First connection/);
+ assert.match(await readFile(join(root, 'agent-stdin'), 'utf8'), /What woke this session: First connection/);
+ assert.doesNotMatch(args, /woke this|First connection/);
  assert.match(args, /pass-guard\.py/);
  assert.ok((await stat(join(folder, 'passes', '.lock'))).isDirectory());
  const pid = Number(await readFile(join(root, 'agent-pid'), 'utf8'));

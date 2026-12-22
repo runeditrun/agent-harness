@@ -8,7 +8,9 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { businessFixture, rer } from './fixtures/business.mjs';
+import { harnessWatch } from './install.mjs';
 import { nextWork } from './wakes.mjs';
+import { running } from './fixtures/running.mjs';
 
 test('a joined starter runs a specialist beside a manager pass, stops both whole, resumes queued work once, and sees Disconnect while paused', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'joined-starter-'));
@@ -19,8 +21,12 @@ test('a joined starter runs a specialist beside a manager pass, stops both whole
  const specialist = { reason: 'tool_event', seat: 'status editor', kind: 'check_down', id: 'incident', subject: 'monitor', at };
  const handover = { wake: [event], sessions: [], wanted: [], hand_off: [] };
  const business = await businessFixture(t, root, handover);
- await write('starter-wakes.json', JSON.stringify(nextWork(handover, {}, null).next));
+ // A company already running on this loop, so the owner's answer wakes a watch.
+ const now = Date.now();
+ await write('starter-wakes.json', JSON.stringify(running(nextWork({ ...handover, wake: [] }, {}, null, now).next, now)));
  await write('starter-events.json', JSON.stringify({ seen: {}, pending: [specialist] }));
+ // This company already ran on this pack, so nothing here is a new installation.
+ await write('starter-install.json', JSON.stringify({ acknowledged: [(await harnessWatch(fileURLToPath(new URL('..', import.meta.url)))()).id] }));
 
  // Exercise run-pass.sh and its real lock. This company's pass workload runs a managed OS child before model startup.
  await write('pass.env', `printf '%s %s %s\\n' "$$" "$4" "$starter_wake" >> workers
@@ -60,17 +66,17 @@ exit 0
  const workers = async () => (await read('workers')).trim().split('\n');
  const polls = mode => business.calls.filter(row => row.mode === mode && row.tool === 'read_handover').length;
  // The tool event's specialist and the owner's answer start together, each under its own lock.
- const pidFiles = ['managed--specialist.pid', 'managed--wake.pid'];
+ const pidFiles = ['managed--beside.pid', 'managed--wake.pid'];
  for (const name of pidFiles) await until(() => read(name).then(text => Number(text) > 0));
  managed = await Promise.all(pidFiles.map(async name => Number(await read(name))));
  const first = (await workers()).sort(), leaders = first.map(line => Number(line.split(' ')[0]));
  assert.equal(first.length, 2);
- assert.ok(first.some(line => / --specialist .*"id":"incident"/.test(line)));
+ assert.ok(first.some(line => / --beside .*"id":"incident"/.test(line)));
  assert.ok(first.some(line => / --wake Business handover wake: .*owner_answer/.test(line)));
  for (const lock of locks) assert.ok((await stat(lock)).isDirectory());
  // The starter keeps checking while both run.
- const running = polls('running');
- await until(async () => polls('running') >= running + 2);
+ const polled = polls('running');
+ await until(async () => polls('running') >= polled + 2);
 
  business.mode = 'stopped';
  await until(async () => polls('stopped') >= 3);
@@ -90,7 +96,7 @@ exit 0
  await until(async () => polls('resumed') >= afterWork + 2);
  const runs = await workers(), again = runs.slice(2);
  assert.equal(runs.length, 4);
- assert.ok(again.some(line => / --specialist .*"id":"incident"/.test(line)));
+ assert.ok(again.some(line => / --beside .*"id":"incident"/.test(line)));
  assert.ok(again.some(line => / --wake Business resumed.*owner_answer/.test(line)));
  assert.equal((await json('starter-wakes.json')).paused, false);
  t.diagnostic(`Resume: starter ${service.pid}, one completed specialist retry and one manager pass, ${polls('resumed')} handovers.`);

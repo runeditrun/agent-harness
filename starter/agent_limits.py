@@ -168,17 +168,23 @@ def _claude_events(events, now):
 def _codex_events(events, now):
     before_work = True
     refused = None
+    thread = turn = False
     for event in events:
         tag = event.get("type")
         if tag in ("thread.started", "turn.started"):
             refused = None
+            thread, turn = True, turn or tag == "turn.started"
         elif tag == "error":
             refused = _codex_error(event, now)
         elif tag == "turn.failed":
             refused = _codex_error(event.get("error"), now)
         else:
-            # In particular, every item.started / completed can carry work or a tool call.
-            before_work = False
+            # In particular, every item.started / completed can carry work or a tool call. Only the CLI's own startup
+            # diagnostics, error items completed after the thread starts and before its first turn, precede any request.
+            item = event.get("item")
+            if not (thread and not turn and tag == "item.completed"
+                    and isinstance(item, dict) and item.get("type") == "error"):
+                before_work = False
             refused = None
     return (refused, before_work) if refused is not None else None
 
@@ -211,3 +217,44 @@ def usage_refusal(kind, log_path, now):
             return (_claude_events if kind == "claude" else _codex_events)(objects(), now)
     except (ValueError, OSError, RecursionError):
         return None
+
+
+def no_work(kind, log_path):
+    """Whether a failed CLI's log shows that no work started: no tool ran and no output was produced, so the same brief can
+    run again on another model without repeating anything. A plain diagnostic (an option or model the CLI refused) is no
+    work; any assistant output, tool call or tool result is work, as is a log that cannot be read."""
+    if kind not in ("claude", "codex"):
+        return False
+    try:
+        with Path(log_path).open(encoding="utf-8") as stream:
+            lines = [line.strip() for line in stream if line.strip()]
+    except OSError:
+        return False
+    for line in lines:
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            return False
+        if not isinstance(event, dict):
+            return False
+        tag = event.get("type")
+        if kind == "codex":
+            if tag in ("thread.started", "turn.started", "error", "turn.failed"):
+                continue
+            return False
+        if tag in ("system", "rate_limit_event"):
+            continue
+        if tag == "assistant" and event.get("error") and not event.get("parent_tool_use_id"):
+            message = event.get("message", {})
+            blocks = message.get("content", []) if isinstance(message, dict) else None
+            if isinstance(blocks, list) and all(isinstance(b, dict) and b.get("type") == "text" for b in blocks):
+                continue
+            return False
+        if tag == "result" and event.get("is_error") is True:
+            usage = event.get("usage", {})
+            if event.get("num_turns", 0) in (0, 1) and isinstance(usage, dict) and usage.get("output_tokens", 0) == 0:
+                continue
+        return False
+    return True

@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
+import { running } from './fixtures/running.mjs';
+
 
 test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, beside a running manager pass, and the manager for an unpaired door', { timeout: 65_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-tools-'));
@@ -23,7 +25,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  await mkdir(lock, { recursive: true });
  await mkdir(specialistLock);
- await json('starter-wakes.json', nextWork(baseline, {}, null).next);
+ await json('starter-wakes.json', running(nextWork(baseline, {}, null).next));
  await json('starter.json', {
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
   rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') },
@@ -84,18 +86,18 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  // A manager pass still holds passes/.lock: the specialist starts beside it, and the manager's own wake waits for it.
  await rmdir(specialistLock);
  start();
- await until(async () => (await readFile(prompts, 'utf8')).includes('Run one scheduled specialist pass'));
+ await until(async () => (await readFile(prompts, 'utf8')).includes('Tool events woke this session'));
  await until(async () => (await events()).pending.length === 0);
  await stat(lock);
- assert.doesNotMatch(await readFile(prompts, 'utf8'), /Run one scheduled manager pass/);
+ assert.doesNotMatch(await readFile(prompts, 'utf8'), /What woke this session/);
  await rmdir(lock);
- await until(async () => (await readFile(prompts, 'utf8')).includes('Run one scheduled manager pass'));
+ await until(async () => (await readFile(prompts, 'utf8')).includes('What woke this session'));
  const prompt = await readFile(prompts, 'utf8');
  assert.match(prompt, /"seat":"on-call responder","tool":"oncall","kind":"incident_opened","id":"incident-1","subject":"service-1"/);
  assert.match(prompt, /"kind":"incident_source_recovered","id":"incident-2"/);
  assert.match(prompt, /"seat":"triage engineer","tool":"spool","kind":"issue_new","id":"issue-1","subject":"web"/);
  assert.doesNotMatch(prompt, /private payload|edge-token|historical|"done"|issue-2/);
- assert.equal(prompt.split('Run one scheduled specialist pass').length, 2);
+ assert.equal(prompt.split('Tool events woke this session').length, 2);
  assert.match(prompt, /agent door is not paired, so its events cannot wake its specialist: uptime/);
 });
 
@@ -110,7 +112,7 @@ test('the watch receipt says why a watch waits, without the refusal text', { tim
   await rm(root, { recursive: true, force: true });
  });
  await mkdir(join(root, 'passes', '.lock'), { recursive: true });
- await json('starter-wakes.json', nextWork(baseline, {}, null).next);
+ await json('starter-wakes.json', running(nextWork(baseline, {}, null).next));
  await json('starter.json', {
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
   rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') }, env: { HOME: root, PATH: process.env.PATH },

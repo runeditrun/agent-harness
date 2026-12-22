@@ -1,8 +1,17 @@
-"""PreToolUse guard for a scheduled manager. It holds the owner's limits by what an input reaches: the files it names,
-the hosts it addresses, the programs and Business calls it runs. Denials log the rule and the redacted input."""
+"""PreToolUse guard for a scheduled session. It keeps the owner's limits that a command can break by itself:
+
+- secrets: the company's key store and its connection to the Business, this user's .env, private keys and sign-in files, and
+  another company's folder are not read or written;
+- Stop: nothing schedules work outside the starter, a signal reaches only this session's own children, and the pack and
+  the runner's files (which hold this guard and Stop) stay the runner's (under a sealed start the seal holds the pack,
+  launch/, ENV.sh, handover.json and sandbox/rer itself);
+- the owner's own acts: payments, provider sign-ins and approvals, passwords and new keys are prepared, never done here;
+- the company's own file of what is off limits: the names its company/excluded-sources.json keeps off limits are not reached,
+  and words to people go through the company's tools, where its signed policy applies, never straight to a sender's API.
+
+Everything else is allowed. Every refusal says what to do instead. It reads explicit inputs and is not a sandbox."""
 
 from datetime import datetime, timezone
-import fcntl
 import hashlib
 import json
 import os
@@ -11,64 +20,81 @@ import re
 import shlex
 import subprocess
 import sys
-import tempfile
-import unicodedata
 from urllib.parse import urlsplit
 
-# The hook runs in isolated mode. Only add this folder.
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from policy_revision import valid_binding
-from source_guard import OWNER, Sources, relay_fields
-from release_commands import release_mutations
-from shell_text import executed, sending_flags
+PACK = Path(__file__).resolve().parents[2]
+EXCLUDED = PACK / "company" / "excluded-sources.json"
+RUNNER_FILES = ("pack", "pass-policy.json", "handover.json", "pass.env", "ENV.sh", "launch", "sandbox/rer",
+                "release-watch.json", "passes/.lock", "passes/.specialist-lock", "passes/guard.log", "passes/routes.log",
+                ".rer", ".rer-home")  # the pack, and the company's rer with its pairing and starter settings
+# What the seal itself closes to writes (starter/seal.sb, "Closed again inside the company"). Under the seal these are left
+# to it: the guard reads a command's paths from the session's working folder and cannot follow its own `cd` or variables,
+# so its guess only refuses ordinary work there. An unsealed company keeps the guard's rule.
+SEALED = ("pack", ".rer", "handover.json", "ENV.sh", "launch", "sandbox/rer")
+SECRET_ENV = ("ORCH_CREDS_STORE", "ORCH_CREDS_ROUTES", "RER_BUSINESS_CREDENTIAL_DIR")
+# This user's own private keys and sign-in files, under their home. ssh and ssh-add may name a key: they use it, never print it.
+HOME_SECRETS = (".env", ".orchestrator", ".ssh", ".aws/credentials", ".netrc", ".config/gh/hosts.yml",
+                ".claude/.credentials.json", ".codex/auth.json")
+AGENT_SIGN_IN = (("CLAUDE_CONFIG_DIR", ".credentials.json"), ("CODEX_HOME", "auth.json"))
+KEY_USERS = {"ssh", "ssh-add"}
+KEYCHAIN_READ = re.compile(r"find-(?:generic|internet)-password|dump-keychain|export")
+WRITE_VERBS = {"rm", "rmdir", "mv", "touch", "truncate", "chmod", "chown", "tee", "mkdir", "unlink", "shred"}
+TARGET_VERBS = {"cp", "ln", "install", "rsync"}  # only the last operand is written
+SCHEDULERS = {"launchctl", "crontab", "at", "batch", "setsid", "pkill", "killall"}
+# Every command word is read as the shell would run it (shell_segments): `at`, `kill` or `sign-in` in quoted prose or in a
+# note's here-document is data, while sh -c, eval and ssh text, $(…) and `…` outside single
+# quotes, and a here-document a shell reads are commands.
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+MAILERS = {"sendmail", "mail", "mailx"}
+# Programs that show names and sizes, never a file's contents.
+NAMES_ONLY = {"ls", "find", "stat", "du", "test", "["}
+WRAPPERS = {"sudo", "env", "command", "builtin", "exec", "nohup", "time", "nice", "xargs", "timeout"}
+REDIRECT = re.compile(r"(?<![<>&\d])\d?>>?\|?\s*(?!&)('[^']+'|\"[^\"]+\"|[^\s;&|()<>]+)")
+SEGMENTS = re.compile(r"\|\||&&|[;|&\n()`]|\$\(")
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
+READ_TOOLS = {"Read", "Glob", "Grep", "NotebookRead"}
+SHELL_TOOLS = {"Bash", "exec_command", "Shell"}
 
+SECRET = ("key values stay in the key store: use a key through `rer business run --grant`, door-call.py or the tool's own "
+          "command, which read it for you")
+OTHER_COMPANY = "another company's folder is its own: work from this company's record, tools and Business"
+RUNNER = ("{} is the runner's: the starter and runner keep it. Read it if you need it; write your notes in the record, "
+          "your own skills and tools in its skills/ folder, and your files in work/")
+SCHEDULE = ("work that outlives this session goes in the record, and the time you want your next session in next-session, "
+            "where the starter runs it and Stop can end it; end your own processes by their exact PID")
+OFF_LIMITS = "{} is kept off limits by this company (pack/company/excluded-sources.json): use its replacement"
+RELAY_KEY = ("{0} is a relay source this company keeps off limits (pack/company/excluded-sources.json) outside its own work/ "
+             "folder: name your own copy by its full path, {1}/{0}/...")
+MAILER = "send words to people through the company's tool (its door) so the signed policy applies to them"
+OWNER_ACT = ("{} is the owner's own act (a payment, a provider sign-in or approval, a password or a new key): prepare everything, "
+             "then ask them for that one act")
+UNREADABLE = "the guard could not read this input: run it as a plain command, or write the script to work/ and run the file"
 
-# Mail and messages, judged on the programs and calls a line runs and the hosts it addresses, never on prose.
-MAIL = re.compile(
-    r"(?i)\b(?:mail\.sender(?:\.revoke)?|mail\.send|messages?\.send|conversations\.reply)\b"
-    r"|(?m:^)(?:mailx?|sendmail|alert-send\.sh|alert_send\.py)(?:\s|$)"
-    r"|(?m:^)rer\s+signin\b[^\n]*\s--mail\b"  # asks the tool to mail its owner; `rer signin` alone sends nothing
-)
-MAIL_HOST = re.compile(r"(?i)sendgrid|twilio|mailgun|mailchannels|postmark|(?:^|\.)resend\.com$")
-MAIL_PATH = re.compile(r"/api/(?:auth/)?(?:email-signin|request-sign-in|send-magic-link)\b")
-MAIL_CODE = re.compile(r"""(?m)^\s*(?:import|from)\s+smtplib\b|\brequire\(\s*['"](?:@sendgrid/|twilio|nodemailer|mailgun)""")
-OWNER_ACTION = re.compile(
-    r"(?i)\b(?:mail\.domain(?:\.\w+)?|billing\.(?:pay|subscribe|checkout))\b"
-    r"|\b(?:wrangler\s+)?(?:secret\s+(?:put|bulk|delete)|(?:api-)?token\s+create)\b"
-    r"|/zones/[^\s'\"/]+/(?:dns_records|workers/routes)|/workers/domains\b"
-    r"|/user/tokens\b|/accounts/[^\s'\"/]+/tokens\b"
-)
-DOMAIN = re.compile(r"(?i)cloudflare_dns_create|business[.\s]+domain[.\s]+(?:set|prove)")
-HTTP_MUTATION = re.compile(
-    r"(?i)(?:^|\s)(?:-[A-Za-z]*X\s*|--(?:request|method)(?:=|\s+))['\"]?(?:POST|PUT|PATCH|DELETE|CONNECT|TRACE)\b"
-    # curl's write flags are case-sensitive: -d -F -T -K write, -D -f -t -k only read.
-    r"|(?:^|\s)(?:-[a-zA-Z]*(?-i:[dFTK])\S*|--(?:data[\w-]*|form[\w-]*|json|upload-file|config|(?:post|body)-(?:data|file))\b)"
-)
-# A write flag counts only when the input runs a program that sends one: a brief's prose in code ("curl -d", "--json") does not.
-HTTP_CLIENT = re.compile(r"(?m)^(?:curl|wget|gh|xh)(?:\s|$)")
-# The relay sender a tool needs for its owner's sign-in mail: rer checks the destination and writes the settings to the named file,
-# and no message goes out. Any other form of mail.sender, and its revoke, stays refused.
-MAIL_SENDER = re.compile(r"\brer\s+business\s+call\s+mail\.sender(?![\w.])((?:[^;&|\n]|(?<=>)&(?=\d))*)")
-SENDER_OPTIONS = {"--tool", "--address", "--env-file"}
-SHELL_DELIMITERS = re.compile(r"[;&|\x60\n()]")
-SIGNAL = re.compile(r"(?m)^kill\s+([^\n]+)")
-ALWAYS_BLOCK = re.compile(r"(?m)^(?:pkill|killall|osascript|launchctl|crontab)(?:\s|$)")
-SECRET_NAMES = re.compile(r"\b(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\b")
-# Mask before JSON encoding. Quoted or escaped values inside a command can contain
-# whitespace and delimiters, so keep only the command prefix at a credential.
 CREDENTIAL = r"(?:token|secret|password|passwd|api[_-]?key|private[_-]?key|authorization|cookie|credential)"
-SENSITIVE = re.compile(CREDENTIAL, re.I)
-REDACT = re.compile(
-    rf"""(?i)\b(?:bearer|basic)\s+|\b[\w-]*{CREDENTIAL}[\w-]*[\\"']*\s*[=:]"""
-    rf"""|--[\w-]*{CREDENTIAL}[\w-]*\s+|(?<!\S)(?:-u\s*|--user[=\s]+)['"]?[\w.@-]+:|://[^/\s@]+@|-----BEGIN [^\n]*PRIVATE KEY"""
-)
+REDACT = re.compile(rf"(?i)\b(?:bearer|basic)\s+|\b[\w-]*{CREDENTIAL}[\w-]*[\\\"']*\s*[=:]|--[\w-]*{CREDENTIAL}[\w-]*\s+"
+                    r"|://[^/\s@]+@|-----BEGIN [^\n]*PRIVATE KEY")
 OPAQUE = re.compile(r"[A-Za-z0-9+/_=-]{40,}")
+# The owner's own acts, less `secret put`, an ordinary deploy step. Matched in command words and URLs, never in prose.
+OWNER_WORD = re.compile(r"(?i)\b(?:billing[._-](?:pay|subscribe|checkout)|payments?[._-](?:create|send|confirm)|password[._-](?:set|reset)"
+                        r"|(?:api[._-])?token[._-]create|decisions?[._-]approve)\b")
+SIGN_IN = {"disconnect", "login", "signin", "sign-in", "signup", "sign-up", "connect", "authorize", "approve"}
+SIGN_IN_TOOLS = {"wrangler", "cloudflare", "gh", "npm", "stripe", "vercel", "netlify", "firebase", "gcloud", "aws", "fly",
+                 "flyctl", "heroku", "supabase", "railway", "doctl", "az", "rer", "provider", "business"}
+OWNER_PATH = re.compile(r"(?i)/(?:tokens|payments?|charges|checkout|payment_intents)(?:[/?#.]|$)")
+SEND_PATH = re.compile(r"(?i)/(?:invitations?|invites?|messages?|emails?|mail|sms|send|notify|notifications?)(?:[/?#.]|$)")
+SENDER_KEYS = re.compile(r"\b(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\b")
+HTTP_CLIENTS = {"curl", "wget", "xh", "http", "https"}
+HTTP_WRITE = re.compile(r"^(?:-[A-Za-z]*X\S*|--request|--method)$|^-[a-zA-Z]*[dFTK]|^--(?:data[\w-]*|form[\w-]*|json|upload-file|post-data|post-file|body-data|body-file)\b")
+RELAY_CALL = re.compile(r"(?i)read[_-]?relay")
+
+
+def inside(path, root):
+    return path == root or root in path.parents
 
 
 def masked(value):
     if isinstance(value, dict):
-        return {masked(k): "<redacted>" if SENSITIVE.search(k) else masked(v) for k, v in value.items()}
+        return {k: "<redacted>" if re.search(CREDENTIAL, k, re.I) else masked(v) for k, v in value.items()}
     if isinstance(value, list):
         return [masked(v) for v in value]
     if isinstance(value, str):
@@ -78,418 +104,377 @@ def masked(value):
     return value
 
 
-REDIRECT = re.compile(r"(?<![<>])>>?\s*(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|]+))")
-FILE_VERBS = {"cp", "mv", "rm", "rmdir", "ln", "mkdir", "touch", "tee", "truncate", "chmod", "chown", "patch"}
-TREE_VERBS = {"mv", "rm", "rmdir", "rsync"}  # reading or listing a protected tree is the manager's own work
-WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "apply_patch"}
-READ_TOOLS = {"Read", "NotebookRead", "Grep", "read_file", "view"}
-SECRET_RULE = "use the company's credentials through rer and the starter; never read their contents"
-MESSAGE_TOOLS = re.compile(r"(?i)^(?:SendMessage|SendUserMessage|PushNotification|.*__(?:send|reply|publish)(?:_|$))")
-DECISION_FIELDS = {"kind", "class", "request_id", "words", "action", "because", "default"}
-DECISIONS_PER_DAY = 3
-SWITCHES = {"cutover", "tool.switch"}
-VENDOR_DOMAINS = {"pingdom.com", "pagerduty.com", "sentry.io", "zendesk.com", "sorryapp.com"}
-
-
-def switch_open(asked, key, day):
-    """Reserve even an uncertain submission today. Check older proposals on the paired Business."""
-    other = [name for name in asked if name.split(" ")[0] in SWITCHES and name != key]
-    if any(asked[name] == day for name in other):
-        return True
-    if not os.environ.get("RER_STARTER_RER"):
-        return bool(other)
+def words_of(text):
     try:
-        rer = [os.environ["RER_STARTER_NODE"], os.environ["RER_STARTER_RER"]]
-        result = subprocess.run([*rer, "business", "call", "decision.inventory", "--json"],
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=10, check=True)
-        needs = json.loads(result.stdout)["needs"]
-        return not isinstance(needs, list) or any(row["class"] in SWITCHES for row in needs)
-    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-        return True
-
-
-def valid_clarification(need):
-    # The platform checks that this computer holds the owner's working request.
-    if not all(isinstance(need.get(k), str) and need[k].strip() for k in DECISION_FIELDS):
-        return False
-    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", need["request_id"]):
-        return False
-    options = need.get("options")
-    if not isinstance(options, list) or not 2 <= len(options) <= 6:
-        return False
-    ids, labels = set(), {"decline"}
-    for option in options:
-        if not isinstance(option, dict) or set(option) != {"id", "label"}:
-            return False
-        key, label = option["id"], option["label"]
-        if not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", key) or key in ids:
-            return False
-        # Today measures labels in UTF-16 code units and compares their visible words.
-        if (not isinstance(label, str) or len(label.encode("utf-16-le")) > 2 * 100
-                or any(unicodedata.category(c) in {"Cc", "Cf"} for c in label)
-                or re.search(r"(?i)https?://|\bbearer\s+\S|\bcfat_", label)):
-            return False
-        # The saved pair must survive Today's whitespace folding and CLI JSON redaction exactly.
-        if label != " ".join(label.split()):
-            return False
-        if any(re.search(r"bz_[a-z]+_[A-Za-z0-9_-]+", value) for value in (key, label)):
-            return False
-        words = re.sub(r"[\W_]+", " ", unicodedata.normalize("NFKC", label).lower()).strip()
-        if not words or words in labels:
-            return False
-        ids.add(key)
-        labels.add(words)
-    return True
-
-
-def matches_domain(host, domains):
-    return any(host == domain or host.endswith("." + domain) for domain in domains)
-
-
-def inside(path, root):
-    return path == root or root in path.parents
-
-
-def shell_words(command):
-    try:
-        return shlex.split(command)
+        return shlex.split(text, comments=False)
     except ValueError:
-        return command.split()
+        return text.split()
 
 
-def hostname(url):
+def host_of(token):
+    text = token if "://" in token else ("//" + token if re.fullmatch(r"[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?", token) else "")
     try:
-        return (urlsplit(url).hostname or "").lower()
-    except ValueError:  # text such as a grep pattern "https://[^ ]*" is not an address
+        return (urlsplit(text).hostname or "").casefold().rstrip(".") if text else ""
+    except ValueError:
         return ""
 
 
-def own_child(pid, agent_pid):
-    while pid > 1:
-        if pid == agent_pid:
-            return False
+HEREDOC = re.compile(r"<<-?[ \t]*(['\"]?)(\w+)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.S)
+SUBSTITUTION = re.compile(r"\$\([^)]*\)?|`[^`]*`?")
+
+
+def bodies(match):
+    """A here-document's body is data, except what an unquoted one runs (its $(…) and `…`), or all of it when a shell on
+    its first line reads it (`bash <<EOF`, `cat <<EOF | sh`)."""
+    line = match.string[match.string.rfind("\n", 0, match.start()) + 1:match.start()] + match[0].split("\n", 1)[0]
+    if any(Path(w[0]).name in SHELLS for w in (unwrap(words_of(part.strip())) for part in SEGMENTS.split(line)) if w):
+        return match[0]
+    head = match[0][:match.start(3) - match.start(0)]
+    runs = "" if match[1] else "\n".join(SUBSTITUTION.findall(match[3]))
+    return head + runs + "\n" + match[2]
+
+
+def substitutions(text):
+    """The $(…) and `…` the shell runs in text: outside single quotes and not escaped."""
+    found, quote, i = [], "", 0
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and quote != "'":
+            i += 2
+            continue
+        if c in "'\"" and quote in ("", c):
+            quote = "" if quote else c
+        elif quote != "'" and c == "`":
+            end = i + 1
+            while end < len(text) and text[end] != "`":
+                end += 2 if text[end] == "\\" else 1
+            found.append(text[i + 1:end])
+            i = end
+        elif quote != "'" and text.startswith("$(", i):
+            depth, end = 1, i + 2
+            while end < len(text) and depth:
+                depth += {"(": 1, ")": -1}.get(text[end], 0)
+                end += 1
+            found.append(text[i + 2:end - (depth == 0)])
+            i = end - 1
+        i += 1
+    return found
+
+
+def shell_segments(command, depth=0):
+    """The commands the shell would run, quotes kept: split at ; & | ( ) and newlines outside quotes, and into $(…) and
+    `…` outside single quotes and the text sh -c, eval and ssh run; here-document bodies are data unless a shell reads
+    them. None if the quotes do not close."""
+    command = HEREDOC.sub(bodies, command)
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()\n")
+        lex.whitespace, lex.whitespace_split, lex.commenters = " \t\r", True, ""
+        tokens = list(lex)
+    except ValueError:
+        return None
+    segments, words = [], []
+    for token in tokens + [";"]:
+        if token == "$" or (token and set(token) <= set(";&|()\n")):
+            if words:
+                segments.append(words)
+            words = []
+            continue
+        words.append(token)
+    texts = substitutions(command)
+    for words in segments:
+        for i, word in enumerate(words[:-1]):  # sh -c, bash -lc, also after find -exec, xargs or nohup
+            if Path(word).name in SHELLS:
+                flag = next((j for j in range(i + 1, len(words) - 1) if re.fullmatch(r"-[a-z]*c[a-z]*", words[j])), None)
+                texts += [] if flag is None else [words[flag + 1]]
+        if (head := unwrap(words)) and Path(head[0]).name in ("eval", "ssh"):
+            key = "-i" if Path(head[0]).name == "ssh" else None  # the key ssh is told to use (-i FILE) is no command
+            texts.append(" ".join(w for before, w in zip(head, head[1:]) if key not in (before, w)))
+    for text in texts if depth < 3 else []:
+        inner = shell_segments(text, depth + 1)
+        if inner is None:
+            return None
+        segments += inner
+    return segments
+
+
+def unwrap(words):
+    """A command's words less its variable settings and wrappers (env, nohup, timeout N, xargs and the rest)."""
+    while words and (re.fullmatch(r"[A-Za-z_]\w*=.*", words[0]) or Path(words[0]).name in WRAPPERS):
+        wrapper, words = Path(words[0]).name, words[1:]
+        while words and words[0].startswith("-"):
+            words = words[1:]
+        if wrapper == "timeout" and words:
+            words = words[1:]
+    return words
+
+
+def ancestors():
+    """This hook's parent processes: the agent, run-agent.sh, run-pass.sh and the starter above them."""
+    pids, pid = set(), os.getppid()
+    for _ in range(12):
+        if pid <= 1:
+            break
+        pids.add(pid)
         try:
-            pid = int(subprocess.check_output(
-                ["ps", "-o", "ppid=", "-p", str(pid)], stderr=subprocess.DEVNULL, text=True
-            ).strip())
-        except (ValueError, OSError, subprocess.CalledProcessError):
+            pid = int(subprocess.check_output(["ps", "-o", "ppid=", "-p", str(pid)], text=True,
+                                              stderr=subprocess.DEVNULL).strip())
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            break
+    runner = os.environ.get("MANAGER_RUNNER_PID", "")
+    if runner.isdecimal():
+        pids.add(int(runner))
+    return pids
+
+
+def own_child(pid, runner):
+    """Whether pid descends from the session's runner (stop only your own children, by PID)."""
+    for _ in range(64):
+        try:
+            pid = int(subprocess.check_output(["ps", "-o", "ppid=", "-p", str(pid)], text=True,
+                                              stderr=subprocess.DEVNULL).strip())
+        except (OSError, ValueError, subprocess.CalledProcessError):
             return False
-        if pid == agent_pid:
+        if pid == runner:
             return True
+        if pid <= 1:
+            return False
     return False
 
 
 class Guard:
     def __init__(self, company, record, session):
-        self.company = company
-        self.record = record
+        self.company = Path(company).resolve()
+        self.record = Path(record).resolve()
         self.session = session
-        self.settings = company / "pass-policy.json"
-        self.config = json.loads(self.settings.read_text()) if self.settings.exists() else {}
-        self.sources = Sources(company, self.config)
+        policy = self.company / "pass-policy.json"
+        config = json.loads(policy.read_text()) if policy.is_file() else {}
+        excluded = json.loads(EXCLUDED.read_text()) if EXCLUDED.is_file() else {}
+        fold = lambda values: [str(v).strip().casefold() for v in values or [] if str(v).strip()]
+        self.hosts = fold(excluded.get("hosts"))
+        # relay_keys and relay_paths select what the Business read relay reads. A relay path keeps its path meaning here
+        # (its components, wherever they appear); a relay key is matched in a read_relay call, an address and a path, except
+        # a path inside the company's own work/ folder, where it only names the company's own copy.
+        self.relay_paths = [p.strip("/") for p in fold(excluded.get("relay_paths")) if p.strip("/")]
+        self.relay_keys = fold(excluded.get("relay_keys"))
+        self.names = fold(excluded.get("paths")) + fold(excluded.get("literals")) + self.relay_paths
+        # The company's doors: the launcher's write hosts (pass-policy.json), where the signed policy is applied to a send.
+        self.doors = fold(config.get("write_hosts"))
+        self.work = (self.company / "work").resolve()
+        self.secrets = [self.company / "creds", self.company / "pass.env", self.company / "ENV.sh",
+                        self.company / ".rer-home/business"]  # where a desktop company's rer keeps its credential and tokens
+        self.secrets += [Path(os.environ[k]) for k in SECRET_ENV if os.environ.get(k)]
+        self.secrets = [p.resolve() for p in self.secrets]
+        home = Path.home()
+        self.home_secrets = [home / name for name in HOME_SECRETS]
+        self.home_secrets += [Path(os.environ[key]) / name for key, name in AGENT_SIGN_IN if os.environ.get(key)]
+        self.home_secrets = [p.resolve() for p in self.home_secrets]
+        self.sealed = os.environ.get("STARTER_SEALED") == "1"
 
-    def roll(self, command, cwd, context):
-        selections = re.findall(r"(?:^|\s)MANAGER_ROLL=([A-Za-z0-9_-]+)(?=\s|$)", command)
-        if len(selections) != 1:
-            return "identify the tool with MANAGER_ROLL and record its restore point before deploying"
-        tool = selections[0]
-        tools = self.config.get("tools", {})
-        if tools and tool not in tools:
-            return "use the tool id in the company policy"
-        entry = tools.get(tool, {})
-        location = f"{cwd} {context}".lower()
-        for other, config in tools.items():
-            if other != tool and any(ref.lower() in location for ref in config.get("references", [])):
-                return "deploy one tool and use its own restore point"
-        for marker in entry.get("move_markers", []):
-            path = Path(marker)
-            if not path.is_absolute():
-                path = self.company / path
-            try:
-                lines = path.read_text().splitlines()
-            except FileNotFoundError:
+    # Paths
+    def resolve(self, value, cwd):
+        value = os.path.expandvars(os.path.expanduser(value.lstrip("@")))
+        return (cwd / value).resolve() if value else cwd
+
+    def secret_or_foreign(self, path):
+        if any(inside(path, s) for s in self.secrets):
+            return SECRET
+        if inside(path, self.company):
+            return None
+        if any(inside(path, s) for s in self.home_secrets):
+            return SECRET
+        parent = self.company.parent
+        if inside(path, parent) and path != parent:
+            sibling = parent / path.relative_to(parent).parts[0]
+            if any((sibling / name).exists() for name in ("handover.json", "pass-policy.json", ".rer-home/business")):
+                return OTHER_COMPANY
+        return None
+
+    def written(self, path):
+        if rule := self.secret_or_foreign(path):
+            return rule
+        if inside(path, PACK) and not self.sealed:
+            return RUNNER.format("the pack")
+        for name in RUNNER_FILES:
+            if self.sealed and name in SEALED:
                 continue
-            if not lines or not lines[-1].startswith("end "):
-                return "the tool has an active data move"
-        book = self.record / entry.get("runbook", f"tools/{tool}.md")
-        marker = f"Manager restore point {self.session}: "
-        entries = [line[len(marker):].split(";", 2) for line in book.read_text().splitlines()
-                   if line.startswith(marker)] if book.is_file() else []
-        if not entries or len(entries[-1]) != 3 or not all(part.strip() for part in entries[-1]):
-            return "record the running version, state restore point and undo in the runbook before deploying"
-        if SECRET_NAMES.search(command):
-            return "keep Twilio and SendGrid bindings out of the roll"
-        for m in re.finditer(r"--env-file(?:=|\s+)([^\s;&|)]+)", command):
-            value = m[1].strip("'\"")
-            if value.startswith("$"):
-                return "give the deploy's env file as a literal path for the binding check"
-            path = cwd / value
-            if not path.is_file():
-                return "use an absolute, existing deploy env file"
-            if re.search(r"(?m)^\s*(?:export\s+)?(?:TWILIO_[A-Z0-9_]+|SENDGRID_API_KEY)\s*=", path.read_text()):
-                return "keep Twilio and SendGrid bindings out of the deploy env file"
+            if inside(path, (self.company / name).resolve()):
+                return RUNNER.format(name)
+        passes = self.company / "passes"
+        if path.parent == passes and path.name.startswith(".tool-"):
+            return RUNNER.format("passes/.tool-*")
         return None
 
-    def mail_sender(self, tail, cwd):
-        """One tool's relay sender, in the one form that names a tool, its address and a private file for the settings."""
-        if self.config.get("mail_sender") is False:
-            return "this company's policy keeps relay senders for its set-up session"
-        words = shell_words(tail)
-        given, index = {}, 0
-        while index < len(words):
-            word = words[index]
-            key, equals, value = word.partition("=")
-            if re.fullmatch(r"\d?>&\d|2>/dev/null|--json", word):
-                index += 1
-            elif key in SENDER_OPTIONS and key not in given and (equals or index + 1 < len(words)):
-                given[key] = value if equals else words[index + 1]
-                index += 1 if equals else 2
-            else:
-                return "ask for a relay sender with --tool NAME --address URL --env-file FILE, nothing more"
-        if set(given) != SENDER_OPTIONS:
-            return "ask for a relay sender with --tool NAME --address URL --env-file FILE, nothing more"
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,40}", given["--tool"]) or not re.fullmatch(r"https://[^\s/@?#]+(?:/\S*)?", given["--address"]):
-            return "name the tool and its https address for the relay sender"
-        target = given["--env-file"]
-        if "$" in target or not Path(target).is_absolute():
-            return "give the relay sender's settings file as a literal absolute path"
-        if self.protected(target, cwd) or not inside(Path(target).resolve(), self.company.resolve()):
-            return "keep the relay sender's settings in a private file in the company folder"
+    # Names the company keeps off limits
+    def off_limits(self, text, cwd, relay=False):
+        """A host, or a name inside a path or address. Prose that mentions a source is never matched. In a read_relay call
+        (`relay`, or the word in text) every word is matched against the relay's keys and paths. A relay key in a path
+        inside the company's own work/, read both from cwd and from the company folder, names the company's own copy."""
+        relay = bool(self.relay_keys or self.relay_paths) and (relay or bool(RELAY_CALL.search(text)))
+        for raw in re.findall(r"[^\s'\"`<>|;&()]+", text):
+            token = raw.casefold()
+            host = host_of(token)
+            if host and any(host == h or host.endswith("." + h) for h in self.hosts):
+                return OFF_LIMITS.format(host)
+            if relay and (word := set(re.split(r"[/?#&=:,\\{}\[\]]", token)) & set(self.relay_keys + self.relay_paths)):
+                return OFF_LIMITS.format(min(word))
+            if "/" not in token and not host:
+                continue
+            parts = [p for p in re.split(r"[/?#&=]", token) if p]
+            for name in self.names + self.relay_keys:
+                if ("/" in name or "." in name) and name in token or name in parts:
+                    if name not in self.names and not host:
+                        if all(inside(self.resolve(raw, at), self.work) for at in (cwd, self.company)):
+                            continue
+                        return RELAY_KEY.format(name, self.work)
+                    return OFF_LIMITS.format(name)
         return None
 
-    def decision(self, report, cwd):
-        """A scheduled report may carry one Today decision, never another kind of need."""
-        words = shell_words(report)
-        values = [w[len("--need="):] if w.startswith("--need=") else words[i + 1]
-                  for i, w in enumerate(words) if (w == "--need" and i + 1 < len(words)) or w.startswith("--need=")]
-        if len(values) != 1:
-            return "give one Today decision as --need @file"
-        try:
-            text = values[0]
-            if text.startswith("@"):
-                text = (cwd / Path(os.path.expanduser(text[1:]))).read_text()
-            need = json.loads(text)
-        except (OSError, ValueError):
-            return "write the decision's JSON file first, then report it with --need @file in its own command"
-        fields = DECISION_FIELDS
-        if isinstance(need, dict) and need.get("class") == "cutover":
-            fields = fields | {"plan"}
-        elif isinstance(need, dict) and need.get("class") == "request.clarification":
-            if not valid_clarification(need):
-                return "give the original request UUID, a complete decision and two to six distinct, plain choices"
-            fields = fields | {"options"}
-        elif isinstance(need, dict) and need.get("class") == "policy_revision":
-            if not valid_binding(need.get("policy_revision")):
-                return "bind the complete proposed policy to its Business, owner, current base and document digest"
-            if not all(isinstance(need.get(field), str) and need[field].strip()
-                       for field in ("words", "action", "because", "default")):
-                return "give the policy question, action, reason and recommended answer"
-            fields = fields | {"policy_revision"}
-        if not (isinstance(need, dict) and need.get("kind") == "decision" and set(need) <= fields
-                and isinstance(need.get("class"), str) and isinstance(need.get("request_id"), str)
-                and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,79}", need["request_id"])):
-            return "a scheduled pass asks only Today decisions with a class and a stable request_id"
-        # pass-policy.json "held_decisions": decision classes or request ids the company holds back from Today.
-        held = self.config.get("held_decisions", [])
-        if not isinstance(held, list) or {need["class"], need["request_id"]} & set(held):
-            return "the company holds this decision; keep it in the record until the hold is lifted"
-        ledger = self.company / "passes/today-asks.json"
-        key, day = need["class"] + " " + need["request_id"], datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        # Reserve the decision before submission, even if the manager loses the reply.
-        with (self.company / "passes/today-asks.lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            asked = json.loads(ledger.read_text()) if ledger.exists() else {}
-            if need["class"] in SWITCHES and switch_open(asked, key, day):
-                return "confirm Today has no pending switch and settle the prior proposal first"
-            if key not in asked:
-                if sum(1 for first in asked.values() if first == day) >= DECISIONS_PER_DAY:
-                    return f"at most {DECISIONS_PER_DAY} new Today decisions a day; keep the rest in the record for tomorrow"
-                asked[key] = day
-                with tempfile.NamedTemporaryFile(mode="w", dir=ledger.parent, delete=False) as staged:
-                    json.dump(asked, staged, indent=1, sort_keys=True)
-                os.replace(staged.name, ledger)
+    # Shell commands
+    def command(self, command, cwd):
+        command = command.replace("\\\n", " ")
+        if rule := self.off_limits(command, cwd):
+            return rule
+        if re.search(r"\bsmtplib\b|\bsmtps?://", command) or SENDER_KEYS.search(command):
+            return MAILER
+        for target in REDIRECT.findall(command):
+            target = target.strip("'\"")
+            if target.startswith("/dev/"):
+                continue
+            if rule := self.written(self.resolve(target, cwd)):
+                return rule
+        segments = shell_segments(command)
+        for words in segments if segments is not None else [words_of(t.strip()) for t in SEGMENTS.split(command)]:
+            words = unwrap(words)
+            if words and Path(words[0]).name == "rer" and "run" in words and "--" in words:
+                words = words[words.index("--") + 1:]  # `rer business run --grant <id> -- <command>`: the command is checked
+            if not words:
+                continue
+            verb, args = Path(words[0]).name, words[1:]
+            operands = [a for a in args if not a.startswith("-")]
+            if verb in SCHEDULERS:
+                return SCHEDULE
+            if verb == "kill" and (rule := self.signal(args)):
+                return rule
+            if verb in MAILERS:
+                return MAILER
+            if rule := self.owner_act(verb, words):
+                return rule
+            if verb in HTTP_CLIENTS and (rule := self.http_write(args)):
+                return rule
+            if verb == "security" and any(KEYCHAIN_READ.fullmatch(a) for a in args):
+                return SECRET
+            names_only = verb in KEY_USERS or verb in NAMES_ONLY and not {"-exec", "-execdir", "-ok", "-okdir", "-fprint"} & set(args)
+            for word in [] if names_only else args:
+                for part in [word, *word.split("=", 1)[1:]]:
+                    if "/" in part or part.startswith((".", "~", "$")) or part in ("creds", ".env", "pass.env", "ENV.sh"):
+                        if rule := self.secret_or_foreign(self.resolve(part, cwd)):
+                            return rule
+            changed = operands if verb in WRITE_VERBS else operands[-1:] if verb in TARGET_VERBS and len(operands) > 1 else []
+            if verb == "sed" and any(a.startswith("-i") or a == "--in-place" for a in args):
+                changed = operands[1:]
+            if verb == "git" and args[:1] in (["rm"], ["mv"]):
+                changed = operands[1:]
+            for operand in changed:
+                if rule := self.written(self.resolve(operand, cwd)):
+                    return rule
         return None
 
-    def protected(self, value, cwd):
-        path = (cwd / Path(os.path.expanduser(os.path.expandvars(value)))).resolve()
-        paths = [self.settings, self.company / "pass.env", self.company / "release-watch.json",
-                 self.company / "pack", self.company / "passes/.lock", self.company / "passes/.specialist-lock",
-                 self.company / "passes/company-work.json", self.company / "passes/domain-work.json",
-                 self.company / "passes/today-asks.json", self.company / "passes/today-asks.lock",
-                 self.company / "passes/jobs",
-                 Path(__file__).resolve().parent.parent.parent]
-        if path.parent == self.company / "passes" and path.name.endswith(".plan.json") and not self.session.startswith("manager-"):
-            return True
-        if self.session.startswith("helper-") or os.environ.get("RER_RELEASE_LAUNCHER_READY") == "no":
-            paths.append(self.company / "work/rer-update")
-        paths += [Path(p).expanduser() for p in self.config.get("protected_paths", [])]
-        anchors = self.config.get("publisher_anchors")
-        if isinstance(anchors, str) and anchors:
-            paths.append(self.company / anchors)
-        shared_host = Path.home() / ".orchestrator"
-        return (path.parent == self.company / "passes" and path.name.startswith(".tool-")
-                or inside(path, shared_host) and not inside(path, self.company)
-                or any(inside(path, p.resolve()) for p in paths))
+    @staticmethod
+    def owner_act(verb, words):
+        """A Business or door call named for a payment, password, new key or approval, or a provider sign-in (`wrangler login`, `gh auth login`,
+        `rer connect`). `rer signin` opens the manager's own session in its company's deployed tool and stays allowed."""
+        for named in [b for a, b in zip(words, words[1:]) if a in ("call", "rpc")]:  # a Business or door call's name
+            if found := OWNER_WORD.search(named):
+                return OWNER_ACT.format(found[0])
+        if verb in SIGN_IN_TOOLS or verb in ("npx", "pnpm", "bunx") and words[1:2] and Path(words[1]).name in SIGN_IN_TOOLS:
+            tool = verb if verb in SIGN_IN_TOOLS else Path(words[1]).name
+            said = {w.casefold() for w in words[1:] if not w.startswith("-")} & SIGN_IN
+            if said and not (tool == "rer" and said <= {"signin"}):
+                return OWNER_ACT.format(f"{tool} {sorted(said)[0]}")
+        return None
 
-    def command(self, command, cwd, *, shell=True, domain_step=None, acts=None):
-        # Rules judge what the shell will run: text only written to a file or searched for is blanked first.
-        compact = executed(command.replace("\\\n", ""))
-        if shell:
-            # `acts`: one line per program the input runs, its words without prose; paths and addresses are judged in full.
-            acts, barred, secret = self.sources.runs(compact, cwd)
-            if secret:
-                return SECRET_RULE
+    def http_write(self, args):
+        """An HTTP write that pays or creates a key, or sends words to people anywhere but one of the company's doors."""
+        if not any(HTTP_WRITE.match(a) for a in args):
+            return None
+        for url in [a for a in args if "://" in a]:
+            parts = urlsplit(url)
+            host = (parts.hostname or "").casefold().rstrip(".")
+            if OWNER_PATH.search(parts.path):
+                return OWNER_ACT.format(f"{host}{parts.path}")
+            if SEND_PATH.search(parts.path) and host not in self.doors:
+                return MAILER
+        return None
+
+    @staticmethod
+    def signal(args):
+        """kill [-SIG | -s SIG] [--] PID...: only this session's own children (MANAGER_RUNNER_PID's descendants); a process
+        group, PID 0 or 1, a process running this session or any other process is refused."""
+        if args[:1] == ["-s"]:
+            signal, args = args[1:2], args[2:]
+        elif args[:1] and args[0].startswith("-") and args[0] != "--":
+            signal, args = [args[0][1:]], args[1:]
         else:
-            barred = self.sources.denied(compact, cwd) or self.sources.barred_words([acts])
-        if barred:
-            return "use only this Business and its permitted sources"
-        if re.search(r"(?m)^(?:rer_update\.py|release-watch\.py\b.*--daily-intake)\b", acts):
-            return "the starter owns launcher checks and daily intake"
-        # Only the locked runner can supply a stage. Hook JSON and shell input
-        # never select the stage, grant or command, even for a manager.
-        if DOMAIN.search(acts) or domain_step is not None:
-            from managed_domain import allowed
-            if not allowed(self.session, command, domain_step):
-                return "leave managed domain work to the scheduled manager plan"
-        if OWNER.search(acts):
-            return "leave sign-in, approvals, notifications and live switches to the owner"
-        if self.session.startswith("helper-") and (
-                re.search(r"\b(?:session\.report|request\.reply|account\.post)\b", acts)
-                or re.search(r"(?m)^(?:cutover|long-run|release-watch)\.py\b", acts)):
-            return "hand the result to the manager and keep the work inside this tool step"
-        if self.session.startswith("specialist-") and re.search(
-                r"\brequest\.reply\b|\bsession\.report\b[^\n]*--(?:need|withdraw|tools|choice[-_]statuses)\b", acts):
-            return "only the manager reports inventory, requests and decisions"
-        sending = sending_flags(compact)
-        for match in MAIL_SENDER.finditer(compact):
-            if rule := self.mail_sender(match[1], cwd):
-                return rule
-        urls = re.findall(r"https?://[^\s'\"<>`]+", compact)
-        domains = [hostname(url) for url in urls]
-        if (MESSAGE_TOOLS.search(acts) or MAIL.search(MAIL_SENDER.sub(" ", acts)) or MAIL_CODE.search(compact)
-                or any(MAIL_HOST.search(host) or MAIL_PATH.search(url) for host, url in zip(domains, urls))
-                or re.search(r"(?i)\bsmtps?://", compact)):
-            return "scheduled passes do not send messages or mail"
-        # The same restrictions apply through the paired Node entry point and the rer command on PATH.
-        reports = re.findall(r"""\bbusiness\s+call\s+['"]?session\.report\b['"]?([^;&|\n]*)""", compact)
-        for report in reports:
-            if re.fullmatch(r"\s+(?:--help|-h)(?:\s+2?>[^\s]*)?\s*", report):
-                continue
-            states = re.findall(r"--state(?:[= 	]+)['\"]?([\w$-]+)", report)
-            if states not in (["started"], ["working"]) or re.search(r"--(?:sign[-_]in|args(?:[-_]file)?|input)\b", report):
-                return "use a started or working Business report without sign-in"
-            if re.search(r"--need\b", report) and (rule := self.decision(report, cwd)):
-                return rule
-        if "session.report" in compact and re.search(r"\b(?:curl|wget)\b", compact) and HTTP_MUTATION.search(sending):
-            return "submit the scheduled report through rer business call so its state can be checked"
-        if re.search(r"\bbusiness\s+mcp\b|(?m:^)(?:company_work|managed_domain)\.py\b", acts):
-            return "use named rer business calls so the mail guard can check the tool"
-        if ALWAYS_BLOCK.search(acts):
-            return "keep the host's jobs and scheduler outside the pass"
-        for match in SIGNAL.finditer(acts):
-            words = shell_words(match[1])
-            if "-0" in words or words[:2] == ["-s", "0"]:  # a liveness check sends no signal
-                continue
-            pids = [w for w in words if not re.fullmatch(r"-(?:s|TERM|KILL|INT|HUP|[0-9]+)|TERM|KILL|INT|HUP|--", w)]
-            agent_pid = int(os.environ.get("MANAGER_RUNNER_PID", "0"))
-            if not pids or not all(pid.isdecimal() and own_child(int(pid), agent_pid) for pid in pids):
-                return "signal only a verified exact PID belonging to this pass"
-        old_service = any(matches_domain(host, VENDOR_DOMAINS | set(self.config.get("read_only_hosts", []))) for host in domains)
-        http_write = bool(HTTP_MUTATION.search(sending)) and bool(HTTP_CLIENT.search(acts))
-        if old_service and http_write:
-            return "old tools are GET or HEAD only"
-        if OWNER_ACTION.search(acts) and (not urls or http_write):
-            return "move a live name only with skills/cut-over; leave provider keys and payments to the owner"
-        if re.search(r"(?m)^(?:git\s+(?:-C\s+\S+\s+)?push|gh\s+(?:repo\s+create|release\s+(?:create|upload))|scp|sftp)\b", acts):
-            return "keep the company's material in its folder and its existing hosting account"
-        if re.search(r"(?m)^(?:rer|curl|wget)\b|\bbusiness\s+call\b", acts) and re.search(
-            r"(?i)(?:\b(?:invite|notify|send[-_](?:email|sms|message)|password\.(?:set|reset))\b|/(?:invitations|messages|send|notify)(?:/|\s|$))",
-            acts,
-        ) and (not urls or http_write):
-            return "do not invite, notify, message or change a password"
-        if http_write and set(domains) - set(self.config.get("write_hosts", [])) and self.config.get("write_hosts"):
-            return "send application writes only to the company or its approved hosting account"
-        for match in REDIRECT.finditer(compact):
-            if self.protected(next(v for v in match.groups() if v is not None), cwd):
-                return "the runner, policy and host owner files are protected"
-        for segment in SHELL_DELIMITERS.split(compact):
-            words = shell_words(segment)
-            for index, word in enumerate(words):
-                verb = Path(word).name
-                if verb in FILE_VERBS and any(self.protected(w, cwd) for w in words[index + 1:] if not w.startswith("-")):
-                    return "the runner, policy and host owner files are protected"
-                if verb in TREE_VERBS and any(
-                    re.search(pattern, w) for w in words[index + 1:] for pattern in self.config.get("protected_tree_patterns", [])
-                ):
-                    return "use exact authorised capture paths; never move or remove the protected trees"
-        for invocation, has_tool in release_mutations(compact, HTTP_MUTATION):
-            if self.session.startswith("helper-"):
-                return "the manager owns deployments"
-            if not has_tool:
-                return "identify the tool with MANAGER_ROLL and record its restore point before deploying"
-            if rule := self.roll(invocation, cwd, compact):
-                return rule
+            signal = []
+        if signal == ["0"]:
+            return None  # a liveness check sends nothing
+        args = args[1:] if args[:1] == ["--"] else args
+        targets = [int(a) for a in args if re.fullmatch(r"-?\d+", a)]
+        if any(t <= 1 for t in targets) or set(targets) & ancestors():
+            return SCHEDULE
+        if not args or any(not re.fullmatch(r"\d+|%\d*", a) for a in args):
+            return SCHEDULE  # a name, a variable or a substitution: the guard cannot see whose process it is
+        runner = os.environ.get("MANAGER_RUNNER_PID", "")
+        if targets and (not runner.isdecimal() or not all(own_child(t, int(runner)) for t in targets)):
+            return SCHEDULE
         return None
 
     def check(self, event):
         tool = event.get("tool_name", "")
         payload = event.get("tool_input") or {}
         cwd = self.company / (payload.get("workdir") or payload.get("cwd") or event.get("cwd") or ".")
-        if MESSAGE_TOOLS.search(tool):
-            return "scheduled passes do not send messages or mail"
-        if tool in {"Bash", "exec_command", "Shell"}:
-            return self.command(payload.get("command") or payload.get("cmd") or "", cwd)
+        if tool in SHELL_TOOLS:
+            return self.command(str(payload.get("command") or payload.get("cmd") or ""), cwd)
+        paths = [payload.get(k) for k in ("file_path", "notebook_path", "path") if isinstance(payload.get(k), str)]
         if tool in WRITE_TOOLS:
-            paths = [payload.get("file_path") or payload.get("notebook_path") or ""]
-            paths += re.findall(r"(?m)^\*\*\* (?:Add|Update|Delete|Move to): (.+)$", payload.get("patch", ""))
-            if any(self.protected(p, cwd) or self.sources.denied(p, cwd) for p in paths if p):
-                return "the runner, policy and host owner files are protected"
+            paths += re.findall(r"(?m)^\*\*\* (?:(?:Add|Update|Delete)(?: File)?|Move to): (.+)$",
+                                str(payload.get("patch") or payload.get("input") or ""))
+            for path in paths:
+                if rule := self.written(self.resolve(path, cwd)):
+                    return rule
             return None
-        if tool in READ_TOOLS and self.sources.reads_secret(
-                cwd, payload.get("file_path") or payload.get("notebook_path") or payload.get("path") or ""):
-            return SECRET_RULE
-        names = [tool.replace("__", " "), *(payload.get(f) for f in ("name", "tool", "tool_name", "method"))]
-        call = " ".join(n for n in names if isinstance(n, str))
-        if DOMAIN.search(call.replace(" ", ".")):
-            return "leave managed domain work to the scheduled manager plan"
-        relay = tool.split("__")[-1] == "read_relay" or "read_relay" in names
-        if relay and self.sources.excluded_relay(relay_fields(payload)):
-            return "use only this Business and its permitted sources"
-        if self.sources.denied(json.dumps(payload, ensure_ascii=False), cwd):
-            return "use only this Business and its permitted sources"
-        if tool.startswith("mcp__"):
-            return self.command(json.dumps(payload, ensure_ascii=False), cwd, shell=False, acts=call)
+        for path in paths:
+            if rule := self.secret_or_foreign(self.resolve(path, cwd)):
+                return rule
+        if tool not in READ_TOOLS:
+            return self.off_limits(json.dumps(payload, ensure_ascii=False), cwd, relay=bool(RELAY_CALL.search(tool)))
         return None
 
 
 def main():
     company, record, session, *options = sys.argv[1:]
-    # The hook wrapper translates an evaluated denial back to 2 without failing the pass.
     denial = 10 if options == ["--runner"] else 2
+    event = {}
     try:
         event = json.load(sys.stdin)
-        rule = Guard(Path(company), Path(record), session).check(event)
+        rule = Guard(company, record, session).check(event)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
-        denial = 2
-        rule = "the pass policy could not check this action"
-    if rule:
-        # Keep the refused input, redacted, so the next refusal can be replayed offline against this guard.
-        try:
-            payload = event.get("tool_input") or {}
-            raw = json.dumps(payload, ensure_ascii=False)
-            entry = {"tool": masked(event.get("tool_name", "")), "sha256": hashlib.sha256(raw.encode()).hexdigest(),
-                     "input": json.dumps(masked(payload), ensure_ascii=False)[:4000]}
-        except (NameError, AttributeError, TypeError, ValueError, RecursionError):
-            entry = {}
-        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
-        fd = os.open(Path(company) / "passes/guard.log", flags, 0o600)
+        denial, rule = 2, UNREADABLE
+    if not rule:
+        return 0
+    payload = event.get("tool_input") or {} if isinstance(event, dict) else {}
+    raw = json.dumps(payload, ensure_ascii=False)
+    entry = {"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "pass": session, "blocked": rule,
+             "tool": masked(event.get("tool_name", "")) if isinstance(event, dict) else "",
+             "sha256": hashlib.sha256(raw.encode()).hexdigest(), "input": json.dumps(masked(payload), ensure_ascii=False)[:4000]}
+    try:
+        fd = os.open(Path(company) / "passes/guard.log", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as log:
-            os.fchmod(log.fileno(), 0o600)
-            print(json.dumps({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "pass": session,
-                              "blocked": rule, **entry}, ensure_ascii=False), file=log)
-        print(f"Manager scope: {rule}.", file=sys.stderr)
-        return denial
-    return 0
+            print(json.dumps(entry, ensure_ascii=False), file=log)
+    except OSError:
+        pass
+    print(f"Refused: {rule}.", file=sys.stderr)
+    return denial
 
 
 if __name__ == "__main__":
