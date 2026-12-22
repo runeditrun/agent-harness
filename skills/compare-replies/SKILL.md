@@ -1,6 +1,6 @@
 ---
 name: compare-replies
-description: Where HappyToHelp has the page for it, record recent support messages first there, Reports → Before you switch on, which the owner opens themselves (happytohelp.switch_on.read, .propose, .outside; recording sends nothing); then, for what HappyToHelp does not hold (outbound, messages it never received), compare.py builds one dated page that shows the owner what you would have sent, passed to them or held over recent messages had sending been on (support replies, prospects, subscribers), where that would have collided with what the owner's own scripts sent, and each case beside what happened; its `drafts` gives the words of your own drafts alone, without customers' details, as answers the owner reads in their Business; reads only your own evidence file, and the command itself sends nothing.
+description: Before an owner switches on sending, show what you would have answered beside what their people really answered. replay.py goes through up to 90 days of support messages in HappyToHelp, imported history included, without seeing the real answers first; the owner opens one page, worst cases first. compare.py is for what HappyToHelp does not hold (outbound, messages it never received), one dated page from your own evidence file; its `drafts` gives the words of your drafts alone, without customers' details. Neither sends anything.
 ---
 
 # If sending had been on
@@ -9,31 +9,53 @@ An owner deciding whether to switch on sending wants to see first what it would 
 is the case by case part, for messages; where a helpdesk or mailing service is being replaced, its totals and telling
 cases go in that service's document on Switching (`pack/skills/switch-services/SKILL.md`).
 
-**First, the page the owner opens.** Where the company's HappyToHelp has it (its tool list has
-`happytohelp.switch_on.read`), they open Reports, "Before you switch on", in HappyToHelp: recent customer messages, what
-you would have done beside what happened, the totals and what you need from them. It says "Your manager hasn't recorded
-anything yet" until you record there, so record there first:
+**Support messages: one command, one page.** The company's messages have to be in HappyToHelp (0.4.121 or later, its tool
+list has `happytohelp.switch_on.compare`); imported history from the old desk is enough, and the old desk is not touched. From
+the company folder:
 
-1. `happytohelp.switch_on.read` with `{"view":"not_looked"}` lists the customer messages of the last 14 days you have
-   not recorded (`days`: 1 to 90), without what happened next. Read page 1 again until it is empty. A `message_id`
-   alone shows that conversation as it stood when the customer wrote.
-2. `happytohelp.switch_on.propose` for each: `id` (its `conversation_id`), `message_id`, `would` (`reply`, `act`, `hold`
-   or `none`), the exact `reply` words, the `action` or why, and in `needs` what you need from the owner, in the same
-   words for the same need (the page groups them). Recording it again replaces it.
-3. `happytohelp.switch_on.outside` only for what you know: `state` `answered` (with `text` and `at` in Unix
-   milliseconds if you have them) for an answer sent another way, such as by the owner's scripts, or `not_answered`.
-   HappyToHelp shows its own replies by itself; where you do not know, record nothing.
+    python3 -I pack/skills/compare-replies/replay.py write
+    python3 -I pack/skills/compare-replies/replay.py compare
+
+1. `write` takes 40 messages spread evenly over the last 90 days (`--sample N`, or `--all`; `--days`). For each it starts a
+   `claude` session with no tools, no files and no memory, which gets that conversation as it stood when the customer
+   wrote and what the company knew by then: its earlier answers to similar messages and its help articles of that time. So
+   the answer cannot be copied from the real one or from anything later. It records the answer in HappyToHelp.
+2. `compare` then sets each beside the real answer in another such session and records `well`, `different` or `wrong`, with one
+   sentence for the owner. What you would have left to the owner is not judged. HappyToHelp marks by itself every answer that
+   says something about money that the real one does not, whatever the verdict is.
+3. Both end with what they used of the plan, what all messages would use, and the owner's page (Reports, Before you switch on).
+   Tell the owner those numbers and offer the rest. For more, run `write --sample 100` and `compare` again: recorded
+   messages are not done twice. After a stop or a plan limit the same command goes on where it was.
+
+Read the page yourself before you hand it over: the wrong ones, every money mark, and what you ask of the owner. A real answer can
+be the one that is wrong; say so where you see it. Tell the owner what went wrong most and what you need, not only the totals.
+
+- **Do not write or correct these answers yourself.** You can read the tickets, so you may know how they ended. An answer that
+  is recorded again is marked on the page.
+- **Rules the owner gives you now** (refund days, what may be promised) go in a file: `--rules FILE`. Never put there what you
+  learned from the old answers: that would show the sessions what came later.
+- **Which model.** `--model` takes the one that will answer customers later; without it, `claude`'s usual one. `--parallel` is 4.
+- **Another agent than Claude Code**: `--writer 'COMMAND'` gets the task on standard input and prints the JSON. It must have no tools:
+  a session that can open files or call the door is not blind, and the command cannot check that for you.
+- **It would have been answered elsewhere** (by the owner's scripts, say): `happytohelp.switch_on.outside` with `state` `answered`
+  (with `text`, and `at` in Unix milliseconds) or `not_answered`, only for what you know. Then run `compare`.
+
+**Message by message**, for the few that come in from now on: `happytohelp.switch_on.read` with `{"view":"not_looked"}` lists the
+messages you have not recorded (ids and times, the last 14 days unless you give `days`), with one `message_id` alone it returns
+that conversation as it stood, and `happytohelp.switch_on.propose` records `would` (`reply`, `act`, `hold` or `none`), the exact
+`reply`, the `action` or why, and in `needs` what you need from the owner, in the same words for the same need. On a version
+without `happytohelp.switch_on.compare` this is all there is, and the list still carries later messages: read each
+`message_id` alone before you write.
 
 Recording sends nothing: no customer sees it, and it makes no draft, message, job or notification and changes no
-ticket. `read` uses the scope `happytohelp.conversations.read`; `propose` and `outside` use
-`happytohelp.conversations.draft`, act as the person the grant names, who must be allowed to reply in HappyToHelp, and
-each needs its own `idempotency_key`. Call them as any tool: `python3 -I pack/skills/manage-on-schedule/door-call.py
-happytohelp call happytohelp.switch_on.propose --scopes happytohelp.conversations.draft --args-file <file in work/>`.
-The door applies the signed policy as to any call.
+ticket. `read` uses the scope `happytohelp.conversations.read`, and `happytohelp.articles.read` for the articles; `propose`,
+`outside` and `compare` use `happytohelp.conversations.draft`, act as the person the grant names, who must be allowed to
+reply in HappyToHelp, and each needs a new `idempotency_key`, also to correct a record. Call them as any tool:
+`python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp call happytohelp.switch_on.propose --scopes
+happytohelp.conversations.draft --args-file <file in work/>`. The door applies the signed policy as to any call.
 
-Use `compare.py`, below, for what HappyToHelp does not hold: messages it never received (from a source whose import
-stopped, say) and outbound to prospects and subscribers. Where that tool is not listed, the page comes with a later
-release (`pack/skills/release/SKILL.md`); until then `compare.py` is the whole comparison.
+**What HappyToHelp does not hold.** `compare.py`, below, is for that: messages it never received (from a source whose import
+stopped, say) and outbound to prospects and subscribers.
 
 `compare.py` turns an evidence file you write into one dated comparison of what that page does not cover. It is
 optional and read-only: it reads that file and nothing else, opens no network connection, starts no other program,

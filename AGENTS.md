@@ -50,8 +50,8 @@ Rewrite a page to say what is true now and commit the paths you changed. A tool'
 `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; an outside service the company still
 runs on, what one of its tools would have done instead, and the switch when the owner presses it:
 `pack/skills/switch-services/SKILL.md`, with `pack/skills/compare-replies/SKILL.md` for support replies and outbound
-messages; a price, trial, offer or hire, played out with your own counts before you act:
-`pack/skills/model-a-decision/SKILL.md`.
+messages (its `replay.py` does it for up to 90 days of support messages in HappyToHelp); a price, trial, offer or hire,
+played out with your own counts before you act: `pack/skills/model-a-decision/SKILL.md`.
 
 ## The owner's four limits
 
