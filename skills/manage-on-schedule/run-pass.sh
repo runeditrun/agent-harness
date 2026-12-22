@@ -118,7 +118,7 @@ $skills"
 if [ "$trigger" = --beside ]; then
   prompt+=$'\n'"Tool events woke this session, beside any other session that is running: $starter_wake"
 else
-  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (one line, such as 2026-12-20T09:00:00Z). Without it, the next session is a day after this one started; the owner's words, requests and tool events wake you sooner."
+  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (one line, such as 2026-12-20T09:00:00Z). Without it, the next session is a day after this one started; the owner's words, requests, customers' messages and tool events wake you sooner."
 fi
 if [ -f launch/launch-brief.md ]; then
   prompt+=$'\n'"Read launch/launch-brief.md for the completion format."

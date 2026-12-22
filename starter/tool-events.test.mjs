@@ -98,7 +98,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  assert.match(prompt, /"seat":"triage engineer","tool":"spool","kind":"issue_new","id":"issue-1","subject":"web"/);
  assert.doesNotMatch(prompt, /private payload|edge-token|historical|"done"|issue-2/);
  assert.equal(prompt.split('Tool events woke this session').length, 2);
- assert.match(prompt, /agent door is not paired, so its events cannot wake its specialist: uptime/);
+ assert.match(prompt, /agent door is not paired, so its events wake nobody: uptime/);
 });
 
 test('the watch receipt says why a watch waits, without the refusal text', { timeout: 30_000 }, async t => {
@@ -137,4 +137,60 @@ test('the watch receipt says why a watch waits, without the refusal text', { tim
  assert.deepEqual([watches.uptime.fulfilled, watches.uptime.reason], [0, 'access:seed_token_unavailable']);
  assert.deepEqual([watches.oncall.fulfilled, watches.oncall.reason], [0, 'oncall.alerts.list:http-403']);
  assert.doesNotMatch(receipt, /private words|edge-token/);
+});
+
+test('a customer who writes wakes the manager once, by ids alone, and what waited at the first read wakes nobody', { timeout: 60_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-customers-')), prompts = join(root, 'prompts'), next = new Date(Date.now() + 3_600_000).toISOString();
+ const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
+ const read = name => readFile(join(root, name), 'utf8').catch(() => '');
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
+ let starter, exited;
+ const stop = async () => { starter?.kill('SIGTERM'); await exited; };
+ t.after(async () => { await stop(); await rm(root, { recursive: true, force: true }); });
+ await json('starter-wakes.json', { ...nextWork(baseline, {}, null).next, nextWakeAt: next });
+ await json('starter.json', {
+  folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
+  rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') }, env: { HOME: root, PATH: process.env.PATH },
+ });
+ await writeFile(join(root, 'rer.mjs'), `
+ const tool = process.argv[4];
+ console.log(JSON.stringify(tool === 'app.access' ? { seed: 'happytohelp', installation_id: 'help', resource: 'https://help.example/mcp', access_token: 'edge-token', expires_in: 86400 }
+  : tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [{ app: 'happytohelp', address: 'https://127.0.0.1/' }] }));
+ `);
+ await writeFile(join(root, 'paired-doors.mjs'), `
+ import { readFileSync } from 'node:fs';
+ globalThis.fetch = async (url, init) => {
+  const { params: { name, arguments: args } } = JSON.parse(init.body);
+  if (name !== 'happytohelp.conversations.list' || args.needs_reply !== true) throw Error('wrong read');
+  const conversations = JSON.parse(readFileSync(${JSON.stringify(join(root, 'queue.json'))}, 'utf8')).map(([id, message, at]) => (
+   { id, needs_reply_message_id: message, waiting_since: at, updated_at: at, subject: 'private payload', excerpt: 'private payload', requester: { email: 'private payload' } }));
+  return Response.json({ result: { structuredContent: { conversations, next_cursor: null } } });
+ };
+ `);
+ await writeFile(join(root, 'claude'), '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ // Each start reads the queue at once; its receipt is this process's own.
+ const start = async () => {
+  await stop();
+  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), '--import', fileURLToPath(new URL('fixtures/short-poll.mjs', import.meta.url)), fileURLToPath(new URL('main.mjs', import.meta.url)), join(root, 'starter.json')], { stdio: 'ignore' });
+  exited = new Promise(resolve => starter.once('close', resolve));
+  for (;;) {
+   const { pid, watches } = JSON.parse(await read('starter-watch.json') || '{}');
+   if (pid === starter.pid && watches.happytohelp.fulfilled) return;
+   await delay(50, undefined, { signal: t.signal });
+  }
+ };
+ const waited = ['ticket-1', 'message-1', Date.now() - 4 * 60_000], wrote = ['ticket-2', 'message-2', Date.now() - 3 * 60_000];
+ await json('queue.json', [waited]);
+ await start();
+ await json('queue.json', [wrote, waited]);
+ await start();
+ while (JSON.parse(await read('starter-events.json')).customers.waiting.length || !await read('prompts')) await delay(50, undefined, { signal: t.signal });
+ await start();
+ await delay(1_000);
+ await stop();
+ const prompt = await read('prompts');
+ assert.equal(prompt.split('What woke this session').length, 2);
+ assert.match(prompt, /1 customer message waits for an answer in HappyToHelp: ticket ticket-2 message message-2\./);
+ assert.doesNotMatch(prompt + await read('starter-events.json') + await read('starter-watch.json'), /private payload|ticket ticket-1/);
+ assert.equal(JSON.parse(await read('starter-wakes.json')).nextWakeAt, next);
 });

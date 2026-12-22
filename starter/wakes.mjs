@@ -14,8 +14,8 @@ export const unsetReason = 'No time is set for your next session: choose the wor
 export const firstReason = 'First session on this harness: read the role and the record, and choose the work';
 // A tool door the starter cannot read for a reason the company manager fixes, and the wake reason it gives.
 const closedStates = {
- seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events cannot wake its specialist',
- door_refused: 'A paired tool’s agent door refuses the company’s access, so its events cannot wake its specialist',
+ seed_token_unavailable: 'A chosen tool’s agent door is not paired, so its events wake nobody',
+ door_refused: 'A paired tool’s agent door refuses the company’s access, so its events wake nobody',
 };
 const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

@@ -28,8 +28,8 @@ RUNNER_FILES = ("pack", "pass-policy.json", "handover.json", "pass.env", "ENV.sh
                 "release-watch.json", "passes/.lock", "passes/.specialist-lock", "passes/guard.log", "passes/routes.log",
                 ".rer", ".rer-home")  # the pack, and the company's rer with its pairing and starter settings
 # What the seal itself closes to writes (starter/seal.sb, "Closed again inside the company"). Under the seal these are left
-# to it: the guard reads a command's paths from the session's working folder and cannot follow its own `cd` or variables,
-# so its guess only refuses ordinary work there. An unsealed company keeps the guard's rule.
+# to it: the guard follows only a plain `cd` and no variable, so its guess only refuses ordinary work there. An unsealed
+# company keeps the guard's rule.
 SEALED = ("pack", ".rer", "handover.json", "ENV.sh", "launch", "sandbox/rer")
 SECRET_ENV = ("ORCH_CREDS_STORE", "ORCH_CREDS_ROUTES", "RER_BUSINESS_CREDENTIAL_DIR")
 # This user's own private keys and sign-in files, under their home. ssh and ssh-add may name a key: they use it, never print it.
@@ -197,6 +197,97 @@ def shell_segments(command, depth=0):
     return segments
 
 
+# Following `cd` (Guard.legs). A command is read piece by piece only while it stays plain: words, quotes, simple variables,
+# a simple $(…), redirects, here-documents and the operators below. At anything else the reading ends.
+VARIABLE = r"\$(?:\w+(?!\w)|\{\w+\}|[?#!@*$-])"
+SIMPLE_SUB = r"\$\((?:[^()'\"`$\\#<\n]|'[^'()]*'|\"[^\"()$`\\]*\"|\$\w+(?!\w))*\)"
+PIECE = re.compile(rf"""(?P<blank>[ \t]+)|(?P<op>&&|\|\||\|&|;(?!;)|\n|\||&(?!>))
+    |(?P<here><<-?[ \t]*(?P<quote>['"]?)(?P<end>\w+)(?P=quote)(?=[\s;&|<>]|$))
+    |(?P<redirect>&>>?|<>|>>|>\||>&|<&|>|<(?!<))|(?P<single>'[^']*')
+    |(?P<double>"(?:[^"\\`$]|\\.|{VARIABLE}|{SIMPLE_SUB}|\$(?=[^\w{{(\[@*\#?$!-]))*")
+    |(?P<escape>\\.)|(?P<live>{VARIABLE}|{SIMPLE_SUB})|(?P<text>[^\s;&|<>()'"\\`$]+)""", re.S | re.X)
+PLAIN_COMMENT = re.compile(r"#[^\n;&|`$()<>'\"\\]*(?=\n|$)")
+# A command that can move the shell, or what a path means, in a way the text does not show; `mv` and `ln` can move the
+# folder the shell stands in, or point a new link out of it.
+UNFOLLOWED = {"pushd", "popd", "eval", "mv", "ln"}  # as any word: `git mv`, `find -exec mv`
+UNFOLLOWED_VERBS = {"dirs", "source", ".", "trap", "alias", "unalias", "shopt", "setopt", "unsetopt", "emulate", "enable",
+                    "function", "case", "select", "coproc", "zmodload", "autoload", "cd"} | UNFOLLOWED
+OPENS, CLOSES = {"if", "for", "while", "until", "{"}, {"fi", "done", "}"}
+KEYWORDS = OPENS | CLOSES | {"then", "elif", "else", "do", "!", "time"}
+REMOVES = {"rm", "rmdir", "unlink", "chmod", "chown", "git", "rsync", "tar", "unzip", "xargs", "-delete"} | SHELLS
+OWN_FOLDER = {"ssh", "xargs", "tar", "bsdtar", "-execdir", "-okdir"} | SHELLS  # they read a path from a folder of their own
+FOLDER_OPTION = re.compile(r"(-\w*C|--(?:directory|chdir|cwd|dir|prefix|git-dir|work-tree|root))(?:=(.*))?", re.S)
+
+
+def plain_commands(text):
+    """The simple commands of a plain text in order: (start, end, words, redirect targets, operator before, operator after).
+    A word is (its value, whether the shell would still expand it). Where the text stops being plain it ends with
+    (start of that command, len(text), None, None, "", "")."""
+    at = start = 0
+    words, targets, pending, before, word, live, redirected = [], [], [], "", None, False, False
+    unread = lambda: (start, len(text), None, None, "", "")
+    while True:
+        piece = PIECE.match(text, at) if at < len(text) else None
+        if at < len(text) and not piece:
+            yield unread()
+            return
+        kind, found = (piece.lastgroup, piece[0]) if piece else ("op", "")
+        kind = "here" if kind in ("quote", "end") else kind
+        if kind == "text" and word is None and found[0] == "#":
+            if not (comment := PLAIN_COMMENT.match(text, at)) or [w for w, _ in words[:1]] == ["cd"]:
+                yield unread()
+                return
+            at = comment.end()
+            continue
+        at = piece.end() if piece else at
+        if kind in ("single", "double", "escape", "live", "text"):
+            if kind == "text":
+                live = live or bool(re.search(r"[*?\[\]{}]", found)) or word is None and found[0] in "~="
+            elif kind == "live" or kind == "double" and re.search(rf"(?<!\\)(?:\\\\)*{VARIABLE}|\$\(", found):
+                live = True
+            for inner in re.findall(SIMPLE_SUB, found) if kind in ("double", "live") else []:
+                segments = shell_segments(inner[2:-1])
+                if segments is None or any(UNFOLLOWED_VERBS & set(s) for s in segments):
+                    yield unread()
+                    return
+            value = {"single": found[1:-1], "double": re.sub(r'\\(["\\$`])', r"\1", found[1:-1]), "escape": found[1:]}
+            word = (word or "") + value.get(kind, found)
+            continue
+        if word is not None:  # a blank, a redirect or an operator ends the word
+            if redirected:
+                targets.append((word, live))
+            elif not (kind == "redirect" and word.isdigit() and text[piece.start() - 1] == word[-1]):
+                words.append((word, live))
+            word, live, redirected = None, False, False
+        if kind == "here":
+            pending.append((piece["end"], bool(piece["quote"]), found.startswith("<<-")))
+        elif kind == "redirect":
+            redirected = True
+        elif kind == "op":
+            if pending and found not in ("\n", ""):  # the rest of a here-document's line belongs with it
+                if found == "&":
+                    yield unread()
+                    return
+                words.append((found, False))
+                continue
+            for end, quoted, tabs in pending:
+                body = re.compile(rf"(?P<body>.*?)^{chr(9) + '*' if tabs else ''}{end}(?:\n|\Z)", re.S | re.M).match(text, at)
+                if not body or not quoted and re.search(r"`|\$\(", body["body"]):
+                    yield unread()
+                    return
+                at = body.end()
+            if words or targets or pending:
+                yield start, at, words, targets, before, found
+                before = found
+            elif found and found != "\n":
+                before = found
+            elif before not in ("&&", "||", "|", "|&"):
+                before = found
+            words, targets, pending, start = [], [], [], at
+            if not found:
+                return
+
+
 def unwrap(words):
     """A command's words less its variable settings and wrappers (env, nohup, timeout N, xargs and the rest)."""
     while words and (re.fullmatch(r"[A-Za-z_]\w*=.*", words[0]) or Path(words[0]).name in WRAPPERS):
@@ -275,6 +366,70 @@ class Guard:
         value = os.path.expandvars(os.path.expanduser(value.lstrip("@")))
         return (cwd / value).resolve() if value else cwd
 
+    def legs(self, command, cwd):
+        """The command cut where a plain `cd DIR` moves the shell: (text, the folders it may run in). Every path in a leg
+        must be allowed from each of its folders. A `cd` that may not have run (after ||, or into a folder that may be
+        gone) keeps the folder before it too. From anything that cannot be followed (a subshell, a variable, `cd -`,
+        pushd, a script read in, a loop with a `cd` in it) the rest is read from the session's folder, as without a
+        `cd`, and from every folder seen."""
+        if not re.search(r"(?<![\w/.-])cd(?![\w/.-])", command) or "CDPATH" in command or os.environ.get("CDPATH"):
+            return [(command, [cwd])]
+        legs, seen, done, sure, made = [], {cwd}, {cwd}, True, set()  # done, failed: where the shell is by the last status
+        failed, run, depth, moved, block = set(), {cwd}, 0, False, None  # block: the open loop, if or { }, where it began
+        for start, end, words, targets, before, after in plain_commands(command):
+            # What cannot be followed inside a block changes all of it: a loop runs what stands before it again.
+            rest = lambda at, *more: (legs[:block[0]] + [(command[block[1]:], sorted(seen | set(more)))] if depth and block
+                                      else legs + [(command[at:], sorted(seen | set(more)))])
+            if words is None:
+                return rest(start)
+            names = [w if "/" not in w or re.match(r"[A-Za-z_]\w*=", w) else Path(w).name for w, _ in words]
+            skipped = failed if before == "&&" else done if before == "||" else set()
+            run = {"&&": done, "||": failed}.get(before, run if before in ("|", "|&") else done | failed)
+            moved = moved and (depth > 0 or before in ("&&", "||", "|", "|&"))
+            first = 0
+            while first < len(names) and (names[first] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", names[first])):
+                if not depth and names[first] in OPENS:
+                    block = (len(legs), start)
+                depth += (names[first] in OPENS) - (names[first] in CLOSES)
+                first += 1
+                if names[first - 1] == "for":
+                    break
+            if "cd" in names:
+                target, live = words[1] if len(words) > 1 else ("~", True)
+                guess = [g for g in (self.resolve(target, p) for p in run or seen) if not re.search(r"[$`*?\[{]", str(g))]
+                if (names[0] != "cd" or len(words) != 2 or live or not target or target[0] in "-+" or depth or "|" in (before, after)
+                        or after in ("&", "|&") or "|&" == before or any(t not in ("/dev/null", "1", "2") for t, _ in targets)):
+                    return rest(start, *guess)
+                there = {Path(os.path.normpath(p / target)) for p in run or seen}
+                exists = all(os.path.isdir(p) and os.access(p, os.X_OK) for p in there)
+                if not exists and not all(any(inside(m, p) for m in made) for p in there):
+                    return rest(start, *guess)
+                legs.append((command[start:end], sorted(run or seen)))
+                there |= {p.resolve() for p in there}  # `cd ..` goes back up a link's own path; other paths go through it
+                stays = set() if exists and sure else run
+                done, failed = there | (skipped if before == "||" else set()), stays | (skipped if before == "&&" else set())
+                seen, moved = seen | there, True
+                continue
+            plain = unwrap(names[first:])
+            verb, live = (plain[0], words[-len(plain)][1]) if plain and names[first - 1:first] != ["for"] else ("", False)
+            joined = any(w in ("&&", "||", "|", "|&", ";") for w in names)  # a here-document's line, read whole
+            if (UNFOLLOWED & set(names) or UNFOLLOWED_VERBS & (set(names) if joined else {verb})
+                    or live
+                    or verb == "set" and not all(re.fullmatch(r"-[eux]+o?|-o|pipefail", w) for w in names[first + 1:])):
+                return rest(start)
+            here = seen if not run or OWN_FOLDER & set(names) else run
+            if verb == "mkdir":
+                made |= {self.resolve(w, p) for w, _ in words[first:] for p in run or seen}
+            for (word, _), (value, _) in zip(words, words[1:] + [("", False)]):
+                if here != {cwd} and (option := FOLDER_OPTION.fullmatch(word)):
+                    here = here | {self.resolve(option[2] or value, p) for p in here}
+            legs.append((command[start:end], sorted(here)))
+            sure = sure and not REMOVES & set(names)
+            done, failed = run | (skipped if before == "||" else set()), run | (skipped if before == "&&" else set())
+            if after == "&" and moved:  # the whole list ran in the background: the shell itself never moved
+                return rest(end)
+        return legs
+
     def secret_or_foreign(self, path):
         if any(inside(path, s) for s in self.secrets):
             return SECRET
@@ -331,19 +486,33 @@ class Guard:
 
     # Shell commands
     def command(self, command, cwd):
+        joins = re.search(r"\S\\\n", command)  # a word continued on the next line is not read as the shell reads it
         command = command.replace("\\\n", " ")
         if rule := self.off_limits(command, cwd):
             return rule
         if re.search(r"\bsmtplib\b|\bsmtps?://", command) or SENDER_KEYS.search(command):
             return MAILER
-        for target in REDIRECT.findall(command):
+        for text, places in [(command, [cwd])] if joins else self.legs(command, cwd):
+            if rule := self.leg(text, places, [p for p in places if p != cwd]):
+                return rule
+        return None
+
+    def first(self, limit, value, places):
+        """The first refusal of a path read from each folder the command may run in."""
+        return next((rule for p in places if (rule := limit(self.resolve(value, p)))), None)
+
+    def leg(self, text, places, moved):
+        """One stretch of a command that runs in the same folder; `moved` are its folders the command itself went to."""
+        if rule := next((rule for p in moved if (rule := self.secret_or_foreign(p.resolve()))), None):
+            return rule
+        for target in REDIRECT.findall(text):
             target = target.strip("'\"")
             if target.startswith("/dev/"):
                 continue
-            if rule := self.written(self.resolve(target, cwd)):
+            if rule := self.first(self.written, target, places):
                 return rule
-        segments = shell_segments(command)
-        for words in segments if segments is not None else [words_of(t.strip()) for t in SEGMENTS.split(command)]:
+        segments = shell_segments(text)
+        for words in segments if segments is not None else [words_of(t.strip()) for t in SEGMENTS.split(text)]:
             words = unwrap(words)
             if words and Path(words[0]).name == "rer" and "run" in words and "--" in words:
                 words = words[words.index("--") + 1:]  # `rer business run --grant <id> -- <command>`: the command is checked
@@ -367,15 +536,17 @@ class Guard:
             for word in [] if names_only else args:
                 for part in [word, *word.split("=", 1)[1:]]:
                     if "/" in part or part.startswith((".", "~", "$")) or part in ("creds", ".env", "pass.env", "ENV.sh"):
-                        if rule := self.secret_or_foreign(self.resolve(part, cwd)):
+                        if rule := self.first(self.secret_or_foreign, part, places):
                             return rule
+                    elif moved and (rule := self.first(self.secret_or_foreign, part, moved)):
+                        return rule
             changed = operands if verb in WRITE_VERBS else operands[-1:] if verb in TARGET_VERBS and len(operands) > 1 else []
             if verb == "sed" and any(a.startswith("-i") or a == "--in-place" for a in args):
                 changed = operands[1:]
             if verb == "git" and args[:1] in (["rm"], ["mv"]):
                 changed = operands[1:]
             for operand in changed:
-                if rule := self.written(self.resolve(operand, cwd)):
+                if rule := self.first(self.written, operand, places):
                     return rule
         return None
 

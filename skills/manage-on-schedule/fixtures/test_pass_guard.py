@@ -104,7 +104,9 @@ class Guard(unittest.TestCase):
         command = (f"cd {self.company} && W=work/m; python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp "
                    "call happytohelp.articles.list --scopes happytohelp.articles.list > $W/articles.json 2>&1")
         self.assertEqual(self.run_guard("Bash", {"command": command}, cwd=self.company / "pack", sealed=True)[0], 0)
-        self.assertEqual(self.run_guard("Bash", {"command": command}, cwd=self.company / "pack")[0], 2)
+        self.assertEqual(self.run_guard("Bash", {"command": command}, cwd=self.company / "pack")[0], 0)
+        self.assertEqual(self.run_guard("Bash", {"command": f"cd {self.company}; cd pack && echo x > AGENTS.md"}, sealed=True)[0], 0)
+        self.assertEqual(self.run_guard("Bash", {"command": f"cd {self.company}; cd pack && echo x > AGENTS.md"})[0], 2)
         for command in ("echo '{}' > pass-policy.json", "rmdir passes/.lock", "cat creds/store.env"):
             self.assertEqual(self.run_guard("Bash", {"command": command}, sealed=True)[0], 2, command)
 

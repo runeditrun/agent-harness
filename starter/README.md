@@ -10,6 +10,12 @@ session until set-up is done, then starts the company's general manager (`skills
 - when something changed: the owner's answer, request or standing direction, new Business work, a tool's health, access,
   choices or closed door, a release answer or an rer update. An unchanged input never wakes it twice, and every queued
   change rides on the one session about to start;
+- when a customer writes to HappyToHelp and nobody has answered: once nobody has written for two minutes, and at the
+  latest five minutes after the first message read, so messages close together make one session (`tool-events.mjs`). The
+  list is read every three minutes and again just before the session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
+  gets a session of its own. What waited at the very first read wakes nobody. The wake gives ticket and message ids,
+  never a customer's words. A session that only customers woke keeps the time set for the next one unless it writes
+  another. `starter-events.json` keeps the ids under `customers`;
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
   or a new or regressed Spool issue (`tool-events.mjs`).
 

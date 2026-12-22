@@ -7,9 +7,11 @@ const doors = {
  uptime: { scope: 'uptime:read', seat: 'status editor', read: uptimeIncidents },
  oncall: { scope: 'incidents:read', seat: 'on-call responder', read: oncallWatch },
  spool: { scope: 'spool:evidence', seat: 'triage engineer', read: spoolIssues },
+ // The manager's own. The list reads some twelve database rows for every ticket the help desk holds, so it is asked less often.
+ happytohelp: { scope: 'happytohelp.conversations.list', every: 3 * 60_000, read: customerMessages },
 };
 // Spool's catalogue listing is errors-workbench; a company's row names the listing it chose.
-const listings = { uptime: 'uptime', oncall: 'oncall', spool: 'spool', 'errors-workbench': 'spool' };
+const listings = { uptime: 'uptime', oncall: 'oncall', spool: 'spool', 'errors-workbench': 'spool', happytohelp: 'happytohelp' };
 
 // The watched tools are the company's own rows in installations.list: no file to write and no restart when a tool is
 // paired later. A row whose door is not paired yet answers a refusal and waits for the next poll.
@@ -88,6 +90,17 @@ async function spoolIssues(call) {
  return rows;
 }
 
+// Every New or Open ticket whose latest public message is a customer's and unanswered. HappyToHelp leaves out automatic and
+// imported mail, and makes no ticket of spam. Ids and times only: a customer's words, name and address stay in HappyToHelp.
+// The ticket updated last comes first and a new message updates its ticket, so the first page holds every new one. `reach` is
+// how far back a full page looks: a message from after it that the page does not list is answered.
+async function customerMessages(call) {
+ const { conversations, next_cursor } = await call('happytohelp.conversations.list', { needs_reply: true });
+ const rows = conversations.map(row => ({ id: row.needs_reply_message_id, ticket: row.id, at: row.waiting_since }));
+ return [{ customers: rows.filter(({ id, ticket, at }) => nativeId.test(id ?? '') && nativeId.test(ticket ?? '') && Number.isSafeInteger(at)),
+  reach: next_cursor ? conversations.at(-1).updated_at : -Infinity }];
+}
+
 // A failed read carries a short reason for the watch receipt: where it stopped and the refusal code, never a message or payload.
 // `code` is the Business or door refusal the starter acts on (seed_token_unavailable, door_refused). `reading` is which of
 // four the failure is, from the answer itself: the Business's own refusal says it, and a door that turns the bearer away
@@ -101,7 +114,7 @@ const held = source => `${source.app} ${scopesOf(source).join(' ')}`;
 
 async function access(source, business, cache, signal) {
  const key = held(source), kept = cache.get(key);
- if (kept && kept.until > Date.now()) return kept;
+ if (kept && kept.until > Date.now()) return Object.assign(kept, { kept: true });
  cache.delete(key);
  const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: scopesOf(source) })], signal)
   .catch(error => { throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error); });
@@ -120,16 +133,25 @@ async function access(source, business, cache, signal) {
 // One paired door, opened with the company's own short bearer: rpc(method, params) answers a JSON-RPC result and
 // call(name, args) a tool's structured content.
 export async function openDoor(source, business, cache, signal) {
- const door = await access(source, business, cache, signal);
+ let door = await access(source, business, cache, signal);
  const rpc = async (method, params, name = method) => {
   // The seed doors are stateless MCP. A redirect must never receive the bearer.
-  const response = await fetch(door.url, {
+  const send = () => fetch(door.url, {
    method: 'POST', redirect: 'error', signal,
    headers: { Authorization: `Bearer ${door.token}`, 'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream', Origin: door.origin, 'MCP-Protocol-Version': '2025-11-25' },
    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   }).catch(() => { throw failed(signal.aborted ? 'timeout' : `${name}:network`); });
-  if (!response.ok) {
+  let response = await send();
+  // A door that takes a renewed policy ends every bearer issued before it, and the Business dates the next one to work at
+  // once. So a bearer the door has already taken is replaced and the call sent once more; a fresh one refused is a refusal.
+  if (response.status === 401 && door.kept) {
+   cache.delete(held(source));
+   door = await access(source, business, cache, signal);
+   response = await send();
+  }
+  if (response.ok) door.kept = true;
+  else {
    cache.delete(held(source));
    // A paired door that turns the company's own bearer away (no company policy has reached it yet) is the manager's to fix.
    throw failed(`${name}:http-${response.status}`, undefined, response.status === 401 ? 'door_refused' : undefined,
@@ -158,6 +180,7 @@ export async function pollToolEvents(sources, business, cache, signal) {
  const results = await Promise.allSettled(sources.map(async source => {
   const now = Date.now();
   const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+  if (rows[0]?.customers) return rows[0];
   return rows.flatMap(({ kind, id, subject, at }) => {
    if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
        !Number.isSafeInteger(at) || at < now - lookbackMs || at > now + toolPollMs) return [];
@@ -168,7 +191,7 @@ export async function pollToolEvents(sources, business, cache, signal) {
  return results.map((result, index) => {
   const { app, tool } = sources[index];
   return result.status === 'fulfilled'
-   ? { app, tool, readable: true, events: result.value }
+   ? { app, tool, readable: true, ...result.value.customers ? { waiting: result.value, events: [] } : { events: result.value } }
    : { app, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
  });
 }
@@ -185,4 +208,43 @@ export function queueToolEvents(events, rows) {
  }
  return pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
   ? events : { ...events, toolSeen: seen, pending };
+}
+
+// Messages close together make one session: it starts once nobody has written for two minutes, and at the latest five minutes
+// after the first one read. With the poll above, a single message has its manager within about four minutes, and people who
+// never pause for two have one within about nine.
+const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
+// A message is remembered for thirty days, and an older one never wakes. What waits at the very first read wakes nobody; the
+// margin before it is for a message on its way in, or a clock that differs.
+const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
+
+// events.customers: `since` the first read, `seen` every message by id and time, so each wakes once, and `waiting` the ones no
+// session has taken yet. One that is answered leaves by itself. A customer who writes again replaces the message that waited
+// on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
+export function queueCustomers(events, { customers: listed, reach }) {
+ const now = Date.now(), before = events.customers;
+ const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
+ const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
+ const fresh = listed.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
+ for (const { id, at } of fresh) seen[id] = at;
+ const waited = before?.waiting ?? [];
+ const waiting = waited.filter(row => listed.some(({ id }) => id === row.id)
+  || (row.at <= reach && !listed.some(({ ticket }) => ticket === row.ticket)));
+ if (before) for (const row of fresh) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
+ return before && !fresh.length && waiting.length === waited.length && Object.keys(seen).length === Object.keys(before.seen).length
+  ? events : { ...events, customers: { since, seen, waiting } };
+}
+
+export const customersWaiting = events => events.customers?.waiting ?? [];
+export function customersDue(events) {
+ const waiting = customersWaiting(events);
+ return waiting.length > 0 && Date.now() >= Math.min(Math.max(...waiting.map(row => row.at)) + quietMs, Math.min(...waiting.map(row => row.from)) + longestMs);
+}
+
+// `alone` is the time already set for the next session, when customers are all that woke this one.
+export function customersReason(waiting, alone) {
+ return `${waiting.length} customer message${waiting.length === 1 ? ' waits' : 's wait'} for an answer in HappyToHelp: `
+  + waiting.map(({ id, ticket }) => `ticket ${ticket} message ${id}`).join(', ')
+  + '. Answer what waits there first; what you may send has not changed, and where sending is off you draft and hold'
+  + (alone ? `. You need not do your daily pass now: your next session stays at ${alone} unless you write another time` : '');
 }
