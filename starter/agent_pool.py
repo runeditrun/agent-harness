@@ -34,6 +34,11 @@ SETUP_SETTINGS = json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlu
                              "env": {"CLAUDE_CODE_SHELL": str(TOOL_LIFE.parent / "tool-bash")}}, separators=(",", ":"))
 
 
+# A desktop session asks nobody (dontAsk), so what is not allowed here is refused. These are what the owner's Connect approval
+# covers; the person's own deny rules in Claude's settings outrank them, and a scheduled session also runs under the pass guard.
+DESKTOP_ALLOW = ["Bash", "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Skill"]
+
+
 def connections(config, mode=""):
     agents = config["agent"]
     legacy = isinstance(agents, dict)
@@ -86,7 +91,8 @@ def setup_command(kind, binary, model, folder, desktop=False):
     if desktop:
         if kind == "claude":
             return [*life, binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
-                    "--settings", SETUP_SETTINGS, "--output-format", "stream-json", "--verbose"]
+                    "--settings", json.dumps({**json.loads(SETUP_SETTINGS), "permissions": {"allow": DESKTOP_ALLOW}}),
+                    "--output-format", "stream-json", "--verbose"]
         return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
     if kind == "claude":
         return [*life, binary, "-p", *option, "--strict-mcp-config", "--settings",
@@ -171,10 +177,11 @@ def invoke(config, path, prefix, command, prompt, mode=""):
         candidates = tries(mode, kind, kinds, model, command)
         for index, (use_model, effort, note) in enumerate(candidates):
             if command:
-                env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=use_model or "", RER_AGENT_EFFORT=effort or "")
+                env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=use_model or "", RER_AGENT_EFFORT=effort or "",
+                           RER_AGENT_ALLOW=",".join(DESKTOP_ALLOW) if config.get("desktop") is True else "")
                 note_route(folder, prefix, mode, kind, use_model, effort, note)
             else:
-                for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT"):
+                for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_ALLOW"):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
                 run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True)

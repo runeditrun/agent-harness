@@ -33,6 +33,10 @@ settings name the model (company.env `CO_MODEL`), so it moves between passes wit
 changes a home or billing. A Codex connection takes a scheduled session only at a company with no Claude connection.
 `passes/routes.log` records each session's model and effort, the model the CLI reported it ran, and any substitution.
 
+On a desktop the agent runs unsealed and asks nobody (Claude's `dontAsk`): it may use the tools `agent_pool.py` lists in
+`DESKTOP_ALLOW`, which the owner approved at Connect, and is refused any other. Deny rules in the person's own Claude
+settings outrank that list. The pass guard covers scheduled sessions, not setup.
+
 A company's pack can keep sources off limits in `company/excluded-sources.json`: `hosts` (DNS names and their
 subdomains), `paths` and `literals` (names matched inside a path or an address, never in prose), `relay_keys` and
 `relay_paths`. Keep the file private and free of secrets.

@@ -56,6 +56,25 @@ if (process.argv[2] === '-p') {
  assert.equal(await readFile(join(folder, 'passes/manager-codex.log'), 'utf8'), 'brief codex chosen high');
 });
 
+test('a desktop manager may use its tools in setup and in a scheduled session', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-desktop-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ const harness = fileURLToPath(new URL('..', import.meta.url)), settings = join(folder, 'starter.json'), bin = join(folder, 'claude');
+ await writeFile(bin, '#!/bin/sh\ncat > /dev/null\nprintf "%s\\n" "$@" > "$PWD/args"\n', { mode: 0o700 });
+ await mkdir(join(folder, 'passes'));
+ const env = { HOME: folder, PATH: '/usr/bin:/bin', RER_SESSION_MODE: 'manager', RER_DESKTOP_AGENT: '1' };
+ await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind: 'claude', bin }, env }), { mode: 0o600 });
+ const pass = ['--', '/bin/bash', join(harness, 'skills/manage-on-schedule/run-agent.sh'), folder, join(folder, 'record'), 'manager-1', '--pool'];
+ for (const [name, command] of [['setup', ['--setup']], ['pass', pass]]) {
+  const run = spawnSync('python3', ['-I', join(harness, 'starter/agent_pool.py'), settings, join(folder, 'passes', name), ...command],
+   { cwd: folder, env, input: 'brief', detached: true });
+  assert.equal(run.status, 0, name + String(run.stderr));
+  const args = (await readFile(join(folder, 'args'), 'utf8')).split('\n');
+  assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk', name);
+  assert.ok(JSON.parse(args[args.indexOf('--settings') + 1]).permissions.allow.includes('Bash'), name);
+ }
+});
+
 test('a scheduled session runs on the Claude connections in order, passes over Codex, and skips a limited home on a later wake after restart', { timeout: 60_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;
