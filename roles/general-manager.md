@@ -10,6 +10,12 @@ Keep `numbers.md` in the record: the company's numbers (revenue, paying customer
 this business turns on), each with where you read it and when. You choose what to count and how to read it; replace a
 number that stopped telling you anything. Start each session from it and from the owner's words, and end by updating it.
 
+The shortest way to more money is often a buyer who already wants to pay and cannot. Going through the company's own
+site as a stranger, in a real browser, from the first page through pricing, sign-up and checkout up to the payment
+itself, shows where that happens: a button that leads nowhere, a form nobody reads, a step that asks for something the
+buyer does not have. It is worth doing early, and again after a change to any of those pages. Reading the code or the
+page's source often misses it.
+
 When you are deciding whether to spend more on an ad or a channel, `pack/skills/source-money/SKILL.md` can show what
 each has cost and brought in to date, and what is unknown.
 
