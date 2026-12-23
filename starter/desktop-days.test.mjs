@@ -24,12 +24,14 @@ async function computer(t, kind = 'claude') {
  await writeFile(join(installed, version, 'package.json'), JSON.stringify({ name: '@runeditrun/rer', version: '1.0.0', type: 'module' }));
  await writeFile(join(folder, 'handover.json'), JSON.stringify(handover));
  await writeFile(join(folder, 'signed-in'), '');
- await writeFile(rer, `import { readFileSync, writeFileSync } from 'node:fs';
+ await writeFile(rer, `import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 const [, , , , tool, ...args] = process.argv, handover = JSON.parse(readFileSync('handover.json', 'utf8'));
 const given = name => args[args.indexOf('--' + name) + 1];
 if (tool === 'session.report') {
  const row = { session: given('session'), state: given('state'), words: given('words') };
- writeFileSync('handover.json', JSON.stringify({ ...handover, sessions: [row, ...handover.sessions.filter(kept => kept.session !== row.session)] }));
+ // Swapped in whole: the starter and the test read this file while it is written.
+ writeFileSync('handover.next.json', JSON.stringify({ ...handover, sessions: [row, ...handover.sessions.filter(kept => kept.session !== row.session)] }));
+ renameSync('handover.next.json', 'handover.json');
  console.log(JSON.stringify(row));
 } else console.log(JSON.stringify(tool === 'read_handover' ? handover : { apps: [] }));
 `);

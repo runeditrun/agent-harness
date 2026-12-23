@@ -43,3 +43,5 @@ tools --json` describes every call, its fields and limits.
 record. What you start with `&` or nohup ends when the session does; run_in_background keeps the session open until it
 finishes or times out. A service that must keep running starts in its own session:
 `python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' CMD ARGS > LOG 2>&1 &`.
+Nothing ends such a service for you, not even Stop or the company's deletion. When you have tried a tool on this computer,
+end the copy you started (`rer dev --stop` in its checkout), and write any that must stay in the record with how to end it.
