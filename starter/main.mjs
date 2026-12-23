@@ -45,11 +45,16 @@ async function chosenNext(folder, startedAt, kept, now = Date.now()) {
  return new Date(Math.min(Math.max(at, now + nextMinMs), now + nextMaxMs)).toISOString();
 }
 
-async function poolReadyAt(config) {
+// The connections that take the work about to start, as agent_pool.py chooses them: setup runs on any; a scheduled session, at a
+// company with a Claude connection, on a Claude one only (routes.py), so room on Codex does not make it ready.
+const takers = (config, setup) => {
+ const agents = [config.agent].flat(), claude = agents.filter(({ kind }) => kind === 'claude');
+ return setup || !claude.length ? agents : claude;
+};
+async function poolReadyAt(config, setup = false) {
  const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
  if (!limits) return 0;
- const agents = Array.isArray(config.agent) ? config.agent : [config.agent];
- return Math.min(...agents.map(({ kind, home }) => {
+ return Math.min(...takers(config, setup).map(({ kind, home }) => {
   const account = home ?? config.env[kind === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] ?? '';
   return (limits[kind + ':' + account] ?? 0) * 1000;
  }));
@@ -299,7 +304,7 @@ async function run(file) {
       const state = sessions.find(row => row.session === session)?.state;
       if (terminal.has(state) && code === 0) await finishPass(worker);
       // Cut short by the last connection's limit: the wait for it is told below, not five minutes later.
-      else if (code !== exhausted && await poolReadyAt(config) <= Date.now()) retryAt = Date.now() + retryMs;
+      else if (code !== exhausted && await poolReadyAt(config, true) <= Date.now()) retryAt = Date.now() + retryMs;
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
       if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
@@ -335,21 +340,22 @@ async function run(file) {
      }
      if (stop.signal.aborted) break;
      const watchConfigured = immediateReleases && existsSync(join(config.folder, 'release-watch.json'));
-     const readyAt = await poolReadyAt(config);
+     const readyAt = await poolReadyAt(config, setup);
      const untilReady = readyAt - Date.now();
      if (untilReady > 0) {
       pollDelay = Math.min(pollDelay, untilReady);
-      // Every connection is out of quota: the Business says so once, with the time work starts again.
+      // Every connection that takes this work is out of quota: the Business says so once, with the time work starts again.
       // A setup it cut short says so itself, once its agent has ended: the newest one, still started or working.
       if (untilReady > tellLimitMs && readyAt !== toldLimit && worker?.kind !== 'setup') {
        const until = new Date(readyAt).toISOString();
+       const accounts = takers(config, setup).length < [config.agent].flat().length ? 'Claude account this company\'s manager may use' : 'AI account this company may use';
        const last = setup && sessions.find(row => row.session.startsWith('setup-'));
        const cut = last && ['started', 'working'].includes(last.state) ? last : undefined;
        try {
-        await report(cut?.session ?? `agent-limits-${Math.round(readyAt / 1000)}`, 'waiting', `Every AI account this company may use is at its limit. Work starts again by itself on ${until.slice(0, 10)} at ${until.slice(11, 16)} UTC.`,
+        await report(cut?.session ?? `agent-limits-${Math.round(readyAt / 1000)}`, 'waiting', `Every ${accounts} is at its limit. Work starts again by itself on ${until.slice(0, 10)} at ${until.slice(11, 16)} UTC.`,
          ...cut?.report ? ['--if-newest', cut.report] : []);
         toldLimit = readyAt;
-        console.log(`${new Date().toISOString()} Every agent connection is at its limit until ${until}.`);
+        console.log(`${new Date().toISOString()} Every agent connection that takes this work is at its limit until ${until}.`);
        } catch (error) { if (error.ended) throw error; }
       }
       // Keep polling public release metadata on schedule while every agent is cooling down.

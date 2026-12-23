@@ -22,7 +22,8 @@ def order(mode):
 
 def choose(mode, kind, kinds):
     """(model or None, effort) for this session on this kind of connection, or None when the kind takes no such session.
-    kinds is every kind the company has connected: beside a Claude connection, Codex takes none."""
+    kinds is every kind the company has connected: beside a Claude connection, Codex takes none. The starter waits for the
+    same connections (takers in main.mjs), so change both together."""
     if kind != "claude" and "claude" in kinds:
         return None
     return ROUTES.get(mode, {}).get(kind)

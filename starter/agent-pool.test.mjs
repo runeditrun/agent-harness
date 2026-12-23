@@ -75,7 +75,7 @@ test('a desktop manager may use its tools in setup and in a scheduled session', 
  }
 });
 
-test('a scheduled session runs on the Claude connections in order, passes over Codex, and skips a limited home on a later wake after restart', { timeout: 60_000 }, async t => {
+test('a scheduled session runs on the Claude connections in order, passes over Codex, skips a limited home on a later wake after restart, and waits once every Claude one is at its limit', { timeout: 60_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;
  const stop = async () => {
@@ -107,10 +107,7 @@ test('a scheduled session runs on the Claude connections in order, passes over C
  const path = name => join(root, name);
  await Promise.all(agents.map(async ({ kind, bin, home }) => {
   await mkdir(home);
-  const limited = home !== agents[2].home;
-  const events = kind === 'codex'
-   ? [{ type: 'turn.failed', error: { code: 'usage_limit_reached', resets_at: resetsAt } }]
-   : limited ? rejected : [{ type: 'result', is_error: false }];
+  const refusal = kind === 'codex' ? [{ type: 'turn.failed', error: { code: 'usage_limit_reached', resets_at: resetsAt } }] : rejected;
   await writeFile(bin, `#!/usr/bin/env node
 const { appendFileSync, existsSync, readFileSync } = require('node:fs');
 const kind = ${JSON.stringify(kind)};
@@ -119,8 +116,9 @@ const home = kind === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.COD
 appendFileSync('agent-attempts.jsonl', JSON.stringify({
  kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
-for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event));
-process.exitCode = ${limited} ? 1 : 0;
+const limited = ${home !== agents[2].home} || existsSync('all-limited');
+for (const event of limited ? ${JSON.stringify(refusal)} : [{ type: 'result', is_error: false }]) console.log(JSON.stringify(event));
+process.exitCode = limited ? 1 : 0;
 `, { mode: 0o700 });
  }));
  await writeFile(path('pass.env'), "export CLAUDE_CONFIG_DIR='./stale-claude-home' CODEX_HOME='./stale-codex-home'\n", { mode: 0o600 });
@@ -204,5 +202,30 @@ process.exitCode = ${limited} ? 1 : 0;
  assert.equal(allAttempts[2].home, agents[2].home);
  assert.equal(allAttempts[2].replyKind, 'claude');
  assert.ok(Date.now() / 1000 < resetsAt);
+ assert.deepEqual(await stop(), [0, null]);
+
+ // The last Claude connection reaches its limit as well. Codex has room, but takes no scheduled session: the starter waits
+ // and tells the owner once until when, instead of starting a session that is refused at every poll.
+ const reports = [];
+ business.report = args => { reports.push(args); return { structuredContent: args }; };
+ await writeFile(path('all-limited'), '');
+ const lastWake = { reason: 'new_work', at: new Date().toISOString() };
+ handover.wake.push(lastWake);
+ start();
+ await completedPass(4);
+ const polled = handoverPolls();
+ await until(() => handoverPolls() >= polled + 20);
+ const sessions = new Set((await readFile(path('passes/routes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).session));
+ assert.equal(sessions.size, 3, 'one session for each wake');
+ assert.equal((await attempts()).length, 4);
+ assert.deepEqual(reports.map(({ session, state }) => [session, state]), [[`agent-limits-${resetsAt}`, 'waiting']]);
+ const resets = new Date(resetsAt * 1000).toISOString();
+ assert.ok(reports[0].words.includes(`${resets.slice(0, 10)} at ${resets.slice(11, 16)} UTC`), reports[0].words);
+ // Once the limit has passed the same wake starts by itself.
+ await rm(path('all-limited'));
+ await writeFile(path('passes/.agent-limits.json'), JSON.stringify({ [`claude:${agents[0].home}`]: resetsAt, [`claude:${agents[2].home}`]: Date.now() / 1000 + 1 }));
+ const resumed = (await completedPass(5))[4];
+ assert.deepEqual([resumed.kind, resumed.home], ['claude', agents[2].home]);
+ assert.ok(resumed.prompt.includes(JSON.stringify(lastWake)));
  assert.deepEqual(await stop(), [0, null]);
 });

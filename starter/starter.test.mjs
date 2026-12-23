@@ -101,7 +101,7 @@ process.stdout.write(JSON.stringify(answers[tool] ?? { ok: true }));
  assert.ok(calls.every(([tool, ...rest]) => tool !== 'session.report' || !/finished|stopped/.test(rest.join(' '))));
 });
 
-test('a company whose every agent connection is at its limit says so once in the Business, with the time it starts again', async t => {
+test('a setup whose every agent connection is at its limit says so once in the Business, with the time it starts again, and starts on whichever connection has room first', async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-limited-'));
  t.after(() => rm(root, { recursive: true, force: true }));
  await writeFile(join(root, 'rer.mjs'), `import { appendFileSync } from 'node:fs';
@@ -122,11 +122,16 @@ process.stdout.write(JSON.stringify(tool === 'read_handover' ? { stopped: false,
  const exited = new Promise(resolve => starter.once('close', resolve));
  t.after(() => starter.kill('SIGKILL'));
  const calls = async () => (await readFile(join(root, 'calls.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+ const reported = async () => (await calls()).filter(([tool]) => tool === 'session.report').map(row => row.join(' '));
  for (let i = 0; i < 200 && (await calls()).filter(([tool]) => tool === 'read_handover').length < 4; i++) await new Promise(r => setTimeout(r, 50));
- starter.kill('SIGTERM');
- assert.equal(await exited, 0);
- const reports = (await calls()).filter(([tool]) => tool === 'session.report').map(row => row.join(' '));
+ const reports = await reported();
  assert.equal(reports.length, 1);
  assert.match(reports[0], /--state waiting/);
  assert.ok(reports[0].includes(new Date(reset * 1000).toISOString().slice(0, 10)));
+ // Codex has room again before Claude does: setup, unlike a scheduled session, starts there.
+ await writeFile(join(folder, 'passes', '.agent-limits.json'), JSON.stringify({ 'claude:/homes/one': reset }));
+ for (let i = 0; i < 200 && (await reported()).length < 2; i++) await new Promise(r => setTimeout(r, 50));
+ starter.kill('SIGTERM');
+ assert.equal(await exited, 0);
+ assert.match((await reported())[1] ?? '', /--session setup-\S+ --state started/);
 });
