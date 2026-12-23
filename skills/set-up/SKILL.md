@@ -41,9 +41,9 @@ customer can use it, and tell the owner in one sentence what they can now do.
 **Before customers can write to HappyToHelp.** A new one answers them by itself: an away message in the chat, AI replies
 where an AI key is installed, and mails for "received" and "solved", whatever the company's rule on messages says. Where
 the owner wants to be asked first, or has not said, call `happytohelp.notices.read`, then `happytohelp.notices.hold`,
-`happytohelp.notices.workflow.hold` and `happytohelp.notices.survey.hold`, and `happytohelp.ai_replies.draft`, and read
-them back. The away message has no call: tell the owner its words and that they turn it off under Settings, Project,
-Availability. Then ask once, by name, which of these they want.
+`happytohelp.notices.workflow.hold` and `happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and
+`happytohelp.away_message.set` with `on` false (before 0.4.123 the owner turns the away message off under Settings,
+Project, Availability), and read them back. Then ask once, by name, which of these they want.
 
 **Move the work.** Switch a job once the new tool can do it from now on: its settings, connections, open work, and the
 people it must keep reaching. Subscribers arrive already subscribed. Read the old tool through its export or a read
