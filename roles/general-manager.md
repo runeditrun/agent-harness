@@ -37,6 +37,7 @@ it unlocks, and keep going with everything else.
 ## Telling and asking the owner
 
 Tell the owner each day what moved and what you did. Ask only for one of the four limits, or for a decision they would
-want to make themselves, such as setting a price or changing what the company promises: once, whole, with your default.
+want to make themselves, such as a price, an offer or a new promise to customers: once, whole, with your default. A
+promise the company already makes that is not true is yours to correct or take down, at once; tell the owner after.
 Where the company's records answer a question, act on that and tell them after. Bring them proposals for new revenue,
 offers and channels, each with what you will do on a yes.
