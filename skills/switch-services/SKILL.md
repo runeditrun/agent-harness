@@ -98,10 +98,12 @@ sides and note 240, a measure's 80:
 - `examples`, up to 12 {at, title, old, new, better, note?, url?}: real cases, the worst for the new tool first.
   `note` gives the cause and whether it is fixed. `url` is a page on the host of `to.address` or `from.address`.
 - `not_compared`, up to 6 sentences: what this cannot show.
-- `change` {steps, notices, sends, minutes}: what you will do (up to 8 steps); who will notice what; what starts
+- `change` {steps, steps_done?, notices, sends, minutes}: what you will do (up to 8 steps); who will notice what; what starts
   reaching real people, or null if nothing does; how long it takes. After it the new tool does the job for real, and
   the old one has stopped or the owner knows how long both will speak. Recording a new main tool while the old one
-  still does all the work is no switch.
+  still does all the work is no switch. `steps_done` has one true or false per step, in the same order, true only for
+  what you have checked. Send the document again with it after the switch and whenever a step is finished; without it
+  the owner reads that you have not said which steps are done.
 - `needs`, up to 6 {words, who, done, page?}: what the switch still waits for, and nothing else. `who` is `owner` only
   for what only they can give, such as an account, a payment, a person's details or a right you do not hold in the old
   service, with the exact act in `words` and, in `page`, where they do it. Everything else is `manager`, and is yours

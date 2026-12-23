@@ -16,7 +16,7 @@ DOCUMENT = {
     "measures": [{"label": "Outages caught", "old": "3", "new": "2", "better": "old"}],
     "examples": [{"at": "2026-11-03T02:00:00Z", "title": "The shop was down", "old": "Mailed at 02:01", "new": None, "better": "old"}],
     "not_compared": ["Whether anyone read the mail."],
-    "change": {"steps": ["Turn alerts on."], "notices": "The team sees a new sender.", "sends": "Alerts to the team.", "minutes": 5},
+    "change": {"steps": ["Turn alerts on."], "steps_done": [True], "notices": "The team sees a new sender.", "sends": "Alerts to the team.", "minutes": 5},
     "needs": [], "back": {"steps": ["Turn alerts off."], "minutes": 5, "until": "2099-01-01T00:00:00Z"}, "url": None,
 }
 

@@ -186,13 +186,16 @@ class Check:
     def plan(self, d):
         for at, row in self.rows(d['not_compared'], 'not_compared', 6):
             self.text(row, at)
-        for name, required, optional, most in (('change', ('sends',), ('steps', 'notices', 'minutes'), 8), ('back', (), ('steps', 'minutes', 'until'), 6)):
+        for name, required, optional, most in (('change', ('sends',), ('steps', 'steps_done', 'notices', 'minutes'), 8), ('back', (), ('steps', 'minutes', 'until'), 6)):
             part = d[name]
             if part is None:
                 self.look.append(f'{name}: the owner sees that you have not said ' + ('what changes' if name == 'change' else 'how it goes back'))
             elif self.fields(part, name, required, optional):
                 for at, row in self.rows(part.get('steps', []), f'{name}.steps', most):
                     self.text(row, at)
+                done = part.get('steps_done')
+                if done is not None and not (isinstance(done, list) and all(type(x) is bool for x in done) and len(done) == len(part.get('steps') or [])):
+                    self.fix.append(f'{name}.steps_done: one true or false for each step, in the same order')
                 self.whole(part.get('minutes'), f'{name}.minutes')
                 for field in ('notices', 'sends'):
                     self.text(part.get(field), f'{name}.{field}', null=True)
