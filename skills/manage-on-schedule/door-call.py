@@ -10,7 +10,8 @@ Add --door ADDRESS to use an address you already hold: it must be the door the B
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
 never printed) and prints the answer's result. The door applies the company's signed policy itself: its classes, caps
-and the owner's approval for a customer send. A call the door holds for the owner is put on their Today here, once, with the
+and the owner's approval for a customer send. An answer a door gives twice, as text and as structuredContent, is printed
+once, as structuredContent, and `list` leaves out what a caller does not need (`rpc tools/list` prints it all). A call the door holds for the owner is put on their Today here, once, with the
 access that made it (a tool lets no other read it); what was done is said on standard error.
 Exit: 0 the result, 1 the Business or the door refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
 """
@@ -100,6 +101,23 @@ def business(tool, arguments):
     return json.loads(done.stdout)
 
 
+def once(result, listing=False):
+    """The result without what it says twice, or what a list says that no caller needs: all of it is read, and paid for."""
+    if not isinstance(result, dict):
+        return result
+    if listing:
+        tools = [{**{key: value for key, value in tool.items() if key != 'outputSchema'},
+                  **({'_meta': {key: value for key, value in tool['_meta'].items() if key != 'com.runeditrun/clauses'}}
+                     if isinstance(tool.get('_meta'), dict) else {})} for tool in result.get('tools', [])]
+        return {**result, 'tools': tools}
+    try:
+        [said] = result['content']
+        same = said['type'] == 'text' and json.loads(said['text']) == result['structuredContent']
+    except (KeyError, TypeError, ValueError):
+        same = False
+    return {key: value for key, value in result.items() if key != 'content'} if same else result
+
+
 def held(result):
     """The door's own account of a call that waits for a person, or None for any other answer."""
     error = ((result.get('_meta') or {}).get('com.runeditrun/error') if isinstance(result, dict) else None) or {}
@@ -183,7 +201,7 @@ def main():
         print(json.dumps(reply['error'], indent=1))
         return 1
     result = reply.get('result')
-    print(json.dumps(result, indent=1))
+    print(json.dumps(once(result, options.action == 'list'), ensure_ascii=False))
     waiting = held(result)
     if waiting:
         put_on_today(waiting, options, params, door, token)

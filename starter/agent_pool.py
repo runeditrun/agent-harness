@@ -44,6 +44,15 @@ SETUP_SETTINGS = json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlu
 # A desktop session asks nobody (dontAsk), so what is not allowed here is refused. These are what the owner's Connect approval
 # covers; the person's own deny rules in Claude's settings outrank them, and a scheduled session also runs under the pass guard.
 DESKTOP_ALLOW = ["Bash", "Read", "Glob", "Grep", "Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch", "Agent", "Skill"]
+# A desktop's plan is the person's own, often a small one, and every session pays again for what it is told at its start. So the
+# CLI leaves out what is not allowed there anyway or works past the starter (its own schedules and worktrees), and its bundled
+# skills; the person's own skills stay. Its cache is kept five minutes, not an hour: an hour costs 8 dollars a million tokens
+# to write against 5, and pays only where a session waits longer than five minutes at a time. CLAUDE_CODE_PROMPT_CACHE_TTL=1h
+# in the settings' env goes over it.
+DESKTOP_UNUSED = ["Workflow", "CronCreate", "CronDelete", "CronList", "RemoteTrigger", "ScheduleWakeup", "EnterWorktree",
+                  "ExitWorktree", "ReportFindings", "PushNotification", "ShareOnboardingGuide", "SavePlugin", "PublishPlugin"]
+DESKTOP_SETTINGS = {"permissions": {"allow": DESKTOP_ALLOW, "deny": OTHER_SESSIONS + DESKTOP_UNUSED},
+                    "promptCacheTtl": "5m", "disableBundledSkills": True}
 
 
 def connections(config, mode=""):
@@ -98,8 +107,7 @@ def setup_command(kind, binary, model, folder, desktop=False):
     if desktop:
         if kind == "claude":
             return [*life, binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
-                    "--settings", json.dumps({**json.loads(SETUP_SETTINGS),
-                                               "permissions": {"allow": DESKTOP_ALLOW, "deny": OTHER_SESSIONS}}),
+                    "--settings", json.dumps({**json.loads(SETUP_SETTINGS), **DESKTOP_SETTINGS}),
                     "--output-format", "stream-json", "--verbose"]
         return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
     if kind == "claude":
@@ -200,10 +208,10 @@ def invoke(config, path, prefix, command, prompt, mode=""):
         for index, (use_model, effort, note) in enumerate(candidates):
             if command:
                 env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=use_model or "", RER_AGENT_EFFORT=effort or "",
-                           RER_AGENT_ALLOW=",".join(DESKTOP_ALLOW) if config.get("desktop") is True else "")
+                           RER_AGENT_SETTINGS=json.dumps(DESKTOP_SETTINGS) if config.get("desktop") is True else "")
                 note_route(folder, prefix, mode, kind, use_model, effort, note)
             else:
-                for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_ALLOW"):
+                for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_SETTINGS"):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
                 run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True)

@@ -13,28 +13,27 @@ binary=$RER_AGENT_BIN
 model=$RER_AGENT_MODEL
 # The session mode's effort (starter/routes.py); empty keeps the connection's default.
 effort=${RER_AGENT_EFFORT:-}
-# The selected kind follows this attempt into its rer Business replies.
-allow=${RER_AGENT_ALLOW:-}
-unset RER_AGENT_BIN RER_AGENT_MODEL RER_AGENT_EFFORT RER_AGENT_ALLOW
+# The selected kind follows this attempt into its rer Business replies. A desktop session brings settings of its own (agent_pool.py).
+more=${RER_AGENT_SETTINGS:-}
+unset RER_AGENT_BIN RER_AGENT_MODEL RER_AGENT_EFFORT RER_AGENT_SETTINGS
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # One protected marker per invocation, independent of wall time, concurrent seats and guard.log.
 # Only an evaluated denial (10) leaves it intact on a nonzero hook exit. Both refusals block the tool.
 guard_ok=$(mktemp "$company/passes/.tool-guard.XXXXXXXX")
 trap 'rm -f "$guard_ok"' EXIT
-settings=$(python3 -I - "$kind" "$allow" "$guard_ok" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
+settings=$(python3 -I - "$kind" "$more" "$guard_ok" "$here/pass-guard.py" "$company" "$record" "$pass_id" <<'PY'
 import json, os, shlex, sys
-mode, allow, marker, *args = sys.argv[1:]
+mode, more, marker, *args = sys.argv[1:]
 guard = shlex.join(["python3", "-I", *args, "--runner"])
 guard += ' || { [ "$?" = 10 ] || /bin/rm -f ' + shlex.quote(marker) + '; exit 2; }'
 hook = [{"matcher": "", "hooks": [{"type": "command", "command": guard}]}]
 if mode == "claude":
     # tool-life's shell, named here too: these --settings outrank a CLAUDE_CODE_SHELL in the settings files a desktop session loads.
     shell = os.path.join(os.path.dirname(args[0]), "tool-bash")
-    # A desktop session asks nobody: what its connection does not allow (agent_pool.py DESKTOP_ALLOW) is refused.
     # Denied to every session: the two tools that reach other Claude sessions open on this computer (agent_pool.py OTHER_SESSIONS).
-    permissions = {"deny": ["SendMessage", "ListAgents"], **({"allow": allow.split(",")} if allow else {})}
+    # A desktop session has settings of its own: it asks nobody, so what they do not allow is refused (agent_pool.py DESKTOP_SETTINGS).
     print(json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "env": {"CLAUDE_CODE_SHELL": shell},
-                      "permissions": permissions, "hooks": {"PreToolUse": hook}}))
+                      "permissions": {"deny": ["SendMessage", "ListAgents"]}, **json.loads(more or "{}"), "hooks": {"PreToolUse": hook}}))
 else:
     print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
 PY
