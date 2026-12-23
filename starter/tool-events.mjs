@@ -50,7 +50,7 @@ async function uptimeIncidents(call) {
  const { items } = await call('uptime.monitors.list', {});
  const rows = [];
  for (const monitor of items) {
-  if (!monitor.enabled || !['Failing', 'Recovering'].includes(monitor.current?.state)) continue;
+  if (!monitor.enabled || monitor.current?.state !== 'Failing') continue;
   const { incidents } = await call('uptime.reports.read', { id: monitor.id, period: '24h' });
   for (const incident of incidents) {
    if (!incident.imported && incident.endedAt === null) rows.push({ kind: 'check_down', id: incident.id, subject: monitor.id, at: ms(incident.startedAt) });
@@ -75,13 +75,13 @@ async function oncallAlerts(call) {
  return rows;
 }
 
-// An alert, an incident nobody acknowledged and an open incident whose source recovered each wake the on-call responder.
+// An alert and an incident nobody acknowledged each wake the on-call responder.
 async function oncallWatch(call) {
  return [...await oncallAlerts(call), ...await oncallIncidents(call)];
 }
 
-// An incident wakes its responder when it opens (nobody has acknowledged it) and again when its source recovers while it
-// is still open, so the responder resolves it with the evidence or says why it stays open.
+// An incident wakes its responder when it opens (nobody has acknowledged it). When its source recovers while it is still open,
+// the next session is told, so it resolves it with the evidence or says why it stays open.
 async function oncallIncidents(call) {
  const { data } = await call('oncall.incidents.list', {});
  return data.flatMap(incident => {
@@ -244,16 +244,27 @@ export async function pollToolEvents(sources, business, cache, signal, events) {
  });
 }
 
-export function queueToolEvents(events, rows) {
+// Queues what each tool newly lists. What a tool that was read no longer lists is over, or somebody dealt with it: it leaves the
+// queue for `alerts`, unless a session has it now (`taken`). So does an incident whose source recovered: it needs no session of
+// its own, only somebody to resolve it in the next one.
+export function queueToolEvents(events, results, taken = []) {
+ const rows = results.map(result => result.events), listed = new Set(rows.flat().map(({ key }) => key));
+ const read = new Set(results.filter(result => result.readable && !result.people).map(({ tool }) => tool));
  const seen = { ...events.toolSeen }, now = Date.now(), toolSince = events.toolSince ?? now - firstLookMs;
  for (const [key, at] of Object.entries(seen)) if (at < now - rememberEventMs) delete seen[key];
- const pending = [...events.pending];
+ const over = events.pending.filter(row => row.reason === 'tool_event' && read.has(row.tool) && !listed.has(row.key) && !taken.includes(row));
+ const pending = events.pending.filter(row => !over.includes(row)), found = new Date(now).toISOString();
+ // One that is listed again fails again, and is queued again.
+ for (const { key } of over) delete seen[key];
+ // A check keeps its name from one outage to the next, so one that flaps shows (alerts.mjs).
+ const alerts = over.map(row => ({ id: `${row.tool} ${row.kind === 'check_down' ? row.subject : row.id}`, state: row.kind, since: row.at, until: found }));
  for (const row of rows.flat().sort((a, b) => a.at.localeCompare(b.at))) {
   const at = Date.parse(row.at);
   if (at < toolSince || Object.hasOwn(seen, row.key)) continue;
   seen[row.key] = at;
-  pending.push({ ...row, reason: 'tool_event' });
+  if (row.kind === 'incident_source_recovered') alerts.push({ id: `${row.tool} incident ${row.id}`, state: 'has a source that recovered, and is open until somebody resolves it', since: row.at, until: row.at });
+  else pending.push({ ...row, reason: 'tool_event', found });
  }
- return events.toolSince && pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
-  ? events : { ...events, toolSince, toolSeen: seen, pending };
+ return events.toolSince && !alerts.length && pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
+  ? events : { ...events, toolSince, toolSeen: seen, pending, ...alerts.length && { alerts: [...events.alerts ?? [], ...alerts] } };
 }

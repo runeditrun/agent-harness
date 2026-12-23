@@ -19,7 +19,9 @@ of the tools the company watches. Go straight to the newest of each. `release-wa
 checks any release yourself (its signed notice and proof runs).
 
 Before you deploy, write a restore point in the tool's page: the Worker version now serving, a D1 Time Travel bookmark
-(`wrangler d1 time-travel info <database> --json` under the grant), and the undo, `rer deploy --put-back <version>`. If
+(`wrangler d1 time-travel info <database> --json` under the grant), and the undo, `rer deploy --put-back <version>`. The
+bookmark is the backup an update needs, and taking it stops nothing. Do not copy the database out (a D1 export) for an
+update as well: while Cloudflare copies it, the tool answers nobody, customers included. If
 a release asks for writers to pause, pause them briefly inside the deploy: check that nothing is in flight, set the
 Worker's cron schedules to `[]`, deploy in place, then put the schedules back exactly as you read them, on failure too.
 Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pair and verify), then run
