@@ -5,45 +5,38 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chosenReason, firstReason, nextWork, observeHealth, unsetReason } from './wakes.mjs';
+import { chosenReason, firstReason, nextWork, unsetReason } from './wakes.mjs';
 import { publicAddress, watchTools } from './health.mjs';
 
-test('due owner work, one health transition and a changed release each wake a session once across restarts, and the manager chooses when it runs next', () => {
+test('due owner work and a changed release each wake a session once across restarts, and the manager chooses when it runs next', () => {
  const now = Date.parse('2026-12-04T01:00:00Z'), iso = ms => new Date(ms).toISOString();
  const at = new Date(now + 30_000).toISOString();
- const tool = 'https://status.example/';
  const handover = { wake: [{ reason: 'Owner decided', at }], hand_off: [],
   wanted: [{ listing: 'status', version: '1.0.0', source_revision: 'one' }] };
- const start = nextWork(handover, { [tool]: true }, null, now);
+ const start = nextWork(handover, [], null, now);
  assert.deepEqual(start.reasons, ['First connection']);
- assert.deepEqual(nextWork(handover, { [tool]: true }, { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 29_000).reasons, []);
+ assert.deepEqual(nextWork(handover, [], { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 29_000).reasons, []);
  const changed = { ...handover, wanted: [{ listing: 'status', version: '1.1.0', source_revision: 'two' }] };
- // The first failing probe is the onset the wake gives; a later unchanged probe keeps it.
- const failedAt = new Date(now + 10_000).toISOString(), recoveredAt = new Date(now + 40_000).toISOString();
- const failing = observeHealth(observeHealth({}, { [tool]: false }, failedAt), { [tool]: false }, at);
- const woke = nextWork(changed, { [tool]: false }, { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 30_000, false, {}, true, failing);
- assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed',
-  `Tool health changed at status.example (failed, seen since ${failedAt})`]);
+ const woke = nextWork(changed, [], { ...start.next, nextWakeAt: iso(now + 86_400_000) }, now + 30_000, false, true);
+ assert.deepEqual(woke.reasons, ['New work in the Business handover', 'A tool’s published release changed']);
  // A session ran and chose its next one for two hours on.
  const stored = { ...JSON.parse(JSON.stringify(woke.next)), nextWakeAt: iso(now + 7_200_000) };
- assert.deepEqual(nextWork(changed, { [tool]: false }, stored, now + 60_000).reasons, []);
- assert.deepEqual(nextWork(changed, { [tool]: true }, stored, now + 60_000, false, {}, false, observeHealth(failing, { [tool]: true }, recoveredAt)).reasons,
-  [`Tool health changed at status.example (recovered, seen since ${recoveredAt})`]);
- assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
+ assert.deepEqual(nextWork(changed, [], stored, now + 60_000).reasons, []);
+ assert.deepEqual(nextWork(changed, [], { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
  // The chosen time wakes it, and keeps waking it until a session succeeds and moves it.
- const due = nextWork(changed, { [tool]: false }, stored, now + 7_200_000);
+ const due = nextWork(changed, [], stored, now + 7_200_000);
  assert.deepEqual(due.reasons, [chosenReason]);
  assert.equal(due.next.nextWakeAt, iso(now + 7_200_000));
  // A snapshot on this loop with no chosen time (a driver cleared it) is due at once.
- assert.deepEqual(nextWork(changed, { [tool]: false }, { ...stored, nextWakeAt: undefined }, now + 60_000).reasons, [unsetReason]);
+ assert.deepEqual(nextWork(changed, [], { ...stored, nextWakeAt: undefined }, now + 60_000).reasons, [unsetReason]);
  // A snapshot from an earlier pack line has a session due at once.
- const turnover = nextWork(changed, { [tool]: false }, { ...stored, loop: 'earlier', nextWakeAt: iso(now + 86_400_000), dailyAt: now }, now + 60_000);
+ const turnover = nextWork(changed, [], { ...stored, loop: 'earlier', nextWakeAt: iso(now + 86_400_000), dailyAt: now }, now + 60_000);
  assert.deepEqual([turnover.reasons, turnover.next.nextWakeAt, turnover.next.dailyAt], [[firstReason], iso(now + 60_000), undefined]);
  // The owner's direction wakes it once.
  const directed = { ...changed, standing_direction: { words: 'Focus on revenue.', revision: 2 } };
- const told = nextWork(directed, { [tool]: false }, stored, now + 60_000);
+ const told = nextWork(directed, [], stored, now + 60_000);
  assert.deepEqual(told.reasons, ['The owner’s standing direction changed: read standing_direction in read_handover and follow it from now']);
- assert.deepEqual(nextWork(directed, { [tool]: false }, told.next, now + 90_000).reasons, []);
+ assert.deepEqual(nextWork(directed, [], told.next, now + 90_000).reasons, []);
 });
 
 test('the unattended health check only reads public HTTPS without credentials or query values', async () => {

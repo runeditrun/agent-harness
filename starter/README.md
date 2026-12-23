@@ -7,9 +7,14 @@ session until set-up is done, then starts the company's general manager (`skills
   `<record>/next-session`, kept as `nextWakeAt` in the snapshot. A time after the session started is its choice; none,
   or an older one, means a day after it started. A time sooner than a quarter hour or later than a week from the end is
   taken as that bound. Every time is the starter's own clock, so a test's driven clock reads it the same way;
-- when something changed: the owner's answer, request or standing direction, new Business work, a tool's health, access,
-  choices or closed door, a release answer or an rer update. An unchanged input never wakes it twice, and every queued
-  change rides on the one session about to start;
+- when something changed: the owner's answer, request or standing direction, new Business work, access or choices, a
+  release answer or an rer update. An unchanged input never wakes it twice, and every queued change rides on the one
+  session about to start;
+- when a tool's address does not answer (looked at every five minutes) or its agent door is closed, and it is still so at
+  a second look at least a minute later, just before the session would start (`alerts.mjs`). What was over by then, and
+  every recovery, starts none: the wake line of the next session names it, with its times. A tool that failed three times
+  in a day, each time over by the next look, starts one session that says so, at most once a day.
+  `starter-events.json` keeps all of these under `alerts`;
 - when a person outside wrote and nobody has answered: a customer's message in HappyToHelp, mail HappyToHelp holds aside
   because nothing proves its sender (as with mail forwarded from an old mailbox), or an inquiry from the website's form in
   Pane. It starts once nobody has written for two minutes, and at the latest five minutes after the first message read, so
@@ -41,8 +46,9 @@ session until set-up is done, then starts the company's general manager (`skills
   file only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong
   in one line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those
   about once a week (`skills/release/SKILL.md`);
-- beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
-  or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
+- beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall alert or incident, or a
+  new or regressed Spool issue (`tool-events.mjs`). Each wakes once, after a second look as above. One that is over by
+  then, or an open incident whose source recovered, waits for the manager's next session. One still open wakes up to seven days after it
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before
   the very first look wakes nobody.
 

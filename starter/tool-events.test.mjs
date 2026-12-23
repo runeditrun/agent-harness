@@ -10,7 +10,7 @@ import { nextWork } from './wakes.mjs';
 import { running } from './fixtures/running.mjs';
 
 
-test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, beside a running manager pass, and the manager for an unpaired door', { timeout: 65_000 }, async t => {
+test('the starter wakes specialists for Oncall incidents and Spool issues once across a busy restart, beside a running manager pass, and the manager for an unpaired door, and tells it of a recovered incident', { timeout: 65_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-tools-'));
  const lock = join(root, 'passes', '.lock'), specialistLock = join(root, 'passes', '.specialist-lock'), settings = join(root, 'starter.json');
  const prompts = join(root, 'prompts'), eventFile = join(root, 'starter-events.json');
@@ -71,12 +71,12 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  };
  const events = async () => JSON.parse(await readFile(eventFile, 'utf8'));
  const start = () => {
-  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), '--import', fileURLToPath(new URL('fixtures/short-poll.mjs', import.meta.url)), fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), '--import', fileURLToPath(new URL('fixtures/fast-clock.mjs', import.meta.url)), fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
   exited = new Promise(resolve => starter.once('close', resolve));
  };
  start();
  await until(() => stat(join(root, 'passes', 'skipped.log')));
- assert.equal((await events()).pending.length, 3);
+ assert.equal((await events()).pending.length, 2);
  const receipt = JSON.parse(await readFile(join(root, 'starter-watch.json'), 'utf8'));
  assert.equal(receipt.pid, starter.pid);
  for (const tool of ['oncall', 'spool']) {
@@ -96,7 +96,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  await until(async () => (await readFile(prompts, 'utf8')).includes('What woke this session'));
  const prompt = await readFile(prompts, 'utf8');
  assert.match(prompt, /"seat":"on-call responder","tool":"oncall","kind":"incident_opened","id":"incident-1","subject":"service-1"/);
- assert.match(prompt, /"kind":"incident_source_recovered","id":"incident-2"/);
+ assert.match(prompt, /What woke this session.*oncall incident incident-2 has a source that recovered, and is open/s);
  assert.match(prompt, /"seat":"triage engineer","tool":"spool","kind":"issue_new","id":"issue-1","subject":"web"/);
  assert.doesNotMatch(prompt, /private payload|edge-token|historical|"done"|issue-2/);
  assert.equal(prompt.split('Tool events woke this session').length, 2);

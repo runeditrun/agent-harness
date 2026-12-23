@@ -6,10 +6,11 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
+import { alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLookMs, standing, toldBefore } from './alerts.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
-import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
+import { nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
 import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
@@ -129,11 +130,16 @@ async function run(file) {
  const nextToolPoll = new Map(), unpaired = new Map(), offers = new Map();
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
+ if (previous && !previous.alerts) {
+  previous = { ...previous, alerts: toldBefore(previous) };
+  events = { ...events, alerts: [...events.alerts ?? [], ...previous.alerts] };
+  await save(eventFile, events);
+ }
  // Only immediate release intake retries a closed door after a restart: a daily install must not wake a manager for an unchanged door.
- if (immediateReleases && previous?.closedDoors) previous = { ...previous, closedDoors: [] };
+ if (immediateReleases && previous) previous = { ...previous, alerts: previous.alerts.filter(row => row.until || !isDoor(row)) };
  // worker holds passes/.lock (setup, manager session, release); beside is a manager session for tool events under its own
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
- let worker, beside, health = previous?.health ?? {}, healthSeen = {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
+ let worker, beside, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
  let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null, chosen;
  // The agents' last answer while the owner is asked to sign in, and whether it said a sign-in works with no session since to bear it out.
  let signIn, askSignInAt = 0, vouched = false;
@@ -259,6 +265,11 @@ async function run(file) {
   else if (code !== exhausted && code !== cutShort && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
   if (kind !== 'release' && !deferred.has(code)) await noteEnd(active, code === 0);
  };
+ const lookAtHealth = async () => {
+  const health = await watchTools(apps), noted = noteAlerts(events, healthLook(events, health));
+  nextHealth = Date.now() + healthMs;
+  if (noted !== events) await saveEvents(noted);
+ };
  // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. Answers
  // the tools it could read.
  const watch = async sources => {
@@ -285,7 +296,8 @@ async function run(file) {
    available.set(key, state);
   }
   await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
-  const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(events, results.map(result => result.events)));
+  const noted = noteAlerts(events, doorLook(available));
+  const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(noted, results, beside?.toolEvents));
   if (detected !== events) await saveEvents(detected);
   return new Set(results.filter(result => result.readable).map(({ tool }) => tool));
  };
@@ -414,13 +426,7 @@ async function run(file) {
     }
     if (setupDeferred) continue;
     if ((!worker || !beside) && Date.now() >= retryAt) {
-     if (Date.now() >= nextHealth) {
-      if (apps) {
-       health = await watchTools(apps);
-       healthSeen = observeHealth(healthSeen, health, new Date().toISOString());
-      }
-      nextHealth = Date.now() + healthMs;
-     }
+     if (apps && Date.now() >= nextHealth) await lookAtHealth();
      if (stop.signal.aborted) break;
      const watchConfigured = immediateReleases && existsSync(join(config.folder, 'release-watch.json'));
      const readyAt = await poolReadyAt(config);
@@ -448,8 +454,16 @@ async function run(file) {
       continue;
      }
      if (nobodySignedIn && !worker && !beside) continue;
-     const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
-     if (!setup && !beside && toolEvents.length) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
+     // The second look (alerts.mjs): what its tool no longer lists as open leaves the queue, and waits for the next session.
+     const stood = () => events.pending.filter(row => row.reason === 'tool_event' && !(Date.parse(row.found) > Date.now() - secondLookMs)).slice(0, 10);
+     let toolEvents = setup || beside ? [] : stood();
+     const again = sources.filter(source => !source.people && !dueSources.includes(source) && toolEvents.some(({ tool }) => tool === source.tool));
+     if (again.length) {
+      await watch(again);
+      if (stop.signal.aborted) break;
+      toolEvents = stood();
+     }
+     if (toolEvents.length) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
      if (worker) continue;
      // A finished setup can already be in the Business when a starter restarts before saving its local snapshot.
      const firstManagement = previous?.firstManagementPending || (!previous && !setup);
@@ -458,8 +472,13 @@ async function run(file) {
      // Read before the stop check: a TERM during the walk starts nothing.
      const installed = await harnessIdentity();
      if (stop.signal.aborted) break;
-     const { reasons, next } = nextWork(handover, health, previous, Date.now(), releasePending,
-      Object.fromEntries(available), immediateReleases, healthSeen);
+     // The second look at what has failed for a minute, just before its session.
+     const stands = standing(events.alerts ?? [], previous?.alerts);
+     if (apps && stands.some(({ state }) => state === 'failed')) await lookAtHealth();
+     const doors = sources.filter(({ key }) => stands.some(({ id }) => id === doorOf(key)));
+     if (doors.length) await watch(doors);
+     if (stop.signal.aborted) break;
+     const { reasons, next } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const watchDue = watchConfigured && Date.now() >= nextRelease;
      const [event] = pending;
@@ -479,6 +498,11 @@ async function run(file) {
      if (people.length) reasons.push(peopleReason(people, kept?.at));
      // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
      if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
+     // Whatever starts it, a session is told everything that failed since the last one that worked.
+     if (event || reasons.length) {
+      reasons.push(...alertNotes(events.alerts ?? [], previous?.alerts));
+      next.alerts = events.alerts ?? [];
+     }
      if (stop.signal.aborted) break;
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
