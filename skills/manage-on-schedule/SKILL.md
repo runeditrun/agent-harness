@@ -38,6 +38,9 @@ except Connect GitHub on one marked `ask/github/<act>`.
 "class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask on their Today;
 `--withdraw '[{"class":…,"request_id":…}]'` takes one back, and `decision.inventory` lists what is open. `rer business
 tools --json` describes every call, its fields and limits.
+`words` is what they read first and `action` is the yes button, beside a No. Ask so that yes to the question is that button
+and no is the No: "Shall I refund Ann $38?" with "Refund $38", never with "Keep the refusal". Give `options` only for a real
+third way, not for the yes or the no again.
 
 **Stop.** The starter ends the session when the owner stops the company. Work that should outlive a session goes in the
 record. What you start with `&` or nohup ends when the session does; run_in_background keeps the session open until it
