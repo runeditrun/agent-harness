@@ -38,6 +38,7 @@ page signed out, and save and read back the tool's first real work through its d
 people it must keep reaching. Subscribers arrive already subscribed. Read the old tool through its export or a read
 connection, keep private data in `work/` and out of the record, and match by source id so a second run adds nothing
 twice. Older history is backfill, done later or never. Retiring the old service is a separate, later step. Write in the
-tool's page what you moved, what did not copy, and the undo.
+tool's page what you moved, what did not copy, and the undo. Where an outside service does the job today, show the owner
+first what the new tool would have done and switch on their press: `pack/skills/switch-services/SKILL.md`.
 
 **Other software.** Use its supported install and management interfaces under the company's grants.

@@ -47,10 +47,10 @@ If it is not there yet, make the folder and run `git init` in it.
 - `next-session`: when you want your next session.
 
 Rewrite a page to say what is true now and commit the paths you changed. A tool's new release:
-`pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; what you would have sent, passed on or
-held over recent support and outbound messages, beside what happened, for the owner:
-`pack/skills/compare-replies/SKILL.md` (where the company's HappyToHelp has its own page for this, Reports, "Before you
-switch on", that comes first).
+`pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; an outside service the company still
+runs on, what one of its tools would have done instead, and the switch when the owner presses it:
+`pack/skills/switch-services/SKILL.md`, with `pack/skills/compare-replies/SKILL.md` for support replies and outbound
+messages.
 
 ## The owner's four limits
 

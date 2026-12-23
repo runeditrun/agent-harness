@@ -5,7 +5,9 @@ description: Where HappyToHelp has the page for it, record recent support messag
 
 # If sending had been on
 
-An owner deciding whether to switch on sending wants to see first what it would have done with recent messages.
+An owner deciding whether to switch on sending wants to see first what it would have done with recent messages. This
+is the case by case part, for messages; where a helpdesk or mailing service is being replaced, its totals and telling
+cases go in that service's document on Switching (`pack/skills/switch-services/SKILL.md`).
 
 **First, the page the owner opens.** Where the company's HappyToHelp has it (its tool list has
 `happytohelp.switch_on.read`), they open Reports, "Before you switch on", in HappyToHelp: recent customer messages, what
