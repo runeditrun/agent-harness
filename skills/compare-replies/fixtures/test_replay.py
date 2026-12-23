@@ -100,6 +100,8 @@ class OneReplay(unittest.TestCase):
     def test_only_the_listed_customers_are_answered_and_a_corrected_list_takes_one_back_in(self):
         would = lambda: {key: value["propose"]["would"] for key, value in self.server.kept.items()}
         listed = self.company / "customers.csv"
+        listed.write_text("email,status\nm0@studio.example,active\nm1@studio.example,canceled\n")
+        self.assertEqual((self.run_step("write", "--all", "--customers", str(listed)).returncode, would()), (2, {}), "a customer who left would count")
         listed.write_text("id,email\n1,M0@studio.example\n")
         done = self.run_step("write", "--all", "--customers", str(listed))
         self.assertEqual((done.returncode, would()), (0, {"m0": "reply", "m1": "left_out", "m2": "left_out"}), done.stderr)

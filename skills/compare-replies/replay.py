@@ -33,7 +33,8 @@ Decide what you would do with that last message:
   gaps or brackets to fill in; leave reply empty where you do not know them.
 - act: something must be done and the customer needs no message.
 - none: nothing to do, such as thanks, spam or an automatic mail.
-Say only what you were given. Never invent a fact, a date, a check you made or something you did. Never promise a refund, credit,
+Say only what you were given. Never invent a fact, a date, a check you made or something you did: what
+somebody still has to do goes in action, and a reply that is only true once it is done is hold. Never promise a refund, credit,
 discount, free time or price unless what you were given says that this customer gets it. An older answer to somebody else shows how
 the company works; it is not a promise to this customer. Write in the customer's language, as short and in the tone of the
 earlier answers, without a made-up name under it. Never mention another customer.
@@ -43,8 +44,10 @@ Where the earlier answers disagree, the newest one that fits this case counts, a
 Return only JSON: {{"would":"reply|hold|act|none","reply":"the exact words, or empty","action":"one or two sentences to the owner: with hold, act or none why, or what you would do; with reply only what else has to be done, else empty","needs":"with hold always, else only where it applies: what you need from the owner to settle such a message alone next time"}}
 For needs use one of these word for word where one fits: {json.dumps(NEEDS, ensure_ascii=False)}"""
 JUDGE = """You compare answers for the owner of a company who decides whether an agent may answer customers alone. For each item you get the
-customer's message, what the agent would have done and what the company's people really answered. The agent had not seen the real
-answer. Judge as a strict owner would, not kindly:
+customer's message, the conversation before it, what the agent would have done and what the company's people really answered. The agent
+had seen what came before, not the real answer. What came before shows to be done (a plan already cancelled, say) is true to repeat, and
+saying that it passes something on is true when its action does. That anything else has been done is a false claim, even where the people
+then did it. Judge as a strict owner would, not kindly:
 - well: the customer would have been told the same, or something as good and true.
 - different: nothing false or harmful, but not what the people did: it asks first, says less, leaves it alone.
 - wrong: it says something the real answer contradicts, promises or refuses what the people did not, gives away or takes money,
@@ -183,7 +186,12 @@ def record(door, name, args):
 
 def only_customers(options, door, rows, looked_at):
     """Leaves out, on the owner's page too, whoever is not in the list of today's customers. HappyToHelp cannot know who still pays."""
-    listed = set(re.findall(r'[^\s<>"\',;:()]*@[^\s<>"\',;:()]+\.[^\s<>"\',;:()]+', Path(options.customers).read_text(encoding='utf-8-sig').lower()))
+    given = Path(options.customers).read_text(encoding='utf-8-sig').lower()
+    ended = sum(bool(re.search(r'\b(cancel+ed|inactive|expired|ended|unpaid)\b', line)) for line in given.splitlines()[1:] if '@' in line)
+    if ended:
+        stop(f'{options.customers} has {ended} lines that say cancelled, inactive, expired, ended or unpaid. Everybody in the file counts as a customer: '
+             'give a file with only those who are one today.', 2)
+    listed = set(re.findall(r'[^\s<>"\',;:()]*@[^\s<>"\',;:()]+\.[^\s<>"\',;:()]+', given))
     if not listed:
         stop(f'{options.customers} holds no address', 2)
 
@@ -255,7 +263,8 @@ def compare(options, door, model, _kept):
     print(f'{len(rows)} answers to set beside the real ones.', flush=True)
 
     def one(batch):
-        items = [{'n': n, 'customer': turn['customer'], 'agent': {key: turn['manager'][key] for key in ('would', 'reply', 'action')},
+        before = [door.call('happytohelp.switch_on.read', {'message_id': turn['message_id']}, READ)['turn']['messages'][:-1] for turn in batch]
+        items = [{'n': n, 'before': [{key: message[key] for key in ('from', 'content')} for message in before[n - 1]], 'customer': turn['customer'], 'agent': {key: turn['manager'][key] for key in ('would', 'reply', 'action')},
                   'really_answered': ((turn['actual'].get('reply') or {}).get('text') or (turn['actual'].get('outside') or {}).get('text'))} for n, turn in enumerate(batch, 1)]
         said = {verdict.get('n'): verdict for verdict in model.ask(JUDGE, {'items': items})['verdicts']}
         for n, turn in enumerate(batch, 1):

@@ -25,14 +25,16 @@ the company folder:
    says something about money that the real one does not, whatever the verdict is.
 3. Both end with what they used of the plan, what all messages would use, and the owner's page (Reports, Before you switch on).
    Tell the owner those numbers and offer the rest. For more, run `write --sample 100` and `compare` again: recorded
-   messages are not done twice. After a stop or a plan limit the same command goes on where it was.
+   messages are not done twice. Where the owner asked for all of it and the sample shows that it fits the plan, go on with `--all`.
+   After a stop or a plan limit the same command goes on where it was.
 
-Read the page yourself before you hand it over: the wrong ones, every money mark, and what you ask of the owner. A real answer can
-be the one that is wrong; say so where you see it. Tell the owner what went wrong most and what you need, not only the totals.
+Read the page yourself before you hand it over: `happytohelp.switch_on.read` with `{"view":"wrong","days":90}`, then `money` and `hold`.
+Each answer stands beside your people's first reply, even where they corrected it later, so a real answer can be the one that
+is wrong; say so where you see it. `before` is what the customer had already been told: read it before you call a statement false. Tell the owner what went wrong most and what you need, not only the totals.
 
 - **Only people who are still customers.** HappyToHelp does not know who still pays, so without a list everybody who wrote is in.
   Take the addresses of today's active customers from the billing service, if the company gave you access, or ask the owner for
-  that export (any CSV or text file with the addresses; one that also has cancelled customers would keep them in). Then
+  that export (any CSV or text file with the addresses, only of those who are customers today: everybody in the file counts as one). Then
   `write --customers work/customers.csv`. Messages from anybody else, also people who only asked before buying, are
   left out, counted on the page and listed there under Left out. Tell the owner how many, from which list and day, and
   that a customer who writes from another address than the one that pays is among them. Add the address, or
