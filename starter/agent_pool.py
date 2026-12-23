@@ -24,7 +24,6 @@ from agent_limits import no_work, signed_out, usage_refusal
 import routes
 
 EXHAUSTED = 76
-NO_ROUTE = 2
 SIGNED_OUT = 79
 CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
@@ -136,12 +135,12 @@ def run(settings, prefix, command):
     return invoke(config, path, prefix, command, prompt, mode)
 
 
-def tries(mode, kind, kinds, model, command):
+def tries(mode, kind, model, command):
     """The route for this session on this connection, then the connection's own model if the route is refused before
     work. Setup keeps the connection's own model."""
     if not command:
         return [(model, None, None)]
-    wanted, effort = routes.choose(mode, kind, kinds)
+    wanted, effort = routes.choose(mode, kind)
     wanted = wanted or model
     return [(wanted, effort, None)] if wanted == model else [(wanted, effort, None), (model, effort, None)]
 
@@ -149,14 +148,7 @@ def tries(mode, kind, kinds, model, command):
 def invoke(config, path, prefix, command, prompt, mode=""):
     limits = read_limits(path)
     folder = Path(config["folder"])
-    routed = False
-    pool = list(connections(config, mode))
-    kinds = {kind for _, kind, _, _ in pool}
-    for agent, kind, home, model in pool:
-        if command and not routes.choose(mode, kind, kinds):
-            note_route(folder, prefix, mode, kind, None, None, "this connection takes no scheduled session: they run on a Claude connection")
-            continue
-        routed = True
+    for agent, kind, home, model in connections(config, mode):
         key = kind + ":" + home
         if limits.get(key, 0) > time.time():
             continue
@@ -175,7 +167,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
             raise ValueError("agent binary must resolve to an absolute path")
         # rer attributes replies to this attempt. Only the scheduled wrapper needs the launch details.
         env["RER_AGENT_KIND"] = kind
-        candidates = tries(mode, kind, kinds, model, command)
+        candidates = tries(mode, kind, model, command)
         for index, (use_model, effort, note) in enumerate(candidates):
             if command:
                 env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=use_model or "", RER_AGENT_EFFORT=effort or "",
@@ -209,8 +201,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
         save_limit(path, key, reset, now)
         if not before_work:
             return result.returncode
-    # No connection can take this session at all: a failure the starter retries later, never a usage limit.
-    return EXHAUSTED if routed else NO_ROUTE
+    return EXHAUSTED
 
 
 GRACE = 15.0  # the starter's own grace for a group (processes.mjs)

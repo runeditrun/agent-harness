@@ -75,7 +75,7 @@ test('a desktop manager may use its tools in setup and in a scheduled session', 
  }
 });
 
-test('a scheduled session runs on the Claude connections in order, passes over Codex, skips a limited home on a later wake after restart, and waits once every Claude one is at its limit', { timeout: 60_000 }, async t => {
+test('a scheduled session runs on the Claude connections in order, skips a limited home on a later wake after restart, goes to Codex once every Claude one is at its limit, and waits once all are', { timeout: 90_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;
  const stop = async () => {
@@ -116,7 +116,7 @@ const home = kind === 'claude' ? process.env.CLAUDE_CONFIG_DIR : process.env.COD
 appendFileSync('agent-attempts.jsonl', JSON.stringify({
  kind, prompt, home, args: process.argv.slice(2), locked: existsSync('passes/.lock'), replyKind: process.env.RER_AGENT_KIND,
 }) + '\\n');
-const limited = ${home !== agents[2].home} || existsSync('all-limited');
+const limited = ${home === agents[0].home} || existsSync(${JSON.stringify(kind === 'codex' ? 'codex-limited' : 'claude-limited')});
 for (const event of limited ? ${JSON.stringify(refusal)} : [{ type: 'result', is_error: false }]) console.log(JSON.stringify(event));
 process.exitCode = limited ? 1 : 0;
 `, { mode: 0o700 });
@@ -165,7 +165,7 @@ process.exitCode = limited ? 1 : 0;
 
  start();
  const firstPass = await completedPass(2);
- // A scheduled session runs on a Claude connection's own model: Codex takes no scheduled session and is never routed one.
+ // Claude always comes first: the second Claude connection takes it, on its own model, before the Codex one listed ahead of it.
  assert.deepEqual(firstPass.map(attempt => attempt.kind), ['claude', 'claude']);
  const [claude, next] = firstPass;
  assert.equal(next.home, agents[2].home);
@@ -174,7 +174,7 @@ process.exitCode = limited ? 1 : 0;
   [agents.find(agent => agent.home === attempt.home).model, 'high']);
  const routes = (await readFile(path('passes/routes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
  assert.ok(routes.some(row => row.kind === 'claude' && row.model === 'claude-next-model' && row.effort === 'high'));
- assert.ok(routes.every(row => row.kind !== 'codex' || /takes no scheduled session/.test(row.note)));
+ assert.ok(routes.every(row => row.kind !== 'codex'));
  const passId = claude.prompt.match(/Use pass id (\S+)\./)?.[1];
  assert.ok(passId);
  assert.ok(next.prompt.includes(passId));
@@ -204,27 +204,36 @@ process.exitCode = limited ? 1 : 0;
  assert.ok(Date.now() / 1000 < resetsAt);
  assert.deepEqual(await stop(), [0, null]);
 
- // The last Claude connection reaches its limit as well. Codex has room, but takes no scheduled session: the starter waits
- // and tells the owner once until when, instead of starting a session that is refused at every poll.
+ // The last Claude connection reaches its limit as well: the same session goes to Codex, and the owner has nothing to be told.
  const reports = [];
  business.report = args => { reports.push(args); return { structuredContent: args }; };
- await writeFile(path('all-limited'), '');
+ await writeFile(path('claude-limited'), '');
+ const codexWake = { reason: 'new_work', at: new Date().toISOString() };
+ handover.wake.push(codexWake);
+ start();
+ const onCodex = (await completedPass(5)).slice(3);
+ assert.deepEqual(onCodex.map(({ kind, home, replyKind }) => [kind, home, replyKind]),
+  [['claude', agents[2].home, 'claude'], ['codex', agents[1].home, 'codex']]);
+ assert.ok(onCodex[1].prompt.includes(JSON.stringify(codexWake)));
+ assert.equal(onCodex[1].args[onCodex[1].args.indexOf('--model') + 1], 'custom-model');
+ assert.deepEqual(reports, []);
+ // Codex reaches its limit too: the starter waits and tells the owner once until when, instead of starting a session at every poll.
+ await writeFile(path('codex-limited'), '');
  const lastWake = { reason: 'new_work', at: new Date().toISOString() };
  handover.wake.push(lastWake);
- start();
- await completedPass(4);
+ await completedPass(6);
  const polled = handoverPolls();
  await until(() => handoverPolls() >= polled + 20);
  const sessions = new Set((await readFile(path('passes/routes.log'), 'utf8')).trim().split('\n').map(line => JSON.parse(line).session));
- assert.equal(sessions.size, 3, 'one session for each wake');
- assert.equal((await attempts()).length, 4);
+ assert.equal(sessions.size, 4, 'one session for each wake');
+ assert.equal((await attempts()).length, 6);
  assert.deepEqual(reports.map(({ session, state }) => [session, state]), [[`agent-limits-${resetsAt}`, 'waiting']]);
  const resets = new Date(resetsAt * 1000).toISOString();
  assert.ok(reports[0].words.includes(`${resets.slice(0, 10)} at ${resets.slice(11, 16)} UTC`), reports[0].words);
- // Once the limit has passed the same wake starts by itself.
- await rm(path('all-limited'));
- await writeFile(path('passes/.agent-limits.json'), JSON.stringify({ [`claude:${agents[0].home}`]: resetsAt, [`claude:${agents[2].home}`]: Date.now() / 1000 + 1 }));
- const resumed = (await completedPass(5))[4];
+ // Once a limit has passed the same wake starts by itself, on Claude again.
+ await rm(path('claude-limited'));
+ await writeFile(path('passes/.agent-limits.json'), JSON.stringify({ [`claude:${agents[0].home}`]: resetsAt, [`claude:${agents[2].home}`]: Date.now() / 1000 + 1, [`codex:${agents[1].home}`]: resetsAt }));
+ const resumed = (await completedPass(7))[6];
  assert.deepEqual([resumed.kind, resumed.home], ['claude', agents[2].home]);
  assert.ok(resumed.prompt.includes(JSON.stringify(lastWake)));
  assert.deepEqual(await stop(), [0, null]);

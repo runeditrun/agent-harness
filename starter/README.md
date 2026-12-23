@@ -38,7 +38,8 @@ Everything else goes through the Business and the tools' doors, which apply the 
 
 Every scheduled session runs on its Claude connection's own model at high effort (`routes.py`): the company's launcher
 settings name the model (company.env `CO_MODEL`), so it moves between passes without a new harness. A route never
-changes a home or billing. A Codex connection takes a scheduled session only at a company with no Claude connection.
+changes a home or billing. Claude always comes first: a Codex connection takes a session when every Claude one is at its
+limit, or at a company with none.
 `passes/routes.log` records each session's model and effort, the model the CLI reported it ran, and any substitution.
 
 On a desktop the agent runs unsealed and asks nobody (Claude's `dontAsk`): it may use the tools `agent_pool.py` lists in
@@ -69,9 +70,8 @@ forced restart takes over what the last one left. An installer's folder there is
 Start it with `node starter/main.mjs <settings.json>`; `rer join` installs it as a user service. The settings name the
 company folder, this harness, `node`, `rer`, the Business origin, the agent connections (`agent`: Claude or Codex,
 each with its home and model). Sessions skip homes still at quota and move on only after a refusal before work. When
-every connection that takes the work is at quota (for a scheduled session at a company with a Claude connection, every
-Claude one), the starter starts nothing and says so once, with the time work starts again: in the setup session the limit
-cut short, or else in a `waiting` session of its own. A desktop whose agent is signed out says that once too, in
+every connection is at quota, the starter starts nothing and says so once, with the time work starts again: in the setup
+session the limit cut short, or else in a `waiting` session of its own. A desktop whose agent is signed out says that once too, in
 `agent-signed-out-<time>`: the starter looks each minute without a model, and finishes that session when work goes again.
 The settings also name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it
 sealed: it sees only its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the

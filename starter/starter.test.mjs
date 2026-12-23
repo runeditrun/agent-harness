@@ -128,7 +128,7 @@ process.stdout.write(JSON.stringify(tool === 'read_handover' ? { stopped: false,
  assert.equal(reports.length, 1);
  assert.match(reports[0], /--state waiting/);
  assert.ok(reports[0].includes(new Date(reset * 1000).toISOString().slice(0, 10)));
- // Codex has room again before Claude does: setup, unlike a scheduled session, starts there.
+ // Codex has room again before Claude does: setup starts there.
  await writeFile(join(folder, 'passes', '.agent-limits.json'), JSON.stringify({ 'claude:/homes/one': reset }));
  for (let i = 0; i < 200 && (await reported()).length < 2; i++) await new Promise(r => setTimeout(r, 50));
  starter.kill('SIGTERM');

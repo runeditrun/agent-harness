@@ -3,10 +3,10 @@
 A scheduled manager session runs on its Claude connection's own model, at high effort. The company's launcher settings
 name that model outside the seal (launch/company.env CO_MODEL, written into each Claude connection of the starter
 settings, which the pool reads again for every session), so a company moves to another model between two passes without
-a new harness, and moves back the same way. A route never changes a connection's home, billing or provider. A Codex
-connection takes a scheduled session only at a company with no Claude connection; elsewhere the pool passes over it and
-says so in passes/routes.log, beside the model the CLI itself reported for each session, so a model the provider
-substituted is seen.
+a new harness, and moves back the same way. A route never changes a connection's home, billing or provider. Claude always
+comes first: a Codex connection takes a session, scheduled or setup, when every Claude connection is at its limit, or at a
+company with none. passes/routes.log names the connection and the model the CLI itself reported for each session, so a
+move to Codex and a model the provider substituted are both seen.
 """
 import json
 
@@ -20,13 +20,10 @@ def order(mode):
     return lambda kind: kind != "claude"
 
 
-def choose(mode, kind, kinds):
-    """(model or None, effort) for this session on this kind of connection, or None when the kind takes no such session.
-    kinds is every kind the company has connected: beside a Claude connection, Codex takes none. The starter waits for the
-    same connections (takers in main.mjs), so change both together."""
-    if kind != "claude" and "claude" in kinds:
-        return None
-    return ROUTES.get(mode, {}).get(kind)
+def choose(mode, kind):
+    """(model or None, effort) for this session on this kind of connection. Every connection takes every session, and the
+    starter waits for the first with room (poolReadyAt in main.mjs): a rule that bars one here has to bar it there too."""
+    return ROUTES[mode][kind]
 
 
 def ran_model(log_path):
