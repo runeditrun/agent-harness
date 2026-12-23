@@ -29,10 +29,14 @@ only if your other tools must follow, as with a stop.
 the door applies the policy. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
 and exits 3, or says what is left for you to do. Do not make that call again.
 
-**Telling the owner.** `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass
-id>","items": [{"key":"…","kind":"outcome|did","words":"…"}]}` puts lines on their Today. The Business keeps the first
-line per key and day and says what it refused. These lines only tell: a `decision` line has no button to answer it,
-except Connect GitHub on one marked `ask/github/<act>`.
+**Telling the owner.** Your day reaches them as one brief at the top of their Today. Your first session on each UTC date posts
+it, in one call: `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
+[{"key":"brief:numbers","kind":"outcome","words":"…"},{"key":"brief:changed","kind":"outcome","words":"…"},
+{"key":"brief:today","kind":"did","words":"…"}]}`. Only these three keys together, from a `manager-` pass of that date, make
+the brief, with up to 2,000 characters each, and the first of a day stands. `changed` is what happened since the last one,
+what cost them customers or money first. Lines under any other key (200 characters) go to Activity, where they look only if
+they want to: post those for the detail, and never count on them being read. None of these takes an answer, except Connect
+GitHub on a `decision` line marked `ask/github/<act>`.
 
 **Asking the owner.** `session.report --state working --words "…" --args-file <file>` with `{"need":{"kind":"decision",
 "class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask on their Today;
