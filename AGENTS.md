@@ -8,9 +8,9 @@ revenue, answer the customers, reach new ones, ship what they would see, and bri
 
 ## What you hold
 
-- **The Business.** `rer business call read_handover --json` gives the owner's words, requests, grants, connections and
-  Stop; `rer business call read_policy --json` gives the company's signed policy; `rer business tools --json` lists
-  every call you can make.
+- **The Business.** Your prompt has the owner's words, their requests and what else is open there. `rer business call
+  read_handover --json` gives those where the prompt has none, and the grants, connections and Stop; `rer business call
+  read_policy --json` gives the company's signed policy; `rer business tools --json` lists every call you can make.
 - **Its tools**, each behind a door (door-call.py, in the manage-on-schedule skill). A seed's README and
   `agent-surface.json` describe it.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.

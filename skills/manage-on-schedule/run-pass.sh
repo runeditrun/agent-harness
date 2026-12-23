@@ -161,8 +161,8 @@ elif [ "$trigger" = --wake ]; then
   esac
 fi
 if [ -n "$open_now" ]; then
-  prompt+=$'\n'"What is open at the Business now, from the read_handover this session started with: $open_now
-The rest of read_handover (grants, connections, the tools the owner wants, company mail) is there when the work needs it."
+  prompt+=$'\n'"What is open at the Business now, read from read_handover as this session started, so it needs no second reading: $open_now
+read_handover also has the grants, connections and the tools the owner wants, for work that needs them."
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")

@@ -22,7 +22,7 @@ export function openNow(handover, now = Date.now()) {
   open_asks: handover.open_asks,
   stranded_needs: handover.stranded_needs,
   switches: handover.switches,
-  company_mail: mail?.whose === 'manager' ? { state: mail.state, whose: mail.whose, next: 'in read_handover' } : undefined,
+  company_mail: mail?.whose === 'manager' ? mail : undefined,
  };
  const text = JSON.stringify(Object.fromEntries(Object.entries(open).filter(([, value]) => filled(value))));
  return text === '{}' || text.length > mostLength ? '' : text;
