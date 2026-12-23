@@ -5,10 +5,10 @@ description: Take verified tool releases and launcher updates.
 
 # Releases
 
-Every update costs the company a part of its AI plan, and tools publish far more often than a company needs them. Take
-them all, tools and rer, in one sitting about once a week, in an hour when few customers are about, and write the day in
-the record's `week.md`: the next sitting is a week after it. Until then do not look for releases, and a newer version you
-happen to see is no reason to take it. Take one in between only when
+Every update costs the company a part of its AI plan, and tools publish far more often than a company needs them. Taking
+them all, tools and rer, in one sitting about once a week is usually right; write the day in the record's `week.md`. That
+is advice, and you may leave it when the company is better served another way. Do not put a sitting off until the
+computer is quieter: it may be closed then. Between sittings take a release when
 
 - it mends a fault this company has met (`fault_answers` in `read_handover` names the version), or
 - it gives something the work needs now, or
