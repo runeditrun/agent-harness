@@ -29,7 +29,8 @@ their Today, naming the tools that wait for it: a `need` in `session.report` wit
 goes on.
 
 **Pair and verify.** Report the tool's address in `session.report`'s `tools` row. Apply `app.pair`'s `trust_env_file`
-lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. Read the health endpoint and the customer
+lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. If the tool takes records over from an old
+one, add `RER_IMPORT_DOOR=on` to those lines: its import calls are refused without it. Read the health endpoint and the customer
 page signed out, and save and read back the tool's first real work through its door. For HappyToHelp, put
 `mail.mailbox`'s settings in the env file, written to a file and never printed, and apply them with `rer deploy
 --set-secret`. Report `open: true` once a customer can use it, and tell the owner in one sentence what they can now do.
