@@ -38,12 +38,15 @@ save and read back the tool's first real work through its door. For HappyToHelp,
 env file, written to a file and never printed, and apply them with `rer deploy --set-secret`. Report `open: true` once a
 customer can use it, and tell the owner in one sentence what they can now do.
 
-**Before customers can write to HappyToHelp.** A new one answers them by itself: an away message in the chat, AI replies
-where an AI key is installed, and mails for "received" and "solved", whatever the company's rule on messages says. Where
-the owner wants to be asked first, or has not said, call `happytohelp.notices.read`, then `happytohelp.notices.hold`,
-`happytohelp.notices.workflow.hold` and `happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and
-`happytohelp.away_message.set` with `on` false (before 0.4.123 the owner turns the away message off under Settings,
-Project, Availability), and read them back. Then ask once, by name, which of these they want.
+**Before customers can write to HappyToHelp.** Start a new one quiet: put `"AUTOMATIC_MESSAGES": "off"` in the answers
+file of its first deploy (0.4.124 or later; it counts only when the desk is created). Without it the desk answers
+customers by itself: an away message in the chat, AI replies where an AI key is installed, mails for "received" and
+"solved", and a rating request, whatever the company's rule on messages says. On an earlier version, or a desk created
+without that line, call `happytohelp.notices.read`, then `happytohelp.notices.hold`, `happytohelp.notices.workflow.hold`
+and `happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and `happytohelp.away_message.set` with `on`
+false (before 0.4.123 the owner turns the away message off under Settings, Project, Availability). Read them back either way.
+Then ask the owner once, by name, which of these they want. The first reply you write also waits for the owner's yes on
+its exact words, and until then a customer of a quiet desk hears nothing, so see that this ask reaches the owner at once.
 
 **Move the work.** Switch a job once the new tool can do it from now on: its settings, connections, open work, and the
 people it must keep reaching. Subscribers arrive already subscribed. Read the old tool through its export or a read
