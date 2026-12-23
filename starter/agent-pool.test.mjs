@@ -75,6 +75,46 @@ test('a desktop manager may use its tools in setup and in a scheduled session', 
  }
 });
 
+test('a session cut in the middle by its limit goes on at once on the next connection, and with none left the next session is told', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-cut-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ await mkdir(join(folder, 'passes'));
+ const bin = join(folder, 'provider'), settings = join(folder, 'starter.json');
+ const homes = ['one', 'two'].map(name => join(folder, name));
+ const env = { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+ const connect = list => writeFile(settings, JSON.stringify({ folder, env, agent: list.map(home => ({ kind: 'claude', bin, home, model: 'chosen' })) }));
+ // The first account works, then meets its limit; the second finishes.
+ await writeFile(bin, `#!/usr/bin/env node
+const { appendFileSync, readFileSync } = require('node:fs');
+const home = process.env.CLAUDE_CONFIG_DIR, prompt = readFileSync(0, 'utf8');
+appendFileSync(${JSON.stringify(join(folder, 'attempts'))}, JSON.stringify({ home, prompt }) + '\\n');
+if (home.endsWith('one')) {
+ console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Working' }] } }));
+ console.log(JSON.stringify({ type: 'result', is_error: true, num_turns: 46, usage: { output_tokens: 900 }, api_error_type: 'rate_limit_error', result: "You've hit your 5-hour limit" }));
+ process.exitCode = 1;
+}
+`, { mode: 0o700 });
+ const pool = fileURLToPath(new URL('./agent_pool.py', import.meta.url));
+ const session = name => spawnSync('python3', ['-I', pool, settings, join(folder, 'passes', name), '--setup'], { cwd: folder, env, input: 'The work.', encoding: 'utf8' }).status;
+ const attempts = async () => (await readFile(join(folder, 'attempts'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+
+ await connect(homes);
+ assert.equal(session('first'), 0);
+ const [cut, on] = await attempts();
+ assert.deepEqual([cut.home, cut.prompt, on.home], [homes[0], 'The work.', homes[1]]);
+ assert.ok(on.prompt.startsWith('The work.') && on.prompt.includes(join(folder, 'passes', 'first-claude.log')));
+
+ await rm(join(folder, 'passes', '.agent-limits.json'));
+ await connect([homes[0]]);
+ assert.equal(session('second'), 1);
+ await connect([homes[1]]);
+ assert.equal(session('third'), 0);
+ assert.equal(session('fourth'), 0);
+ const [, , , told, after] = await attempts();
+ assert.ok(told.prompt.includes(join(folder, 'passes', 'second-claude.log')) && !told.prompt.includes('first-claude.log'));
+ assert.equal(after.prompt, 'The work.');
+});
+
 test('a scheduled session runs on the Claude connections in order, skips a limited home on a later wake after restart, goes to Codex once every Claude one is at its limit, and waits once all are', { timeout: 90_000 }, async t => {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-agent-pool-')));
  let service, exited, output;

@@ -2,8 +2,10 @@
 
 The caller holds its lock across all attempts. Only a refusal before work starts permits replaying the brief: a
 provider's usage limit moves it to the next connection, and a route's model or effort the connection refused moves it to
-that connection's own model (routes.py). Specialists run beside a manager, so a recorded reset is merged into the file's
-current contents under its own lock. RER_SESSION_MODE (manager) selects the route.
+that connection's own model (routes.py). A session its limit cut in the middle goes on at once on the next connection,
+told to read the cut attempt's log first; with no connection left, the next session is told. Specialists run beside a
+manager, so a recorded reset is merged into the file's current contents under its own lock. RER_SESSION_MODE (manager)
+selects the route, and RER_SESSION_SEAT (manager or specialist) whose cut work a session goes on with.
 """
 from datetime import datetime, timezone
 import fcntl
@@ -145,9 +147,29 @@ def tries(mode, kind, model, command):
     return [(wanted, effort, None)] if wanted == model else [(wanted, effort, None), (model, effort, None)]
 
 
+CUT = """
+
+An earlier session doing this work was cut off in the middle by its plan's usage limit, at {at}. What it did is in {logs}: one JSON
+event a line, the last steps at the end. Read that first, and look at what it left: files, branches, drafts, and what is already in the
+Business and the tools. Go on from there. Repeat nothing that was done, above all nothing that was sent, posted or asked."""
+
+
+def read_cut(path):
+    """What usage limits cut in the middle and no session has finished since: when, and each attempt's log. Else None."""
+    try:
+        cut = json.loads(path.read_text())
+        return {"at": str(cut["at"]), "logs": [str(log) for log in cut["logs"]]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def invoke(config, path, prefix, command, prompt, mode=""):
     limits = read_limits(path)
     folder = Path(config["folder"])
+    # Setup, the manager and a specialist beside it each go on with their own cut work, never with each other's.
+    seat = os.environ.pop("RER_SESSION_SEAT", "manager") if command else "setup"
+    cut_file = path.with_name(f".cut-{seat}.json")
+    cut, cut_code = read_cut(cut_file), None
     for agent, kind, home, model in connections(config, mode):
         key = kind + ":" + home
         if limits.get(key, 0) > time.time():
@@ -167,6 +189,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
             raise ValueError("agent binary must resolve to an absolute path")
         # rer attributes replies to this attempt. Only the scheduled wrapper needs the launch details.
         env["RER_AGENT_KIND"] = kind
+        note_cut = CUT.format(at=cut["at"], logs=" and ".join(cut["logs"])).encode() if cut else b""
         candidates = tries(mode, kind, model, command)
         for index, (use_model, effort, note) in enumerate(candidates):
             if command:
@@ -178,11 +201,12 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
                 run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True)
-                result = subprocess.run(run, input=prompt, stdout=log, stderr=subprocess.STDOUT, env=env)
+                result = subprocess.run(run, input=prompt + note_cut, stdout=log, stderr=subprocess.STDOUT, env=env)
                 if command:
                     note_route(folder, prefix, mode, kind, use_model, effort, f"exit {result.returncode}",
                                routes.ran_model(Path(log.name)))
                 if result.returncode == 0:
+                    cut_file.unlink(missing_ok=True)
                     return 0
                 if result.returncode < 0:
                     return 128 - result.returncode
@@ -200,8 +224,12 @@ def invoke(config, path, prefix, command, prompt, mode=""):
         reset, before_work = refusal
         save_limit(path, key, reset, now)
         if not before_work:
-            return result.returncode
-    return EXHAUSTED
+            cut = {"at": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   "logs": [*(cut["logs"] if cut else []), log.name][-4:]}
+            cut_file.write_text(json.dumps(cut))
+            cut_code = result.returncode
+    # Work was done and no connection is left to go on with it: the runner closes the session as stopped, not as unstarted.
+    return EXHAUSTED if cut_code is None else cut_code
 
 
 GRACE = 15.0  # the starter's own grace for a group (processes.mjs)

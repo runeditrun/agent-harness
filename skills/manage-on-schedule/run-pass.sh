@@ -162,7 +162,7 @@ case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
 status=0
 if [ -n "$starter_settings" ]; then
-  printf '%s' "$prompt" | RER_SESSION_MODE=manager python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
+  printf '%s' "$prompt" | RER_SESSION_MODE=manager RER_SESSION_SEAT=$seat python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' RER_AGENT_EFFORT='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?
