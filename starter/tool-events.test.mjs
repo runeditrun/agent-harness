@@ -141,7 +141,7 @@ test('the watch receipt says why a watch waits, without the refusal text', { tim
  assert.doesNotMatch(receipt, /private words|edge-token/);
 });
 
-test('a customer who writes wakes the manager once, by ids alone, and what waited at the first read wakes nobody', { timeout: 60_000 }, async t => {
+test('people who write to HappyToHelp and Pane wake the manager once, by ids alone, and what waited at the first read wakes nobody', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-customers-')), prompts = join(root, 'prompts'), next = new Date(Date.now() + 3_600_000).toISOString();
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  const read = name => readFile(join(root, name), 'utf8').catch(() => '');
@@ -156,17 +156,22 @@ test('a customer who writes wakes the manager once, by ids alone, and what waite
  });
  await writeFile(join(root, 'rer.mjs'), `
  const tool = process.argv[4];
- console.log(JSON.stringify(tool === 'app.access' ? { seed: 'happytohelp', installation_id: 'help', resource: 'https://help.example/mcp', access_token: 'edge-token', expires_in: 86400 }
-  : tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: [{ app: 'happytohelp', address: 'https://127.0.0.1/' }] }));
+ console.log(JSON.stringify(tool === 'app.access' ? { seed: JSON.parse(process.argv[6]).seed, installation_id: 'one', resource: 'https://tool.example/mcp', access_token: 'edge-token', expires_in: 86400 }
+  : tool === 'read_handover' ? ${JSON.stringify(baseline)} : { apps: ['happytohelp', 'pane'].map(app => ({ app, address: 'https://127.0.0.1/' })) }));
  `);
  await writeFile(join(root, 'paired-doors.mjs'), `
  import { readFileSync } from 'node:fs';
  globalThis.fetch = async (url, init) => {
   const { params: { name, arguments: args } } = JSON.parse(init.body);
+  const { tickets, held, inquiries } = JSON.parse(readFileSync(${JSON.stringify(join(root, 'queue.json'))}, 'utf8'));
+  const answer = structuredContent => Response.json({ result: { structuredContent } });
+  if (name === 'pane.inquiries.list') return answer({ next: null, total: inquiries.length, items: inquiries.map(([id, at, more]) => (
+   { id, created_at: new Date(at).toISOString(), status: 'new', imported: null, answers: [], name: 'private payload', message: 'private payload', ...more })) });
+  if (name === 'happytohelp.held_mail.list') return answer({ next_cursor: null, mail: held.map(([id, reason, received_at]) => ({ id, reason, received_at, subject: 'private payload' })) });
   if (name !== 'happytohelp.conversations.list' || args.needs_reply !== true) throw Error('wrong read');
-  const conversations = JSON.parse(readFileSync(${JSON.stringify(join(root, 'queue.json'))}, 'utf8')).map(([id, message, at]) => (
+  const conversations = tickets.map(([id, message, at]) => (
    { id, needs_reply_message_id: message, waiting_since: at, updated_at: at, subject: 'private payload', excerpt: 'private payload', requester: { email: 'private payload' } }));
-  return Response.json({ result: { structuredContent: { conversations, next_cursor: null } } });
+  return answer({ conversations, next_cursor: null, ...held.length && { held_mail: { held: held.length } } });
  };
  `);
  await writeFile(join(root, 'claude'), '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
@@ -177,22 +182,29 @@ test('a customer who writes wakes the manager once, by ids alone, and what waite
   exited = new Promise(resolve => starter.once('close', resolve));
   for (;;) {
    const { pid, watches } = JSON.parse(await read('starter-watch.json') || '{}');
-   if (pid === starter.pid && watches.happytohelp.fulfilled) return;
+   if (pid === starter.pid && watches.happytohelp.fulfilled && watches.pane.fulfilled) return;
    await delay(50, undefined, { signal: t.signal });
   }
  };
- const waited = ['ticket-1', 'message-1', Date.now() - 4 * 60_000], wrote = ['ticket-2', 'message-2', Date.now() - 3 * 60_000];
- await json('queue.json', [waited]);
+ const before = Date.now() - 4 * 60_000, after = Date.now() - 3 * 60_000;
+ const waited = { tickets: [['ticket-1', 'message-1', before]], held: [], inquiries: [['inquiry-1', before]] };
+ await json('queue.json', waited);
  await start();
- await json('queue.json', [wrote, waited]);
+ await json('queue.json', { tickets: [['ticket-2', 'message-2', after], ...waited.tickets], held: [['held-1', 'sender_unproven', after], ['held-2', 'spam', after]],
+  inquiries: [['inquiry-2', after], ['inquiry-3', after, { status: 'replied' }], ['inquiry-4', after, { imported: { from: 'WordPress' } }], ...waited.inquiries] });
  await start();
- while (JSON.parse(await read('starter-events.json')).customers.waiting.length || !await read('prompts')) await delay(50, undefined, { signal: t.signal });
+ for (;;) {
+  const { customers, inquiries } = JSON.parse(await read('starter-events.json'));
+  if (!customers.waiting.length && !inquiries.waiting.length && await read('prompts')) break;
+  await delay(50, undefined, { signal: t.signal });
+ }
  await start();
  await delay(1_000);
  await stop();
  const prompt = await read('prompts');
  assert.equal(prompt.split('What woke this session').length, 2);
- assert.match(prompt, /1 customer message waits for an answer in HappyToHelp: ticket ticket-2 message message-2\./);
- assert.doesNotMatch(prompt + await read('starter-events.json') + await read('starter-watch.json'), /private payload|ticket ticket-1/);
+ for (const waits of ['ticket ticket-2 message message-2', 'held mail held-1', 'inquiry inquiry-2']) assert.ok(prompt.includes(waits), waits);
+ assert.doesNotMatch(prompt + await read('starter-events.json') + await read('starter-watch.json'), /private payload/);
+ assert.doesNotMatch(prompt, /ticket-1|held-2|inquiry-[134]/);
  assert.equal(JSON.parse(await read('starter-wakes.json')).nextWakeAt, next);
 });

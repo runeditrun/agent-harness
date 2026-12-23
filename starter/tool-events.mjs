@@ -11,11 +11,13 @@ const doors = {
  uptime: { scope: 'uptime:read', seat: 'status editor', read: uptimeIncidents },
  oncall: { scope: 'incidents:read', seat: 'on-call responder', read: oncallWatch },
  spool: { scope: 'spool:evidence', seat: 'triage engineer', read: spoolIssues },
- // The manager's own. The list reads some twelve database rows for every ticket the help desk holds, so it is asked less often.
- happytohelp: { scope: 'happytohelp.conversations.list', every: 3 * 60_000, read: customerMessages },
+ // The manager's own: a person outside wrote. `people` names where starter-events.json keeps them. These lists read far more
+ // of the tool's database than the ones above (some twelve rows for every ticket the help desk holds), so they are asked less often.
+ happytohelp: { scope: 'happytohelp.conversations.list', every: 3 * 60_000, read: customerMessages, people: 'customers' },
+ pane: { scope: 'pane:inquiries.read', every: 3 * 60_000, read: websiteInquiries, people: 'inquiries' },
 };
 // Spool's catalogue listing is errors-workbench; a company's row names the listing it chose.
-const listings = { uptime: 'uptime', oncall: 'oncall', spool: 'spool', 'errors-workbench': 'spool', happytohelp: 'happytohelp' };
+const listings = { uptime: 'uptime', oncall: 'oncall', spool: 'spool', 'errors-workbench': 'spool', happytohelp: 'happytohelp', pane: 'pane' };
 
 // The watched tools are the company's own rows in installations.list: no file to write and no restart when a tool is
 // paired later. A row whose door is not paired yet answers a refusal and waits for the next poll.
@@ -98,11 +100,39 @@ async function spoolIssues(call) {
 // imported mail, and makes no ticket of spam. Ids and times only: a customer's words, name and address stay in HappyToHelp.
 // The ticket updated last comes first and a new message updates its ticket, so the first page holds every new one. `reach` is
 // how far back a full page looks: a message from after it that the page does not list is answered.
-async function customerMessages(call) {
- const { conversations, next_cursor } = await call('happytohelp.conversations.list', { needs_reply: true });
+async function customerMessages(call, open) {
+ const { conversations, next_cursor, held_mail } = await call('happytohelp.conversations.list', { needs_reply: true });
  const rows = conversations.map(row => ({ id: row.needs_reply_message_id, ticket: row.id, at: row.waiting_since }));
- return [{ customers: rows.filter(({ id, ticket, at }) => nativeId.test(id ?? '') && nativeId.test(ticket ?? '') && Number.isSafeInteger(at)),
-  reach: next_cursor ? conversations.at(-1).updated_at : -Infinity }];
+ // The held list has a scope of its own. Where it is refused the tickets still count, and the receipt says why it was not read.
+ let held = [], unread;
+ if (held_mail?.held) try { held = await heldMail(await open('happytohelp.held_mail.list')); } catch (error) { unread = error.reason ?? 'held_mail:shape'; }
+ return { wrote: [...rows, ...held], unread, reach: next_cursor ? conversations.at(-1).updated_at : -Infinity };
+}
+
+// Mail HappyToHelp holds aside makes no ticket and is deleted when it expires. A person's is among it where nothing proved the
+// sender, as with mail forwarded from the company's old mailbox. What its rules call spam, a machine's or abuse wakes nobody.
+const nobodyWaits = new Set(['spam', 'blocked_sender', 'mail_loop', 'unusable_from', 'requester_cap', 'content_abuse']);
+async function heldMail(call) {
+ const rows = [];
+ let cursor;
+ do {
+  const { mail, next_cursor } = await call('happytohelp.held_mail.list', cursor ? { cursor } : {});
+  for (const { id, reason, received_at } of mail) if (!nobodyWaits.has(reason)) rows.push({ id, ticket: id, at: received_at, held: true });
+  if (next_cursor && next_cursor === cursor) throw Error('Held mail pages did not advance.');
+  cursor = next_cursor;
+ } while (cursor);
+ return rows;
+}
+
+// Every inquiry from the website's form that is still new, without an answer and not brought in from an earlier website, newest
+// first. Pane keeps what its form refused as spam out of this list. An inquiry is listed up to two minutes after it was sent.
+// One look reads some four database rows for every inquiry Pane holds, old imported ones too, and Cloudflare's free plan allows
+// five million a day. So above a thousand it is asked less often, at most every fifteen minutes.
+async function websiteInquiries(call) {
+ const { items, next, total } = await call('pane.inquiries.list', { limit: 50 });
+ return { wrote: items.filter(({ status, imported, answers }) => status === 'new' && !imported && !answers.length)
+  .map(({ id, created_at }) => ({ id, ticket: id, at: Date.parse(created_at) })),
+  reach: next ? Date.parse(items.at(-1).created_at) : -Infinity, every: 3 * 60_000 * Math.min(5, Math.max(1, total / 1000)) };
 }
 
 // A failed read carries a short reason for the watch receipt: where it stopped and the refusal code, never a message or payload.
@@ -175,7 +205,9 @@ export async function openDoor(source, business, cache, signal) {
 
 async function readTool(source, business, cache, signal) {
  const { installation_id, call } = await openDoor(source, business, cache, signal);
- const rows = await source.read(call).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
+ // A second list of the same tool, opened with its own scope.
+ const open = async scope => (await openDoor({ ...source, scope }, business, cache, signal)).call;
+ const rows = await source.read(call, open).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
  return { installation_id, rows };
 }
 
@@ -184,7 +216,7 @@ export async function pollToolEvents(sources, business, cache, signal) {
  const results = await Promise.allSettled(sources.map(async source => {
   const now = Date.now();
   const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
-  if (rows[0]?.customers) return rows[0];
+  if (source.people) return { ...rows, wrote: rows.wrote.filter(({ id, ticket, at }) => nativeId.test(id ?? '') && nativeId.test(ticket ?? '') && Number.isSafeInteger(at)) };
   return rows.flatMap(({ kind, id, subject, at }) => {
    if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
        !Number.isSafeInteger(at) || at < now - lookbackMs || at > now + toolPollMs) return [];
@@ -193,9 +225,9 @@ export async function pollToolEvents(sources, business, cache, signal) {
   });
  }));
  return results.map((result, index) => {
-  const { app, tool } = sources[index];
+  const { app, tool, people } = sources[index];
   return result.status === 'fulfilled'
-   ? { app, tool, readable: true, ...result.value.customers ? { waiting: result.value, events: [] } : { events: result.value } }
+   ? { app, tool, readable: true, ...people ? { people, ...result.value, events: [] } : { events: result.value } }
    : { app, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
  });
 }
@@ -222,33 +254,45 @@ const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
 // margin before it is for a message on its way in, or a clock that differs.
 const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
 
-// events.customers: `since` the first read, `seen` every message by id and time, so each wakes once, and `waiting` the ones no
-// session has taken yet. One that is answered leaves by itself. A customer who writes again replaces the message that waited
-// on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
-export function queueCustomers(events, { customers: listed, reach }) {
- const now = Date.now(), before = events.customers;
+// events.customers and events.inquiries, one for each tool people write to: `since` the first read, `seen` every message by id and
+// time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer who
+// writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
+export function queuePeople(events, { people, wrote, reach, unread }) {
+ const now = Date.now(), before = events[people];
  const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
  const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
- const fresh = listed.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
+ const fresh = wrote.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
  for (const { id, at } of fresh) seen[id] = at;
  const waited = before?.waiting ?? [];
- const waiting = waited.filter(row => listed.some(({ id }) => id === row.id)
-  || (row.at <= reach && !listed.some(({ ticket }) => ticket === row.ticket)));
+ const waiting = waited.filter(row => wrote.some(({ id }) => id === row.id) || (row.held && unread)
+  || (row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket)));
  if (before) for (const row of fresh) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
  return before && !fresh.length && waiting.length === waited.length && Object.keys(seen).length === Object.keys(before.seen).length
-  ? events : { ...events, customers: { since, seen, waiting } };
+  ? events : { ...events, [people]: { since, seen, waiting } };
 }
 
-export const customersWaiting = events => events.customers?.waiting ?? [];
-export function customersDue(events) {
- const waiting = customersWaiting(events);
- return waiting.length > 0 && Date.now() >= Math.min(Math.max(...waiting.map(row => row.at)) + quietMs, Math.min(...waiting.map(row => row.from)) + longestMs);
+const peopleTools = Object.entries(doors).filter(([, door]) => door.people).map(([tool, { people }]) => ({ tool, people }));
+// Everyone who waits, or only those in the tools named.
+export const peopleWaiting = (events, tools) => peopleTools.filter(({ tool }) => !tools || tools.has(tool))
+ .flatMap(({ tool, people }) => (events[people]?.waiting ?? []).map(row => ({ ...row, tool })));
+// The events without the people a session took.
+export function peopleTaken(events, taken) {
+ if (!taken.length) return events;
+ return { ...events, ...Object.fromEntries(peopleTools.filter(({ people }) => events[people]).map(({ tool, people }) => [people,
+  { ...events[people], waiting: events[people].waiting.filter(row => !taken.some(({ id, tool: from }) => id === row.id && from === tool)) }])) };
 }
+export const peopleDue = waiting => waiting.length > 0
+ && Date.now() >= Math.min(Math.max(...waiting.map(row => row.at)) + quietMs, Math.min(...waiting.map(row => row.from)) + longestMs);
 
-// `alone` is the time already set for the next session, when customers are all that woke this one.
-export function customersReason(waiting, alone) {
- return `${waiting.length} customer message${waiting.length === 1 ? ' waits' : 's wait'} for an answer in HappyToHelp: `
-  + waiting.map(({ id, ticket }) => `ticket ${ticket} message ${id}`).join(', ')
-  + '. Answer what waits there first; what you may send has not changed, and where sending is off you draft and hold'
+// Says where each waits and what the tool itself knows of it, never what it is about: only reading it tells a stop from a question.
+// `alone` is the time already set for the next session, when people outside are all that woke this one.
+export function peopleReason(waiting, alone) {
+ const some = (rows, one, many, where, name) => rows.length ? [`${rows.length} ${rows.length === 1 ? one : many} ${where}: ${rows.map(name).join(', ')}`] : [];
+ const help = waiting.filter(row => row.tool === 'happytohelp'), held = help.filter(row => row.held), site = waiting.filter(row => row.tool === 'pane');
+ return [...some(help.filter(row => !row.held), 'customer message waits', 'customer messages wait', 'for an answer in HappyToHelp', ({ id, ticket }) => `ticket ${ticket} message ${id}`),
+  ...some(held, 'mail waits', 'mails wait', 'in HappyToHelp outside the queue, held aside (happytohelp.held_mail.read)', ({ id }) => `held mail ${id}`),
+  ...some(site, 'inquiry from the website form waits', 'inquiries from the website form wait', 'in Pane (pane.inquiries.list)', ({ id }) => `inquiry ${id}`)].join('. ')
+  + '. Do this first, and read them all before you answer any: a request to stop, to be deleted or from the press comes before ordinary questions'
+  + '. What you may send has not changed, and where sending is off you draft and hold'
   + (alone ? `. You need not do your daily pass now: your next session stays at ${alone} unless you write another time` : '');
 }

@@ -10,12 +10,16 @@ session until set-up is done, then starts the company's general manager (`skills
 - when something changed: the owner's answer, request or standing direction, new Business work, a tool's health, access,
   choices or closed door, a release answer or an rer update. An unchanged input never wakes it twice, and every queued
   change rides on the one session about to start;
-- when a customer writes to HappyToHelp and nobody has answered: once nobody has written for two minutes, and at the
-  latest five minutes after the first message read, so messages close together make one session (`tool-events.mjs`). The
-  list is read every three minutes and again just before the session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
-  gets a session of its own. What waited at the very first read wakes nobody. The wake gives ticket and message ids,
-  never a customer's words. A session that only customers woke keeps the time set for the next one unless it writes
-  another. `starter-events.json` keeps the ids under `customers`;
+- when a person outside wrote and nobody has answered: a customer's message in HappyToHelp, mail HappyToHelp holds aside
+  because nothing proves its sender (as with mail forwarded from an old mailbox), or an inquiry from the website's form in
+  Pane. It starts once nobody has written for two minutes, and at the latest five minutes after the first message read, so
+  messages close together make one session (`tool-events.mjs`). The lists are read every three minutes (Pane's less often
+  above a thousand inquiries, at most every fifteen) and again just before the session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
+  gets a session of its own. What waited at the very first read wakes nobody, nor does spam, automatic or imported mail.
+  The wake says where each waits, by id, never a person's words, and so not whether it is a question or a request to stop:
+  the session reads them all first. A session that only they woke keeps the time set for the next one unless it writes
+  another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no tool receives wakes
+  nobody: the manager reads it in its own sessions, where it has a way to;
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
   or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before

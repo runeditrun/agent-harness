@@ -10,7 +10,7 @@ import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
 import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
-import { customersDue, customersReason, customersWaiting, pollToolEvents, queueCustomers, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
+import { peopleDue, peopleReason, peopleTaken, peopleWaiting, pollToolEvents, queuePeople, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
@@ -36,7 +36,7 @@ async function nextSession(folder) {
  } catch {}
  return '';
 }
-// A session that only customers woke keeps the time already set (kept), unless it wrote another.
+// A session that only people outside woke keeps the time already set (kept), unless it wrote another.
 async function chosenNext(folder, startedAt, kept, now = Date.now()) {
  const words = await nextSession(folder);
  let at = Date.parse(words);
@@ -144,7 +144,7 @@ async function run(file) {
  const saveEvents = async next => { await save(eventFile, next); events = next; };
  // A session acknowledges its own wake and every handover wake it was also named (one session reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
- const finishPass = async ({ kind, next, event, also = [], toolEvents, customers = [], kept, startedAt, installed }, paused = false) => {
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, people = [], kept, startedAt, installed }, paused = false) => {
   if (next) {
    // A finished setup leaves the first session to read what each tool saved; a manager session sets its next time.
    const progress = kind === 'setup' ? { ...next, firstManagementPending: true }
@@ -154,10 +154,7 @@ async function run(file) {
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
-  const waiting = customersWaiting(events).filter(row => !customers.some(({ id }) => id === row.id));
-  if (pending.length !== events.pending.length || waiting.length !== customersWaiting(events).length) {
-   await saveEvents({ ...events, pending, ...events.customers && { customers: { ...events.customers, waiting } } });
-  }
+  if (pending.length !== events.pending.length || people.length) await saveEvents({ ...peopleTaken(events, people), pending });
   // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
   if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
    installs = acknowledge(installs, installed);
@@ -195,18 +192,19 @@ async function run(file) {
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
   else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
  };
- // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. True when
- // every door could be read.
+ // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. Answers
+ // the tools it could read.
  const watch = async sources => {
   for (const { app, every = toolPollMs } of sources) nextToolPoll.set(app, Date.now() + every);
   const results = await pollToolEvents(sources, business, access, stop.signal);
-  if (stop.signal.aborted) return false;
+  if (stop.signal.aborted) return new Set();
   const at = new Date().toISOString();
   for (const result of results) {
    if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
+   if (result.every) nextToolPoll.set(result.app, Date.now() + result.every);
    const { tool, readable, code } = result, reason = readable ? null : result.reason;
    const watched = receipt.watches[tool] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
-   Object.assign(watched, { polls: watched.polls + 1 }, readable ? { fulfilled: watched.fulfilled + 1, fulfilled_at: at } : { failed_at: at, reason });
+   Object.assign(watched, { polls: watched.polls + 1 }, readable ? { fulfilled: watched.fulfilled + 1, fulfilled_at: at, reason: result.unread ?? null } : { failed_at: at, reason });
    const state = readable ? 'readable' : code ?? reason;
    if (available.get(result.app) !== state) {
     console.log(`${at} The ${tool} tool watch (starter ${process.pid}) is ${readable ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
@@ -214,10 +212,9 @@ async function run(file) {
    available.set(result.app, state);
   }
   await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
-  const waiting = results.find(result => result.waiting)?.waiting;
-  const queued = queueToolEvents(events, results.map(result => result.events)), detected = waiting ? queueCustomers(queued, waiting) : queued;
+  const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(events, results.map(result => result.events)));
   if (detected !== events) await saveEvents(detected);
-  return results.every(result => result.readable);
+  return new Set(results.filter(result => result.readable).map(({ tool }) => tool));
  };
  const noteRer = async () => {
   const manifest = await read(join(dirname(config.rer), '..', 'package.json'));
@@ -379,18 +376,20 @@ async function run(file) {
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const watchDue = watchConfigured && Date.now() >= nextRelease;
      const [event] = pending;
-     // Customers wake the manager too, and ride on any session about to start. Look again first: what the session that just ended
-     // or a person answered in the meantime wakes nobody. While the door cannot be read, customers alone start nothing.
+     // People outside wake the manager too, and ride on any session about to start. Look again first: what the session that just
+     // ended or a person answered in the meantime wakes nobody. While a tool cannot be read, those waiting there alone start nothing.
      const woken = Boolean(event || reasons.length);
-     let customers = [];
-     if (!setup && event?.reason !== 'release' && customersWaiting(events).length && (woken || customersDue(events) && Date.now() >= lookAt)) {
-      const door = sources.filter(({ tool }) => tool === 'happytohelp'), looked = door.length > 0 && await watch(door);
+     let people = [];
+     if (!setup && event?.reason !== 'release' && peopleWaiting(events).length && (woken || peopleDue(peopleWaiting(events)) && Date.now() >= lookAt)) {
+      const tools = new Set(peopleWaiting(events).map(({ tool }) => tool));
+      const looked = await watch(sources.filter(({ tool }) => tools.has(tool)));
       if (stop.signal.aborted) break;
-      if (!looked) lookAt = Date.now() + toolPollMs;
-      if (woken || looked && customersDue(events)) customers = customersWaiting(events);
+      if (looked.size < tools.size) lookAt = Date.now() + toolPollMs;
+      const readable = peopleWaiting(events, looked);
+      if (woken || peopleDue(readable)) people = woken ? peopleWaiting(events) : readable;
      }
-     const kept = customers.length && !woken ? { at: next.nextWakeAt, words: await nextSession(config.folder) } : undefined;
-     if (customers.length) reasons.push(customersReason(customers, kept?.at));
+     const kept = people.length && !woken ? { at: next.nextWakeAt, words: await nextSession(config.folder) } : undefined;
+     if (people.length) reasons.push(peopleReason(people, kept?.at));
      // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
      if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
      if (stop.signal.aborted) break;
@@ -416,7 +415,7 @@ async function run(file) {
      } else if (event || reasons.length) {
       // Every other queued owner answer or new work rides on this session instead of waking one each.
       const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
-      worker = begin('pass', runPass(config, reasons, event, also), { event, also, customers, kept, next, installed: installed.id });
+      worker = begin('pass', runPass(config, reasons, event, also), { event, also, people, kept, next, installed: installed.id });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && await launcherReady()) {
