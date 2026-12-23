@@ -30,7 +30,8 @@ class Door(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         call = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["params"]
         name, args, kept = call["name"].rsplit(".", 1)[1], call["arguments"], self.server.kept
-        rows = [row for key, row in QUESTIONS.items() if (args.get("view") == "to_compare") == (key in kept)]
+        out = {key for key, value in kept.items() if value.get("propose", {}).get("would") == "left_out"}
+        rows = [row for key, row in QUESTIONS.items() if (key in out if args.get("view") == "left_out" else key not in out and (args.get("view") in ("to_compare", "looked")) == (key in kept))]
         if name != "read":
             kept.setdefault(args["message_id"], {})[name] = args
             result = {"recorded": {}}
@@ -38,8 +39,8 @@ class Door(http.server.BaseHTTPRequestHandler):
             row = QUESTIONS[args["message_id"]]
             result = {"turn": {"subject": row["subject"], "created_at": row["created_at"], "known": {"earlier_answers": [], "articles": []},
                                "messages": [{"from": "customer", "content": row["words"], "created_at": row["created_at"], "attachments": 0}]}}
-        elif args["view"] == "not_looked":
-            result = {"turns": [{key: row[key] for key in ("message_id", "conversation_id", "created_at")} for row in rows]}
+        elif args["view"] in ("not_looked", "left_out", "looked"):
+            result = {"turns": [{key: row[key] for key in ("message_id", "conversation_id", "created_at")} | {"requester": {"email": row["message_id"] + "@Studio.example"}} for row in rows]}
         else:
             result = {"turns": [{"message_id": row["message_id"], "conversation_id": row["conversation_id"], "customer": row["words"], "manager": kept[row["message_id"]]["propose"] | {"action": ""},
                                  "actual": {"reply": {"text": row["real"]}}} for row in rows if row["real"] and "compare" not in kept[row["message_id"]]]}
@@ -95,6 +96,20 @@ class OneReplay(unittest.TestCase):
         self.assertNotIn("compare", self.server.kept["m2"], "nobody answered, so there is nothing to compare")
         self.assertIn("http://desk.example/page", done.stdout)
         self.assertNotIn("REAL-", done.stdout + (self.company / "work/replay/state.json").read_text())
+
+    def test_only_the_listed_customers_are_answered_and_a_corrected_list_takes_one_back_in(self):
+        would = lambda: {key: value["propose"]["would"] for key, value in self.server.kept.items()}
+        listed = self.company / "customers.csv"
+        listed.write_text("id,email\n1,M0@studio.example\n")
+        done = self.run_step("write", "--all", "--customers", str(listed))
+        self.assertEqual((done.returncode, would()), (0, {"m0": "reply", "m1": "left_out", "m2": "left_out"}), done.stderr)
+        self.assertIn("2 messages are left out", done.stdout)
+        listed.write_text("m0@studio.example, m2@studio.example")
+        self.assertEqual(self.run_step("write", "--all", "--customers", str(listed)).returncode, 0)
+        self.assertEqual(would(), {"m0": "reply", "m1": "left_out", "m2": "reply"})
+        listed.write_text("m2@studio.example")
+        self.assertEqual(self.run_step("write", "--all", "--customers", str(listed)).returncode, 0)
+        self.assertEqual(would(), {"m0": "left_out", "m1": "left_out", "m2": "reply"}, "also one that was written before")
 
 
 if __name__ == "__main__":

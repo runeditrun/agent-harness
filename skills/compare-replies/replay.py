@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write what you would have answered over the last days in HappyToHelp, then compare it with what the owner's people answered.
 
-    python3 -I pack/skills/compare-replies/replay.py write [--sample 40 | --all] [--days 90] [--rules FILE]
+    python3 -I pack/skills/compare-replies/replay.py write [--sample 40 | --all] [--days 90] [--customers FILE] [--rules FILE]
     python3 -I pack/skills/compare-replies/replay.py compare [--days 90]
 
 `write` answers each customer message in a session of its own that has no tools, no memory and no files: it is given the
@@ -13,11 +13,11 @@ Run either again and it goes on where it stopped. Words stay in HappyToHelp and 
 keeps only message ids and what it used, in work/replay/. Each run ends with what it used of your plan.
 Exit: 0 done, 1 stopped or something could not be recorded, 2 a usage error.
 """
-import argparse, concurrent.futures, datetime, importlib.util, json, os, shlex, subprocess, sys, tempfile, threading, time, uuid
+import argparse, concurrent.futures, datetime, importlib.util, json, os, re, shlex, subprocess, sys, tempfile, threading, time, uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-READ, DRAFT, ARTICLES = 'happytohelp.conversations.read', 'happytohelp.conversations.draft', 'happytohelp.articles.read'
+READ, DRAFT, ARTICLES, PEOPLE = 'happytohelp.conversations.read', 'happytohelp.conversations.draft', 'happytohelp.articles.read', 'happytohelp.people.read'
 # The page groups what it asks of the owner by its words, so sessions that know nothing of each other choose from these.
 NEEDS = ['Let me look up payments and invoices, without changing them.', 'Let me look into a customer’s account, without changing it.',
          'Say what I may refund or credit without asking you.', 'Let me change or cancel a customer’s plan when they ask for it.', 'Tell me which faults are known and when one is fixed.',
@@ -147,11 +147,11 @@ class Model:
         return answer
 
 
-def pages(door, view, days):
+def pages(door, view, days, *more):
     """Every row of a view, read before anything is recorded: a recorded message leaves it."""
     page, rows, first = 1, [], None
     while page:
-        report = door.call('happytohelp.switch_on.read', {'view': view, 'days': days, 'page': page}, READ)
+        report = door.call('happytohelp.switch_on.read', {'view': view, 'days': days, 'page': page}, READ, *more)
         rows, first, page = rows + report['turns'], first or report, report.get('next_page')
     return rows, first
 
@@ -181,8 +181,42 @@ def record(door, name, args):
     return door.call(name, {**args, 'idempotency_key': str(uuid.uuid4())}, DRAFT)
 
 
+def only_customers(options, door, rows, looked_at):
+    """Leaves out, on the owner's page too, whoever is not in the list of today's customers. HappyToHelp cannot know who still pays."""
+    listed = set(re.findall(r'[^\s<>"\',;:()]*@[^\s<>"\',;:()]+\.[^\s<>"\',;:()]+', Path(options.customers).read_text(encoding='utf-8-sig').lower()))
+    if not listed:
+        stop(f'{options.customers} holds no address', 2)
+
+    def known(row):
+        email = ((row.get('requester') or {}).get('email') or '').lower()
+        return not email or email in listed or '@' + email.rpartition('@')[2] in listed
+    before = pages(door, 'left_out', options.days, PEOPLE)[0]
+    back = [row for row in before if known(row)]
+    # Also what was written before the owner gave the list.
+    written = pages(door, 'looked', options.days, PEOPLE)[0] if looked_at else []
+    out = [row for row in rows + written if not known(row)]
+
+    def leave(row):
+        record(door, 'happytohelp.switch_on.propose', {'id': row['conversation_id'], 'message_id': row['message_id'], 'would': 'left_out',
+               'action': f"The address is not in the customer list of {datetime.date.today():%-d %B %Y}."})
+        return 1
+    done, failed, _ = in_parallel(options, out, leave) if out else (0, [], 0)
+    if failed:
+        raise Refused(failed[0])
+    unknown = sum(not (row.get('requester') or {}).get('email') for row in rows + written)
+    print(f"{len(before) - len(back) + done} messages are left out: their writers are not among the {len(listed)} addresses in {options.customers}. The owner's page lists them. "
+          'Somebody who writes from another address than the one that pays is among them: add it, or @company.example for a whole company, and run this again.'
+          + (f' {unknown} messages have no address and stay in.' if unknown else ''), flush=True)
+    return sorted([row for row in rows if known(row)] + back, key=lambda row: row['created_at'])
+
+
 def write(options, door, model, kept):
-    rows, report = pages(door, 'not_looked', options.days)
+    rows, report = pages(door, 'not_looked', options.days, *[PEOPLE] if options.customers else [])
+    if options.customers:
+        rows = only_customers(options, door, rows, report['totals']['looked_at'])
+        report = door.call('happytohelp.switch_on.read', {'view': 'not_looked', 'days': options.days}, READ)
+    elif not report['totals'].get('left_out'):
+        print('Everybody who wrote is in, also people who are no longer customers: HappyToHelp does not know who still pays. --customers FILE leaves the others out.')
     by_id = {turn['message_id']: turn for turn in rows}
     chosen = kept.get('chosen') if not options.all else None
     if not options.all and (not chosen or options.sample):
@@ -241,6 +275,7 @@ def main():
     size = parser.add_mutually_exclusive_group()
     size.add_argument('--sample', type=int, help='how many messages, spread evenly over the days (40 the first time)')
     size.add_argument('--all', action='store_true')
+    parser.add_argument('--customers', help="a file with the addresses of today's customers, such as the active subscriptions exported from billing; messages from anybody else are left out")
     parser.add_argument('--rules', help='a file with rules the owner gave you, never what you learned from the old answers')
     parser.add_argument('--parallel', type=int, default=4)
     parser.add_argument('--model', help='of the sessions; without it, your usual one')
@@ -262,7 +297,7 @@ def main():
     state.write_text(json.dumps(kept, indent=1))
     if done:
         # What is left to write counts from this run; a comparison covers what has been written.
-        everything = report['totals']['turns']
+        everything = report['totals']['turns'] - report['totals'].get('left_out', 0)
         scale = everything / (done if options.step == 'write' else report['totals']['looked_at'])
         print(f"Used: {used['minutes']} minutes, {used['tokens_in'] + used['tokens_out']:,} tokens, {used['usd_at_api_prices']:.2f} USD at API prices"
               + ''.join(f', {share:g} points of your {name.replace("_", "-")} limit' for name, share in used['plan'].items())
