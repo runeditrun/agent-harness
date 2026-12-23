@@ -13,11 +13,15 @@ import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVe
 import { askAgain, findOffers } from './outside.mjs';
 import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
+import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
+import { installedVersions, queueUrgent, readUrgent } from './urgent.mjs';
 
-const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
+const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000, urgentMs = 15 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
 const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78, signedOut = 79;
+// How a session ends that did not fail: it was refused before it began, and what it waits for is told on its own.
+const deferred = new Set([busy, exhausted, launcherDeferred, signedOut]);
 const handoverWakes = new Set(['owner_answer', 'new_work']);
 // A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
 const tellLimitMs = 20 * 60_000;
@@ -97,6 +101,9 @@ async function run(file) {
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
  const config = await read(file), snapshot = join(dirname(file), 'starter-wakes.json');
  config.settingsFile = resolve(file);
+ const versionOf = async rer => (await read(join(dirname(rer), '..', 'package.json')).catch(() => null))?.version;
+ // Connect brings a desktop's harness and the rer that runs its service together, so that rer's version names both.
+ const packVersion = config.desktop === true ? await versionOf(config.rer) : undefined;
  // Keep the desktop service settings pinned while scheduled calls and the PATH launcher both follow the current package.
  if (config.desktop === true) {
   const { stdout } = await promisify(execFile)('python3',
@@ -124,7 +131,7 @@ async function run(file) {
  // worker holds passes/.lock (setup, manager session, release); beside is a manager session for tool events under its own
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, healthSeen = {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
- let launcherRetryAt = 0, lookAt = 0;
+ let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null;
  // The agent's last answer while the owner is asked to sign in, and whether it said the sign-in works with no session since to bear it out.
  let signIn, askSignInAt = 0, vouched = false;
  const stop = new AbortController();
@@ -214,6 +221,21 @@ async function run(file) {
   });
   return active;
  };
+ // A session that failed or worked, told once each way (stuck.mjs). What cannot be said now is said after the next session.
+ const noteEnd = async (active, worked) => {
+  try {
+   const noted = noteSession(events, active, worked);
+   if (noted !== events) await saveEvents(noted);
+   if (!stuckReport(events.failing, active, [])) return;
+   const { stopped, sessions = [] } = await business('read_handover');
+   if (stopped) return;
+   await business('session.report', stuckReport(events.failing, active, sessions, packVersion));
+   await saveEvents(worked ? forget(events, active.kind) : noteTold(events, active.kind));
+   console.log(`${new Date().toISOString()} The Business was told that ${worked ? 'sessions run again' : 'the helper is stuck'}.`);
+  } catch (error) {
+   if (!stop.signal.aborted) console.error(`${new Date().toISOString()} The Business starter (${process.pid}) could not report how its sessions end (${failure(error)}).`);
+  }
+ };
  const settle = async active => {
   const { kind, code, event } = active;
   if (code === 0 && kind !== 'release') {
@@ -225,6 +247,7 @@ async function run(file) {
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
   else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
+  if (kind !== 'release' && !deferred.has(code)) await noteEnd(active, code === 0);
  };
  // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. Answers
  // the tools it could read.
@@ -256,8 +279,7 @@ async function run(file) {
   return new Set(results.filter(result => result.readable).map(({ tool }) => tool));
  };
  const noteRer = async () => {
-  const manifest = await read(join(dirname(config.rer), '..', 'package.json'));
-  const noted = queueRerVersion(manifest?.version, events);
+  const noted = queueRerVersion(await versionOf(config.rer), events);
   if (noted !== events) await saveEvents(noted);
  };
  const launcherReady = async () => {
@@ -313,13 +335,23 @@ async function run(file) {
     if (!setup && await releaseEndedSetup(config)) {
      console.log(`${new Date().toISOString()} The Business starter (${process.pid}) released the pass lock of a setup that ended without its starter.`);
     }
-    if (Date.now() >= nextApps) {
+    // An update a session just made can answer an urgent fault still queued: look again before it wakes another.
+    if (Date.now() >= nextApps || (worker?.done && events.pending.some(row => row.reason === 'urgent'))) {
      try {
       const listed = await business('installations.list');
       if (Array.isArray(listed?.apps)) apps = listed.apps;
      } catch (error) { if (error.ended) throw error; }
      nextApps = Date.now() + healthMs;
     }
+    if (!setup && apps) {
+     if (Date.now() >= nextUrgent) {
+      nextUrgent = Date.now() + urgentMs;
+      urgent = await readUrgent(stop.signal) ?? urgent;
+     }
+     const found = urgent ? queueUrgent(urgent, installedVersions(apps, { rer: await versionOf(config.rer), harness: packVersion }), events) : events;
+     if (found !== events) await saveEvents(found);
+    }
+    if (stop.signal.aborted) break;
     if (!setup && await findOffers(apps, offers, unpaired, business, access, stop.signal)) {
      receipt.offers = Object.fromEntries([...offers].map(([app, { read, reason }]) => [app, reason ? { read, reason } : { read }]));
     }
@@ -338,9 +370,11 @@ async function run(file) {
      const { kind, session, code } = worker;
      if (kind === 'setup') {
       const state = sessions.find(row => row.session === session)?.state;
-      if (terminal.has(state) && code === 0) await finishPass(worker);
+      const worked = terminal.has(state) && code === 0;
+      if (worked) await finishPass(worker);
       // Cut short by the last connection's limit: the wait for it is told below, not five minutes later.
       else if (code !== exhausted && await poolReadyAt(config) <= Date.now()) retryAt = Date.now() + retryMs;
+      if (!deferred.has(code)) await noteEnd(worker, worked);
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
       if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
@@ -453,8 +487,8 @@ async function run(file) {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
      } else if (event || reasons.length) {
-      // Every other queued owner answer or new work rides on this session instead of waking one each.
-      const also = events.pending.filter(row => row !== event && handoverWakes.has(row.reason));
+      // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
+      const also = events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent'));
       worker = begin('pass', runPass(config, reasons, event, also), { event, also, people, kept, next, installed: installed.id });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);

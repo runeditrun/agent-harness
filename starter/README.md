@@ -32,6 +32,13 @@ session until set-up is done, then starts the company's general manager (`skills
   with itself (a returning client's booking, a renewal) starts none: it stands in the next session's wake line, or in
   a session of its own once it is a day old. `starter-events.json` keeps each tool under `outside:<tool>`, and
   `starter-watch.json` says under `offers` which tools offer the read;
+- when Run Edit Run names a fault that matters in a version that runs here (`urgent.mjs`). Every quarter of an hour the
+  starter reads one small public file, https://runeditrun.com/agents/urgent-faults.json, without a model and sending
+  nothing about the company, and compares its versions with the tools `installations.list` shows, the company's rer and, on
+  a desktop, the harness by the rer its helper came with. Each fault wakes one session once, whatever restarts. The file
+  only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong in one
+  line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those about once a
+  week (`skills/release/SKILL.md`);
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
   or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before
@@ -93,6 +100,11 @@ session the limit cut short, or else in a `waiting` session of its own. A deskto
 starts at once. The agent's own word that somebody is signed in is not enough, since it outlives the sign-in. Where the
 provider gives no such answer (an API key, a Claude Code before 2.1.318), a session that works finishes it, two minutes
 after its start or at its end.
+When three sessions in a row fail, setup's included, the starter files one fault for `harness` with the Business, which Run
+Edit Run reads: how many, their exit codes and since when, with no path, name or word of the company's (`stuck.mjs`). It
+is a further line of the session that failed, in the state it ended in, so it adds no session. The first session that
+works says `Sessions run again on this computer.` the same way, which ends it. `starter-events.json` keeps the count under
+`failing`, so a restart neither forgets nor repeats it. A plan at its limit, a signed-out agent or a busy lock is no failure.
 The settings also name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it
 sealed: it sees only its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the
 managed policy files, this company's conversation folder and the locks Claude holds to renew the sign-in. A Codex

@@ -3,6 +3,7 @@ import { constants, lstat, mkdir, open, readlink, rmdir, symlink, unlink } from 
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { urgentReason } from './urgent.mjs';
 import { catalogueRelease } from './wakes.mjs';
 
 const exec = promisify(execFile);
@@ -203,8 +204,9 @@ An earlier setup attempt${earlier ? `, ${earlier}, which this session replaces,`
 }
 
 // One manager session under the scheduled authority, its command guard and the pass lock (exit 75 while another session
-// holds it). What woke it goes to run-pass.sh on stdin, with each further queued handover wake (also) named the same way.
-const handoverWake = event => `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
+// holds it). What woke it goes to run-pass.sh on stdin, with each further queued wake (also) named the same way.
+const queuedWake = event => event.reason === 'urgent' ? urgentReason(event)
+ : `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
 // Release wakes come only with immediate release intake (README).
 const immediateRelease = "This company is set to take every tool release as it publishes: a wake for a release is that work, and its cost is no sign the company is overspending";
 export function runPass(config, reasons, event, also = []) {
@@ -215,10 +217,10 @@ export function runPass(config, reasons, event, also = []) {
   ? `A publisher answered held release ${event.releases.join(', ')} with a release-answer line in the record's manager-jobs.md. Read the answer and decide the hold now`
   : event?.reason === 'rer_updated'
   ? `The company's rer was updated. Check \`rer --version\` if work was waiting on it`
-  : event && handoverWake(event);
+  : event && queuedWake(event);
  const release = reasons.includes(catalogueRelease) || ['release_answer', 'rer_updated'].includes(event?.reason);
  const intake = release && config.releaseIntake === 'immediate' ? [immediateRelease] : [];
- const input = [...reasons, ...(item ? [item] : []), ...intake, ...also.map(handoverWake)];
+ const input = [...reasons, ...(item ? [item] : []), ...intake, ...also.map(queuedWake)];
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], {
   input: input.join('; '),
  });
