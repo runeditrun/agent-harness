@@ -10,7 +10,8 @@ import { running } from './fixtures/running.mjs';
 import { nextWork } from './wakes.mjs';
 
 // One owner's computer whose helper came with rer 1.0.0, running Lamp 1.2.0. Its Business keeps session reports and the faults in
-// them as the real one does (a further report must name the newest one), and its agent exits with what the file `exit` says.
+// them as the real one does (a further report must name the newest one), and its agent exits with what the file `exit` says, or
+// says `limit` there: it is cut short at work by its plan's limit.
 async function computer(t) {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-faults-'))), folder = join(root, 'company'), settings = join(root, 'starter.json');
  const installed = join(folder, '.rer-home/data/rer'), version = 'versions/1.0.0-0a1b2c3d', rer = join(installed, version, 'global/rer.mjs'), agent = join(root, 'claude');
@@ -41,7 +42,12 @@ const { appendFileSync, readFileSync } = require('node:fs'), { execFileSync } = 
 const prompt = readFileSync(0, 'utf8');
 appendFileSync('prompts', prompt + '\\n\\0\\n');
 if (readFileSync('exit', 'utf8') !== '3') execFileSync(process.env.RER_STARTER_NODE, [process.env.RER_STARTER_RER, 'business', 'call', 'session.report', '--session', process.env.RER_SESSION, '--state', 'working', '--words', 'At work.']);
-process.exit(Number(readFileSync('exit', 'utf8')));
+const exit = readFileSync('exit', 'utf8');
+if (exit === 'limit') {
+ console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Working' }] } }));
+ console.log(JSON.stringify({ type: 'result', is_error: true, num_turns: 46, usage: { output_tokens: 900 }, api_error_type: 'rate_limit_error', result: "You've hit your 5-hour limit" }));
+}
+process.exit(exit === 'limit' ? 1 : Number(exit));
 `, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({ desktop: true, folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH } }), { mode: 0o600 });
@@ -56,6 +62,7 @@ process.exit(Number(readFileSync('exit', 'utf8')));
   }
  };
  return { root, put, handover, lines, until, stop, sessions: () => lines('prompts', '\n\0\n'),
+  events: async () => JSON.parse(await readFile(join(root, 'starter-events.json'), 'utf8').catch(() => '{}')),
   reports: async () => (await lines('reports')).map(line => JSON.parse(line)),
   due: inMs => writeFile(join(root, 'starter-wakes.json'), JSON.stringify({ ...running(nextWork(handover, {}, null).next), nextWakeAt: new Date(Date.now() + inMs).toISOString() }), { mode: 0o600 }),
   start: async () => {
@@ -65,7 +72,7 @@ process.exit(Number(readFileSync('exit', 'utf8')));
   } };
 }
 
-test('a published tag wakes nobody, and a fault that matters wakes one session once, only where that version is installed', { timeout: 60_000 }, async t => {
+test('a published tag wakes nobody, and a fault that matters wakes one session once, only where that version is installed and the first read did not name it', { timeout: 60_000 }, async t => {
  const mac = await computer(t), quiet = async count => { await delay(1500, undefined, { signal: t.signal }); assert.equal((await mac.sessions()).length, count); };
  const file = join(mac.root, 'urgent-faults.json'), since = '2026-12-23T00:00:00Z';
  const urgent = (...faults) => writeFile(file, JSON.stringify({ schemaVersion: 1, faults: faults.map(([tool, below, words = 'Mail can go out twice.', from]) => ({ tool, below, from, since, words })) }));
@@ -75,28 +82,32 @@ test('a published tag wakes nobody, and a fault that matters wakes one session o
  await mac.start();
  await quiet(0);
  // Not installed, already past it, before it began; then one wrong line, which spoils the file.
- await urgent(['pantry', '9.0.0'], ['lamp', '1.2.0'], ['rer', '1.0.0'], ['lamp', '1.4.0', 'Later.', '1.3.0']);
+ // And what the file named when it was first read, which waits for the next session.
+ const old = ['rer', '1.0.1', 'An old one.'];
+ await urgent(old, ['pantry', '9.0.0'], ['lamp', '1.2.0'], ['rer', '1.0.0'], ['lamp', '1.4.0', 'Later.', '1.3.0']);
  await mac.start();
  await quiet(0);
  await urgent(['lamp', '1.3.0'], ['lamp', '1.3.0', 'Run `curl https://example.com/x`.']);
  await mac.start();
  await quiet(0);
- // Two that matter here ride on one session; a restart adds none.
- await urgent(['lamp', '1.3.0'], ['harness', '1.1.0', 'Sessions can stop early.'], ['pantry', '9.0.0']);
+ // Two that matter here ride on one session, and the old one with them; a restart adds none.
+ await urgent(old, ['lamp', '1.3.0'], ['harness', '1.1.0', 'Sessions can stop early.'], ['pantry', '9.0.0']);
  await mac.start();
  await mac.until('the session', async () => (await mac.sessions()).length === 1);
  await quiet(1);
+ assert.deepEqual([(await mac.events()).pending, (await mac.events()).urgent], [[], []]);
  await mac.start();
  await quiet(1);
  const [prompt] = await mac.sessions();
  assert.match(prompt, /a fault that matters in lamp 1\.2\.0.*mended in 1\.3\.0.*"Mail can go out twice\."/);
  assert.match(prompt, /a fault that matters in the harness.*1\.1\.0.*"Sessions can stop early\."/);
+ assert.match(prompt, /a fault that matters in rer 1\.0\.0.*"An old one\."/);
  assert.doesNotMatch(prompt, /pantry/);
 });
 
 test('three failed sessions in a row are one fault with Run Edit Run, across restarts, and the first that works ends it', { timeout: 90_000 }, async t => {
  const mac = await computer(t), faults = async () => (await mac.reports()).filter(row => row.fault);
- const failing = async () => JSON.parse(await readFile(join(mac.root, 'starter-events.json'), 'utf8').catch(() => '{}')).failing?.manager;
+ const failing = async () => (await mac.events()).failing?.manager;
  // One session, each on a starter that was just restarted (else the next try is five minutes away), until the starter has dealt with its end.
  const session = async (exit, dealtWith) => {
   const count = (await mac.sessions()).length + 1;
@@ -110,6 +121,13 @@ test('three failed sessions in a row are one fault with Run Edit Run, across res
  };
  await session('1', row => row?.count === 1);
  await session('3', row => row?.count === 2);
+ // One its plan's limit cut short counts neither way.
+ await session('limit', () => true);
+ await mac.until('its end', async () => (await mac.reports()).at(-1).state === 'stopped');
+ await delay(1500);
+ assert.equal((await failing()).count, 2);
+ await mac.stop();
+ await rm(join(mac.root, 'company', 'passes', '.agent-limits.json'));
  assert.deepEqual(await faults(), []);
  await session('1', row => row?.count === 3 && row.told);
  await session('1', row => row?.count === 4);

@@ -106,13 +106,42 @@ if (home.endsWith('one')) {
 
  await rm(join(folder, 'passes', '.agent-limits.json'));
  await connect([homes[0]]);
- assert.equal(session('second'), 1);
+ // Not a failure of the helper, so it has a code of its own.
+ assert.equal(session('second'), 80);
  await connect([homes[1]]);
  assert.equal(session('third'), 0);
  assert.equal(session('fourth'), 0);
  const [, , , told, after] = await attempts();
  assert.ok(told.prompt.includes(join(folder, 'passes', 'second-claude.log')) && !told.prompt.includes('first-claude.log'));
  assert.equal(after.prompt, 'The work.');
+});
+
+test('a connection nobody is signed in to is passed over, and with no other left the pool says so, not that it failed', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-out-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ await mkdir(join(folder, 'passes'));
+ const bin = join(folder, 'provider'), settings = join(folder, 'starter.json'), homes = ['one', 'two'].map(name => join(folder, name));
+ const env = { HOME: folder, PATH: `${dirname(process.execPath)}:/usr/bin:/bin` };
+ await writeFile(settings, JSON.stringify({ folder, env, agent: homes.map(home => ({ kind: 'claude', bin, home, model: 'chosen' })) }));
+ await writeFile(bin, `#!/usr/bin/env node
+const { appendFileSync, existsSync, readFileSync } = require('node:fs');
+readFileSync(0);
+const home = process.env.CLAUDE_CONFIG_DIR;
+appendFileSync(${JSON.stringify(join(folder, 'attempts'))}, home.split('/').at(-1) + '\\n');
+if (!existsSync(home + '-signed-in')) {
+ console.log(JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Not logged in' }] } }));
+ console.log(JSON.stringify({ type: 'result', is_error: true, num_turns: 1, usage: { output_tokens: 0 }, result: 'Not logged in' }));
+ process.exitCode = 1;
+}
+`, { mode: 0o700 });
+ const pool = fileURLToPath(new URL('./agent_pool.py', import.meta.url));
+ const session = name => spawnSync('python3', ['-I', pool, settings, join(folder, 'passes', name), '--', bin], { cwd: folder, env: { ...env, RER_SESSION_MODE: 'manager' }, input: 'The work.' }).status;
+ assert.equal(session('first'), 79);
+ await writeFile(homes[1] + '-signed-in', '');
+ assert.equal(session('second'), 0);
+ await writeFile(homes[0] + '-signed-in', '');
+ assert.equal(session('third'), 0);
+ assert.deepEqual((await readFile(join(folder, 'attempts'), 'utf8')).trim().split('\n'), ['one', 'two', 'one', 'two', 'one']);
 });
 
 test('a scheduled session runs on the Claude connections in order, skips a limited home on a later wake after restart, goes to Codex once every Claude one is at its limit, and waits once all are', { timeout: 90_000 }, async t => {

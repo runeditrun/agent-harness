@@ -29,7 +29,8 @@ export async function call(config, tool, args = [], signal) {
   // Only the Business refusal code is kept (never its message), so a watch can say why it waits: the JSON code, or the
   // code in parentheses that rer prints for a refused call.
   const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`;
-  const code = /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(output)?.[1] ?? /\(([a-z]+(?:_[a-z]+)+)\)/.exec(error.stderr ?? '')?.[1];
+  // A tool the owner has not added yet has a code of its own here: only the owner can change that, not a session.
+  const code = /"reason"\s*:\s*"tool-not-chosen"/.test(output) ? 'tool_not_chosen' : /"code"\s*:\s*"([a-z][a-z0-9_]{0,63})"/.exec(output)?.[1] ?? /\(([a-z]+(?:_[a-z]+)+)\)/.exec(error.stderr ?? '')?.[1];
   // A Business refusal says which reading it is (service broken, no such system, access denied); a call that timed out or
   // answered nothing readable says none.
   const reading = /"reading"\s*:\s*"(service broken|no such system|access denied)"/.exec(output)?.[1];

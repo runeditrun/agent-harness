@@ -52,7 +52,8 @@ export function installedVersions(apps, own = {}) {
 }
 
 // Each fault wakes one session, once, and only where a version that has it is installed: its identity stays in seen, so a
-// repeated read or a restart adds nothing. One that is mended or taken back before a session took it is dropped.
+// repeated read or a restart adds nothing. One that is mended or taken back before a session took it is dropped. What the file
+// said at the first read (no events.urgent yet) wakes nobody: it waits in events.urgent and rides on the next session.
 export function queueUrgent(faults, versions, events) {
  const here = faults.flatMap(fault => {
   const has = (versions.get(fault.tool) ?? []).filter(value => {
@@ -61,13 +62,15 @@ export function queueUrgent(faults, versions, events) {
   });
   return has.length ? [{ ...fault, id: `urgent:${fault.tool}:${fault.below}:${fault.since}`, running: has[0] }] : [];
  });
- const pending = events.pending.filter(row => row.reason !== 'urgent' || here.some(({ id }) => id === row.id)), seen = { ...events.seen };
+ const stands = row => row.reason !== 'urgent' || here.some(({ id }) => id === row.id);
+ const pending = events.pending.filter(stands), riding = (events.urgent ?? []).filter(stands), seen = { ...events.seen };
  for (const fault of here) {
   if (Object.hasOwn(seen, fault.id)) continue;
   seen[fault.id] = Date.now();
-  pending.push({ reason: 'urgent', ...fault, at: new Date().toISOString() });
+  (events.urgent ? pending : riding).push({ reason: 'urgent', ...fault, at: new Date().toISOString() });
  }
- return pending.length === events.pending.length && pending.every((row, index) => row === events.pending[index]) ? events : { ...events, seen, pending };
+ const same = (rows, before) => rows.length === before?.length && rows.every((row, index) => row === before[index]);
+ return same(pending, events.pending) && same(riding, events.urgent) ? events : { ...events, seen, pending, urgent: riding };
 }
 
 export const urgentReason = ({ tool, running, below, since, words }) => {

@@ -17,16 +17,17 @@ session until set-up is done, then starts the company's general manager (`skills
   with two such tools and every twelve with six, since a call to any door reads some three thousand rows of the five million a
   day the tools share on Cloudflare's free plan (and Pane's less often above a thousand inquiries), and again just before the
   session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
-  gets a session of its own. What waited at the very first read wakes nobody, nor does spam, automatic or imported mail.
-  The wake says where each waits, by id, never a person's words, and so not whether it is a question or a request to stop:
-  the session reads them all first. A session that only they woke keeps the time set for the next one unless it writes
-  another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no tool receives wakes
-  nobody: the manager reads it in its own sessions, where it has a way to;
+  gets a session of its own. What waited at the very first read of a list wakes nobody, nor does spam, automatic or
+  imported mail. The wake says where each waits, by id, never a person's words, and so not whether it is a question or a
+  request to stop: the session reads them all first. A session that only they woke keeps the time set for the next one
+  unless it writes another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no
+  tool receives wakes nobody: the manager reads it in its own sessions, where it has a way to;
 - when a person outside did something in any other tool that says so: the starter asks each installed tool, at its
   start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the lists
   above where it does. No tool is named for it here, and one without it is asked nothing else. One not paired yet is
   asked less and less often, down to every two hours, until a session has ended well: each refusal is a line in the
-  owner's Activity. HappyToHelp and Pane move to it by themselves once they offer it, with the ids already known. The
+  owner's Activity. One the owner has not added yet is asked every two hours, wakes nobody, and is asked at once when their
+  choice changes. HappyToHelp and Pane move to it by themselves once they offer it, with the ids already known. The
   tool says of each event whether somebody must act. Somebody who wrote or asked to stop starts a session as above. A
   sign-up, booking or payment that waits does too, but at most once an hour, the first at once. What the tool dealt
   with itself (a returning client's booking, a renewal) starts none: it stands in the next session's wake line, or in
@@ -35,10 +36,11 @@ session until set-up is done, then starts the company's general manager (`skills
 - when Run Edit Run names a fault that matters in a version that runs here (`urgent.mjs`). Every quarter of an hour the
   starter reads one small public file, https://runeditrun.com/agents/urgent-faults.json, without a model and sending
   nothing about the company, and compares its versions with the tools `installations.list` shows, the company's rer and, on
-  a desktop, the harness by the rer its helper came with. Each fault wakes one session once, whatever restarts. The file
-  only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong in one
-  line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those about once a
-  week (`skills/release/SKILL.md`);
+  a desktop, the harness by the rer its helper came with. Each fault wakes one session once, whatever restarts. What
+  the file said when it was first read wakes nobody: it rides on the next session (`urgent` in `starter-events.json`). The
+  file only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong
+  in one line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those
+  about once a week (`skills/release/SKILL.md`);
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
   or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before
@@ -92,19 +94,20 @@ forced restart takes over what the last one left. An installer's folder there is
 
 Start it with `node starter/main.mjs <settings.json>`; `rer join` installs it as a user service. The settings name the
 company folder, this harness, `node`, `rer`, the Business origin, the agent connections (`agent`: Claude or Codex,
-each with its home and model). Sessions skip homes still at quota and move on only after a refusal before work. When
-every connection is at quota, the starter starts nothing and says so once, with the time work starts again: in the setup
-session the limit cut short, or else in a `waiting` session of its own. A desktop whose agent is signed out says that once too, in
-`agent-signed-out-<time>`. While that stands, and only then, the starter asks the agent each minute, without a model
-(`sign-in.mjs`), and finishes that session once the agent's provider answers for the plan signed in to; work that waited
-starts at once. The agent's own word that somebody is signed in is not enough, since it outlives the sign-in. Where the
-provider gives no such answer (an API key, a Claude Code before 2.1.318), a session that works finishes it, two minutes
-after its start or at its end.
+each with its home and model). Sessions skip homes still at quota, pass over one nobody is signed in to, and
+go on with the next. When every connection is at quota, the starter starts nothing and says so once, with the time work
+starts again: in the setup session the limit cut short, or else in a `waiting` session of its own. When none with room
+is signed in it says that once too, in `agent-signed-out-<time>`. While that stands, and only then, the starter asks
+those agents every minute or so, without a model (`sign-in.mjs`), and finishes that session once a provider answers for
+the plan signed in to; work that waited starts at once. The agent's own word that somebody is signed in is not enough,
+since it outlives the sign-in. Where the provider gives no such answer (an API key, a Claude Code before 2.1.318, a
+sealed Codex), a session that works finishes it, two minutes after its start or at its end.
 When three sessions in a row fail, setup's included, the starter files one fault for `harness` with the Business, which Run
 Edit Run reads: how many, their exit codes and since when, with no path, name or word of the company's (`stuck.mjs`). It
 is a further line of the session that failed, in the state it ended in, so it adds no session. The first session that
 works says `Sessions run again on this computer.` the same way, which ends it. `starter-events.json` keeps the count under
-`failing`, so a restart neither forgets nor repeats it. A plan at its limit, a signed-out agent or a busy lock is no failure.
+`failing`, so a restart neither forgets nor repeats it. A plan at its limit, also when it cuts a session short, a
+signed-out agent or a busy lock is no failure.
 The settings also name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it
 sealed: it sees only its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the
 managed policy files, this company's conversation folder and the locks Claude holds to renew the sign-in. A Codex

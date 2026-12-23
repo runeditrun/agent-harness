@@ -118,7 +118,7 @@ async function customerMessages(call, open) {
  // The held list has a scope of its own. Where it is refused the tickets still count, and the receipt says why it was not read.
  let held = [], unread;
  if (held_mail?.held) try { held = await heldMail(await open('happytohelp.held_mail.list')); } catch (error) { unread = error.reason ?? 'held_mail:shape'; }
- return { wrote: [...rows, ...held], unread, reach: next_cursor ? conversations.at(-1).updated_at : -Infinity };
+ return { wrote: [...rows, ...held], unread, aside: !unread, reach: next_cursor ? conversations.at(-1).updated_at : -Infinity };
 }
 
 // Mail HappyToHelp holds aside makes no ticket and is deleted when it expires. A person's is among it where nothing proved the

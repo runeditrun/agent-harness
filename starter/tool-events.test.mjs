@@ -187,10 +187,12 @@ test('people who write to HappyToHelp and Pane wake the manager once, by ids alo
   }
  };
  const before = Date.now() - 4 * 60_000, after = Date.now() - 3 * 60_000;
- const waited = { tickets: [['ticket-1', 'message-1', before]], held: [], inquiries: [['inquiry-1', before]] };
+ // This company watched its tickets before held mail was read too: held mail that lay there then wakes nobody either.
+ await json('starter-events.json', { seen: {}, pending: [], customers: { since: before, seen: { 'message-1': before }, waiting: [] } });
+ const waited = { tickets: [['ticket-1', 'message-1', before]], held: [['held-0', 'sender_unproven', before]], inquiries: [['inquiry-1', before]] };
  await json('queue.json', waited);
  await start();
- await json('queue.json', { tickets: [['ticket-2', 'message-2', after], ...waited.tickets], held: [['held-1', 'sender_unproven', after], ['held-2', 'spam', after]],
+ await json('queue.json', { tickets: [['ticket-2', 'message-2', after], ...waited.tickets], held: [...waited.held, ['held-1', 'sender_unproven', after], ['held-2', 'spam', after]],
   inquiries: [['inquiry-2', after], ['inquiry-3', after, { status: 'replied' }], ['inquiry-4', after, { imported: { from: 'WordPress' } }], ...waited.inquiries] });
  await start();
  for (;;) {
@@ -205,6 +207,48 @@ test('people who write to HappyToHelp and Pane wake the manager once, by ids alo
  assert.equal(prompt.split('What woke this session').length, 2);
  for (const waits of ['ticket ticket-2 message message-2', 'held mail held-1', 'inquiry inquiry-2']) assert.ok(prompt.includes(waits), waits);
  assert.doesNotMatch(prompt + await read('starter-events.json') + await read('starter-watch.json'), /private payload/);
- assert.doesNotMatch(prompt, /ticket-1|held-2|inquiry-[134]/);
+ assert.doesNotMatch(prompt, /ticket-1|held-[02]|inquiry-[134]/);
  assert.equal(JSON.parse(await read('starter-wakes.json')).nextWakeAt, next);
+});
+
+test('a tool the owner has not added yet is asked once and wakes nobody, and is read as soon as they add it', { timeout: 60_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-unadded-')), next = new Date(Date.now() + 3_600_000).toISOString();
+ const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
+ const lines = async name => (await readFile(join(root, name), 'utf8').catch(() => '')).split('\n').filter(Boolean);
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [{ listing: 'pane', owner_chosen: false }] };
+ let starter, exited;
+ t.after(async () => { starter?.kill('SIGTERM'); await exited; await rm(root, { recursive: true, force: true }); });
+ await json('starter-wakes.json', { ...nextWork(baseline, {}, null).next, nextWakeAt: next });
+ await json('handover.json', baseline);
+ await json('starter.json', {
+  folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
+  rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') }, env: { HOME: root, PATH: process.env.PATH },
+ });
+ // Pane is the manager's own suggestion; the other tool is in nobody's choice, so its row names no listing.
+ await writeFile(join(root, 'rer.mjs'), `
+ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+ const tool = process.argv[4], handover = JSON.parse(readFileSync('handover.json', 'utf8'));
+ if (tool === 'app.access') {
+  const { seed } = JSON.parse(process.argv[6]);
+  appendFileSync('asked', seed + '\\n');
+  if (!handover.wanted[0].owner_chosen) { console.log(JSON.stringify({ code: 'seed_token_unavailable', message: 'words', reason: 'tool-not-chosen' })); process.exit(1); }
+  console.log(JSON.stringify({ seed, installation_id: 'one', resource: 'https://tool.example/mcp', access_token: 'edge-token', expires_in: 86400 }));
+ } else {
+  if (tool === 'read_handover') appendFileSync('turns', 'one\\n');
+  console.log(JSON.stringify(tool === 'read_handover' ? handover : { apps: [{ app: 'pane', listing: 'pane', address: 'https://127.0.0.1/' }, { app: 'other.example', listing: null, address: 'https://127.0.0.2/' }] }));
+ }
+ `);
+ await writeFile(join(root, 'paired-doors.mjs'), `
+ globalThis.fetch = async (url, init) => init.body
+  ? Response.json({ result: { structuredContent: { next: null, total: 0, items: [] } } }) : Response.json({ scopes_supported: ['events:read'] });
+ `);
+ await writeFile(join(root, 'claude'), '#!/bin/bash\n{ cat; echo; } >> prompts\n', { mode: 0o755 });
+ const until = async check => { while (!await check()) await delay(50, undefined, { signal: t.signal }); };
+ starter = spawn(process.execPath, ['--import', join(root, 'paired-doors.mjs'), '--import', fileURLToPath(new URL('fixtures/short-poll.mjs', import.meta.url)), fileURLToPath(new URL('main.mjs', import.meta.url)), join(root, 'starter.json')], { stdio: 'ignore' });
+ exited = new Promise(resolve => starter.once('close', resolve));
+ await until(async () => (await lines('turns')).length >= 8);
+ assert.deepEqual([(await lines('asked')).sort(), await lines('prompts')], [['pane', 'pane'], []]);
+ await json('handover.json', { ...baseline, wanted: [{ listing: 'pane', owner_chosen: true }] });
+ await until(async () => JSON.parse(await readFile(join(root, 'starter-watch.json'), 'utf8')).watches.pane.fulfilled);
+ assert.deepEqual(await lines('prompts'), []);
 });

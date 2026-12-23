@@ -19,20 +19,22 @@ import { installedVersions, queueUrgent, readUrgent } from './urgent.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000, urgentMs = 15 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
-const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78, signedOut = 79;
-// How a session ends that did not fail: it was refused before it began, and what it waits for is told on its own.
-const deferred = new Set([busy, exhausted, launcherDeferred, signedOut]);
+const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78, signedOut = 79, cutShort = 80;
+// How a session ends that did not fail: it was refused before it began, or its last connection's limit cut it short
+// (agent_pool.py). What it waits for is told on its own.
+const deferred = new Set([busy, exhausted, launcherDeferred, signedOut, cutShort]);
 const handoverWakes = new Set(['owner_answer', 'new_work']);
 // A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
 const tellLimitMs = 20 * 60_000;
-// The session a desktop's starter tells the owner in that their agent is signed out; the Business keeps it, so a restart finds it.
+// The session the starter tells the owner in that no agent with room is signed in; the Business keeps it, so a restart finds it.
 const signInSession = 'agent-signed-out-';
 // A signed-out agent is refused within seconds; a session still running after this is at work.
 const refusedMs = 2 * 60_000;
-// While he is asked to sign in, how often his agent is asked whether he has.
+// While the owner is asked to sign in, how often each connection is asked whether somebody has: this long times their number.
 const signInMs = 60_000;
 // Every ask for a tool that is not paired yet is a failed line in the owner's Activity, so each refusal doubles the wait for
-// the next ask, up to this. A session is what pairs a tool: one that ended well starts the asking over.
+// the next ask, up to this. A session is what pairs a tool: one that ended well starts the asking over. A tool the owner has not added yet
+// is asked for this seldom from the start, and at once when the owner's choice changes; it wakes nobody.
 const unpairedMs = 2 * 3600_000;
 // The manager writes the UTC time it wants its next session at to <record>/next-session. A time after this session started
 // is its choice; none, or an older one, means a day after this session started. A time sooner than a quarter hour or later
@@ -57,15 +59,16 @@ async function chosenNext(folder, startedAt, kept, now = Date.now()) {
  return new Date(Math.min(Math.max(at, now + nextMinMs), now + nextMaxMs)).toISOString();
 }
 
-// When the first connection has room. Every one takes every session, Claude first (agent_pool.py, routes.py), so room on any is enough.
-async function poolReadyAt(config) {
- const limits = await read(join(config.folder, 'passes', '.agent-limits.json'));
- if (!limits) return 0;
- return Math.min(...[config.agent].flat().map(({ kind, home }) => {
-  const account = home ?? config.env[kind === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] ?? '';
-  return (limits[kind + ':' + account] ?? 0) * 1000;
- }));
+// Each connection with the time its limit ends, 0 for one with room.
+async function connectionsReadyAt(config) {
+ const limits = await read(join(config.folder, 'passes', '.agent-limits.json')) ?? {};
+ return [config.agent].flat().map(agent => {
+  const { kind, home } = agent, account = home ?? config.env[kind === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'] ?? '';
+  return { agent, at: (limits[kind + ':' + account] ?? 0) * 1000 };
+ });
 }
+// When the first connection has room. Every one takes every session, Claude first (agent_pool.py, routes.py), so room on any is enough.
+const poolReadyAt = async config => Math.min(...(await connectionsReadyAt(config)).map(({ at }) => at));
 
 async function save(path, value) {
  const staged = path + '.' + randomUUID();
@@ -131,8 +134,8 @@ async function run(file) {
  // worker holds passes/.lock (setup, manager session, release); beside is a manager session for tool events under its own
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, healthSeen = {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
- let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null;
- // The agent's last answer while the owner is asked to sign in, and whether it said the sign-in works with no session since to bear it out.
+ let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null, chosen;
+ // The agents' last answer while the owner is asked to sign in, and whether it said a sign-in works with no session since to bear it out.
  let signIn, askSignInAt = 0, vouched = false;
  const stop = new AbortController();
  const finish = () => stop.abort();
@@ -144,34 +147,38 @@ async function run(file) {
  // or, with none, is the first start (''). There is no unguarded fallback and no resend. Any refusal or
  // unknown outcome throws, so no agent runs under that name; the next turn starts a new name from a new handover.
  const startSetupSession = (session, earlier) => report(session, 'started', 'Your background agent is starting setup.', '--supersedes', earlier);
- // The owner is told once that the agent is signed out. It ends when a session works, or before one when the agent's provider
- // answers for the sign-in (sign-in.mjs); what waited then starts at once. A session refused after such an answer shows that
+ // The owner is told once that no agent with room is signed in. It ends when a session works, or before one when an agent's provider
+ // answers for its sign-in (sign-in.mjs); what waited then starts at once. A session refused after such an answer shows that
  // the answer proves nothing here, so the next telling waits for a session that works.
  const signInTold = handover => handover.sessions?.find(row => row.session.startsWith(signInSession) && row.state === 'waiting');
- const agentName = agents => ([agents].flat()[0].kind === 'claude' ? 'Claude Code' : 'Codex');
+ const agents = [config.agent].flat(), agentName = agents[0].kind === 'claude' ? 'Claude Code' : 'Codex';
+ const signedOutWords = agents.length > 1
+  ? 'Every AI account this company may use now is signed out on this computer, so no work can start. Sign in to one of them there again. Work starts again by itself.'
+  : `${agentName} is signed out on this computer, so no work can start. Open it there and sign in. Work starts again by itself.`;
+ const signedInWords = agents.length > 1 ? 'An AI account can be used again on this computer. Work goes on.' : `${agentName} is signed in again. Work goes on.`;
  const works = active => active && active.kind !== 'release' && (active.done ? active.code === 0 : Date.now() - active.startedAt > refusedMs);
  // Answers whether nobody is signed in, so no session need start only to be refused.
  const noteSignIn = async (handover, sessions) => {
-  const told = signInTold(handover), worked = sessions.some(works), agent = agentName(config.agent);
+  const told = signInTold(handover), worked = sessions.some(works);
   const refused = sessions.some(active => active?.done && active.code === signedOut);
   if (worked) vouched = false;
   if (!told) {
    signIn = undefined;
-   if (!refused) return false;
-   await report(signInSession + Math.round(Date.now() / 1000), 'waiting',
-    `${agent} is signed out on this computer, so no work can start. Open it there and sign in. Work starts again by itself.`);
-   console.log(`${new Date().toISOString()} The agent is signed out on this computer.`);
+   if (!refused || worked) return false;
+   await report(signInSession + Math.round(Date.now() / 1000), 'waiting', signedOutWords);
+   console.log(`${new Date().toISOString()} No agent connection with room is signed in.`);
    return false;
   }
-  if (!worked && !refused && config.desktop === true && Date.now() >= askSignInAt) {
-   askSignInAt = Date.now() + signInMs;
-   signIn = await askSignIn(config, Number(told.session.slice(signInSession.length)) * 1000);
+  if (!worked && !refused && Date.now() >= askSignInAt) {
+   const room = (await connectionsReadyAt(config)).filter(({ at }) => at <= Date.now()).map(({ agent }) => agent);
+   askSignInAt = Date.now() + signInMs * Math.max(1, room.length);
+   signIn = await askSignIn(config, room, Number(told.session.slice(signInSession.length)) * 1000);
    if (stop.signal.aborted) return true;
   }
   const answered = signIn === 'works' && !vouched;
   if (!worked && !answered) return signIn === 'no';
-  await report(told.session, 'finished', `${agent} is signed in again. Work goes on.`);
-  console.log(`${new Date().toISOString()} The agent is signed in again (${worked ? 'a session works' : 'its provider answers for the sign-in'}).`);
+  await report(told.session, 'finished', signedInWords);
+  console.log(`${new Date().toISOString()} An agent connection is signed in again (${worked ? 'a session works' : 'its provider answers for the sign-in'}).`);
   if (answered && !worked) { vouched = true; retryAt = 0; }
   signIn = undefined;
   return false;
@@ -189,8 +196,10 @@ async function run(file) {
   }
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
-  const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
-  if (pending.length !== events.pending.length || people.length) await saveEvents({ ...peopleTaken(events, people, kept && startedAt), pending });
+  const pending = events.pending.filter(row => !handled.has(row) && !covered(row)), urgent = events.urgent?.filter(row => !handled.has(row));
+  if (pending.length !== events.pending.length || people.length || urgent?.length !== events.urgent?.length) {
+   await saveEvents({ ...peopleTaken(events, people, kept && startedAt), pending, urgent });
+  }
   // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
   if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
    installs = acknowledge(installs, installed);
@@ -236,17 +245,18 @@ async function run(file) {
    if (!stop.signal.aborted) console.error(`${new Date().toISOString()} The Business starter (${process.pid}) could not report how its sessions end (${failure(error)}).`);
   }
  };
+ // Asks at once again for the tools a session has to pair, or for those the owner has to add (`owner`).
+ const askTools = owner => {
+  for (const [key, row] of unpaired) if (row.owner === owner) { unpaired.delete(key); nextToolPoll.delete(key); }
+  askAgain(offers, owner);
+ };
  const settle = async active => {
   const { kind, code, event } = active;
-  if (code === 0 && kind !== 'release') {
-   for (const key of unpaired.keys()) nextToolPoll.delete(key);
-   unpaired.clear();
-   askAgain(offers);
-  }
+  if (code === 0 && kind !== 'release') askTools(false);
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
-  else if (code !== exhausted && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
+  else if (code !== exhausted && code !== cutShort && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
   if (kind !== 'release' && !deferred.has(code)) await noteEnd(active, code === 0);
  };
  // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. Answers
@@ -260,9 +270,10 @@ async function run(file) {
    if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
    const { key, tool, readable, code, every } = result, reason = readable ? null : result.reason;
    if (every) nextToolPoll.set(key, Date.now() + every);
-   if (code === 'seed_token_unavailable') {
-    const wait = Math.min(unpairedMs, 2 * (unpaired.get(key) ?? toolPollMs / 2));
-    unpaired.set(key, wait);
+   const owner = code === 'tool_not_chosen';
+   if (owner || code === 'seed_token_unavailable') {
+    const wait = owner ? unpairedMs : Math.min(unpairedMs, 2 * (unpaired.get(key)?.wait ?? toolPollMs / 2));
+    unpaired.set(key, { wait, owner });
     nextToolPoll.set(key, Date.now() + wait);
    } else unpaired.delete(key);
    const watched = receipt.watches[tool] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
@@ -336,7 +347,7 @@ async function run(file) {
      console.log(`${new Date().toISOString()} The Business starter (${process.pid}) released the pass lock of a setup that ended without its starter.`);
     }
     // An update a session just made can answer an urgent fault still queued: look again before it wakes another.
-    if (Date.now() >= nextApps || (worker?.done && events.pending.some(row => row.reason === 'urgent'))) {
+    if (Date.now() >= nextApps || (worker?.done && [...events.pending, ...events.urgent ?? []].some(row => row.reason === 'urgent'))) {
      try {
       const listed = await business('installations.list');
       if (Array.isArray(listed?.apps)) apps = listed.apps;
@@ -352,6 +363,8 @@ async function run(file) {
      if (found !== events) await saveEvents(found);
     }
     if (stop.signal.aborted) break;
+    const picked = JSON.stringify((handover.wanted ?? []).filter(row => row.owner_chosen).map(row => row.listing));
+    if (picked !== chosen) { chosen = picked; askTools(true); }
     if (!setup && await findOffers(apps, offers, unpaired, business, access, stop.signal)) {
      receipt.offers = Object.fromEntries([...offers].map(([app, { read, reason }]) => [app, reason ? { read, reason } : { read }]));
     }
@@ -372,8 +385,8 @@ async function run(file) {
       const state = sessions.find(row => row.session === session)?.state;
       const worked = terminal.has(state) && code === 0;
       if (worked) await finishPass(worker);
-      // Cut short by the last connection's limit: the wait for it is told below, not five minutes later.
-      else if (code !== exhausted && await poolReadyAt(config) <= Date.now()) retryAt = Date.now() + retryMs;
+      // At its last connection's limit: the wait for it is told below, not five minutes later.
+      else if (code !== exhausted && code !== cutShort) retryAt = Date.now() + retryMs;
       if (!deferred.has(code)) await noteEnd(worker, worked);
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
@@ -488,7 +501,7 @@ async function run(file) {
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
      } else if (event || reasons.length) {
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
-      const also = events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent'));
+      const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
       worker = begin('pass', runPass(config, reasons, event, also), { event, also, people, kept, next, installed: installed.id });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);

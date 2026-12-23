@@ -16,18 +16,20 @@ const paced = row => !row.note && !speaks.has(row.kind);
 // events.customers, events.inquiries and events['outside:<tool>'], one for each tool: `since` the first read, `seen` every event by
 // id and time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer
 // who writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
-export function queuePeople(events, { people, wrote, reach, unread }) {
+// Held mail joined a watch that may already have run: `heldSince` is the first read of that list, and what lay there then wakes nobody.
+export function queuePeople(events, { people, wrote, reach, unread, aside }) {
  const now = Date.now(), before = events[people];
  const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
+ const heldSince = before?.heldSince ?? (aside ? now - marginMs : undefined);
  const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
- const fresh = wrote.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
+ const fresh = wrote.filter(({ id, at, held }) => at >= (held ? Math.max(oldest, heldSince) : oldest) && !Object.hasOwn(seen, id));
  for (const { id, at } of fresh) seen[id] = at;
  const waited = before?.waiting ?? [], listed = new Map(wrote.map(row => [row.id, row]));
- const waiting = waited.filter(row => listed.has(row.id) || (row.held && unread)
-  || (row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket))).map(row => listed.has(row.id) ? { ...listed.get(row.id), from: row.from } : row);
- if (before) for (const row of fresh) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
- return before && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
-  ? events : { ...events, [people]: { since, seen, waiting } };
+ const waiting = waited.filter(row => listed.has(row.id) || (row.held ? unread
+  : row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket))).map(row => listed.has(row.id) ? { ...listed.get(row.id), from: row.from } : row);
+ if (before) for (const row of fresh) if (!row.held || before.heldSince !== undefined) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
+ return before && heldSince === before.heldSince && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
+  ? events : { ...events, [people]: { since, heldSince, seen, waiting } };
 }
 
 const own = { customers: 'happytohelp', inquiries: 'pane' }, prefix = 'outside:';

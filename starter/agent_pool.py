@@ -2,10 +2,11 @@
 
 The caller holds its lock across all attempts. Only a refusal before work starts permits replaying the brief: a
 provider's usage limit moves it to the next connection, and a route's model or effort the connection refused moves it to
-that connection's own model (routes.py). A session its limit cut in the middle goes on at once on the next connection,
-told to read the cut attempt's log first; with no connection left, the next session is told. Specialists run beside a
-manager, so a recorded reset is merged into the file's current contents under its own lock. RER_SESSION_MODE (manager)
-selects the route, and RER_SESSION_SEAT (manager or specialist) whose cut work a session goes on with.
+that connection's own model (routes.py). A connection nobody is signed in to is passed over the same way, and tried
+again by every later session. A session its limit or an ended sign-in cut in the middle goes on at once on the next
+connection, told to read the cut attempt's log first; with no connection left, the next session is told. Specialists run
+beside a manager, so a recorded reset is merged into the file's current contents under its own lock. RER_SESSION_MODE
+(manager) selects the route, and RER_SESSION_SEAT (manager or specialist) whose cut work a session goes on with.
 """
 from datetime import datetime, timezone
 import fcntl
@@ -27,6 +28,7 @@ import routes
 
 EXHAUSTED = 76
 SIGNED_OUT = 79
+CUT_SHORT = 80
 CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOOL_LIFE = Path(__file__).resolve().parent.parent / "skills" / "manage-on-schedule" / "tool-life"
@@ -149,13 +151,13 @@ def tries(mode, kind, model, command):
 
 CUT = """
 
-An earlier session doing this work was cut off in the middle by its plan's usage limit, at {at}. What it did is in {logs}: one JSON
-event a line, the last steps at the end. Read that first, and look at what it left: files, branches, drafts, and what is already in the
+An earlier session doing this work was cut off in the middle, by its plan's usage limit or an ended sign-in, at {at}. What it did
+is in {logs}: one JSON event a line, the last steps at the end. Read that first, and look at what it left: files, branches, drafts, and what is already in the
 Business and the tools. Go on from there. Repeat nothing that was done, above all nothing that was sent, posted or asked."""
 
 
 def read_cut(path):
-    """What usage limits cut in the middle and no session has finished since: when, and each attempt's log. Else None."""
+    """What was cut in the middle and no session has finished since: when, and each attempt's log. Else None."""
     try:
         cut = json.loads(path.read_text())
         return {"at": str(cut["at"]), "logs": [str(log) for log in cut["logs"]]}
@@ -169,7 +171,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
     # Setup, the manager and a specialist beside it each go on with their own cut work, never with each other's.
     seat = os.environ.pop("RER_SESSION_SEAT", "manager") if command else "setup"
     cut_file = path.with_name(f".cut-{seat}.json")
-    cut, cut_code = read_cut(cut_file), None
+    cut, cut_short, nobody = read_cut(cut_file), False, False
     for agent, kind, home, model in connections(config, mode):
         key = kind + ":" + home
         if limits.get(key, 0) > time.time():
@@ -212,24 +214,29 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                     return 128 - result.returncode
                 now = time.time()
                 refusal = usage_refusal(kind, Path(log.name), now)
-                if refusal is None and config.get("desktop") is True and signed_out(kind, Path(log.name)):
-                    return SIGNED_OUT
+                out = refusal is None and signed_out(kind, Path(log.name))
                 unstarted = refusal is None and no_work(kind, Path(log.name))
-            if refusal is None and unstarted and index + 1 < len(candidates):
+            if unstarted and not out and index + 1 < len(candidates):
                 note_route(folder, prefix, mode, kind, use_model, effort, "refused before any work; replaying on the connection's own model")
                 continue
             break
-        if refusal is None:
+        if out:
+            nobody, before_work = True, unstarted
+            if command:
+                note_route(folder, prefix, mode, kind, use_model, effort, "signed out: passed over until somebody signs in to it again")
+        elif refusal is None:
             return result.returncode
-        reset, before_work = refusal
-        save_limit(path, key, reset, now)
+        else:
+            reset, before_work = refusal
+            save_limit(path, key, reset, now)
+            cut_short = cut_short or not before_work
         if not before_work:
             cut = {"at": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                    "logs": [*(cut["logs"] if cut else []), log.name][-4:]}
             cut_file.write_text(json.dumps(cut))
-            cut_code = result.returncode
-    # Work was done and no connection is left to go on with it: the runner closes the session as stopped, not as unstarted.
-    return EXHAUSTED if cut_code is None else cut_code
+    # No connection is left. A session that had begun its work is closed as stopped, not as unstarted, and none of these is a
+    # failure of the helper (main.mjs).
+    return CUT_SHORT if cut_short else SIGNED_OUT if nobody else EXHAUSTED
 
 
 GRACE = 15.0  # the starter's own grace for a group (processes.mjs)

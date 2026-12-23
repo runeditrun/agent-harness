@@ -14,7 +14,8 @@ const harness = fileURLToPath(new URL('..', import.meta.url));
 // and a Claude Code that is signed in while the file signed-in is there and works for as long as the file busy is. With the
 // file ended-sign-in it says it is signed in, as the real one does on a sign-in that has ended, and is refused. As the real one, it
 // gives the plan's limits only for a sign-in that works. Codex says the same three things in its own way.
-async function computer(t, kind = 'claude') {
+// With `homes` the computer is a joined one, whose company has several Claude accounts, each signed in while its home has that file.
+async function computer(t, kind = 'claude', homes = []) {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-days-'))), folder = join(root, 'company');
  const settings = join(root, 'starter.json'), installed = join(folder, '.rer-home/data/rer'), version = 'versions/1.0.0-0a1b2c3d', rer = join(installed, version, 'global/rer.mjs'), agent = join(root, kind);
  const handover = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
@@ -23,7 +24,9 @@ async function computer(t, kind = 'claude') {
  await symlink(version, join(installed, 'current'));
  await writeFile(join(installed, version, 'package.json'), JSON.stringify({ name: '@runeditrun/rer', version: '1.0.0', type: 'module' }));
  await writeFile(join(folder, 'handover.json'), JSON.stringify(handover));
- await writeFile(join(folder, 'signed-in'), '');
+ const accounts = homes.map(name => join(root, name));
+ for (const home of accounts) await mkdir(home);
+ await writeFile(join(accounts[0] ?? folder, 'signed-in'), '');
  await writeFile(rer, `import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 const [, , , , tool, ...args] = process.argv, handover = JSON.parse(readFileSync('handover.json', 'utf8'));
 const given = name => args[args.indexOf('--' + name) + 1];
@@ -37,7 +40,7 @@ if (tool === 'session.report') {
 `);
  await writeFile(agent, `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require('node:fs');
-const signedIn = existsSync('signed-in');
+const signedIn = existsSync((process.env.CLAUDE_CONFIG_DIR ?? '.') + '/signed-in');
 const [, , command, ...rest] = process.argv, said = signedIn || existsSync('ended-sign-in'), say = row => console.log(JSON.stringify(row));
 if (['auth', 'login'].includes(command)) {
  if (command === 'auth') say({ loggedIn: said, authMethod: said ? 'claude.ai' : 'none', subscriptionType: said ? 'max' : null, loginExpiresAt: null });
@@ -60,7 +63,8 @@ if (!signedIn) {
 }
 const wait = setInterval(() => existsSync('busy') || clearInterval(wait), 20);
 `, { mode: 0o755 });
- await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind, bin: agent }, node: process.execPath,
+ await writeFile(settings, JSON.stringify({ desktop: !homes.length, folder, harness, node: process.execPath,
+  agent: homes.length ? accounts.map(home => ({ kind, bin: agent, home, model: 'chosen' })) : { kind, bin: agent },
   rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH } }), { mode: 0o600 });
  const due = (inMs = -1000) => writeFile(join(root, 'starter-wakes.json'),
   JSON.stringify({ ...nextWork(handover, {}, null).next, nextWakeAt: new Date(Date.now() + inMs).toISOString() }), { mode: 0o600 });
@@ -79,7 +83,7 @@ const wait = setInterval(() => existsSync('busy') || clearInterval(wait), 20);
    await delay(50, undefined, { signal: t.signal });
   }
  };
- return { folder, start, due, lines, until, service: () => service, exited: () => exited,
+ return { folder, accounts, start, due, lines, until, service: () => service, exited: () => exited,
   told: async () => JSON.parse(await readFile(join(folder, 'handover.json'), 'utf8')).sessions };
 }
 
@@ -138,6 +142,41 @@ test('a signed-out agent is told to the owner once, and work starts again by its
  await mac.until('work again', async () => (await mac.lines('sessions')).at(-1) === 'worked');
  await mac.until('the owner told that work goes on', async () => (await rows())[0].state === 'finished');
  assert.equal((await rows()).length, 1);
+});
+
+test('one signed-out account of several stops nothing, and with none left the owner is told once and work starts again by itself', { timeout: 60_000 }, async t => {
+ const mac = await computer(t, 'claude', ['one', 'two']), [one, two] = mac.accounts.map(home => join(home, 'signed-in'));
+ const asked = async () => (await mac.told()).filter(row => row.session.startsWith('agent-signed-out-'));
+ const restart = async () => {
+  mac.service().kill('SIGTERM');
+  await mac.exited();
+  mac.start();
+ };
+ // The first account is signed out, the second works.
+ await rm(one);
+ await writeFile(two, '');
+ mac.start();
+ await mac.until('a session on the other account', async () => (await mac.lines('sessions')).join() === 'refused,worked');
+ await delay(1500, undefined, { signal: t.signal });
+ assert.deepEqual(await asked(), []);
+ await rm(two);
+ await mac.due();
+ await restart();
+ await mac.until('the owner told', async () => (await asked()).length === 1);
+ assert.match((await asked())[0].words, /Every AI account.*signed out on this computer.*Sign in to one/);
+ // Told a while ago, and no session starts only to be refused.
+ const handover = JSON.parse(await readFile(join(mac.folder, 'handover.json'), 'utf8'));
+ handover.sessions.find(row => row.session.startsWith('agent-signed-out-')).session = 'agent-signed-out-' + (Math.round(Date.now() / 1000) - 3600);
+ mac.service().kill('SIGTERM');
+ await mac.exited();
+ await writeFile(join(mac.folder, 'handover.json'), JSON.stringify(handover));
+ mac.start();
+ await delay(1500, undefined, { signal: t.signal });
+ assert.deepEqual([(await asked()).map(row => row.state), (await mac.lines('sessions')).length], [['waiting'], 4]);
+ await writeFile(two, '');
+ await restart();
+ await mac.until('work again', async () => (await mac.lines('sessions')).at(-1) === 'worked');
+ assert.deepEqual((await asked()).map(row => row.state), ['finished']);
 });
 
 for (const kind of ['claude', 'codex']) {

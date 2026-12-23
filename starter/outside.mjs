@@ -21,26 +21,29 @@ async function offered(source, business, cache, signal) {
 // offers: app -> { read, next, reason, wait }. Asked when the starter starts and every hour after, so a tool updated meanwhile is
 // heard within the hour. What a tool offered stands while a later look fails. A tool that is not paired yet is asked less and less
 // often (`wait`), and not at all while its own watch is already asking (`unpaired`): each refusal is a line in the owner's Activity.
+// One that names no tool the company chose (`listing` null) cannot be paired yet, so it is not asked.
 export async function findOffers(apps, offers, unpaired, business, cache, signal) {
  const seen = new Set();
- const due = (Array.isArray(apps) ? apps : []).filter(({ app, address } = {}) => typeof app === 'string' && typeof address === 'string'
-  && address.startsWith('https://') && !seen.has(app) && seen.add(app) && !unpaired.has(app) && Date.now() >= (offers.get(app)?.next ?? 0));
+ const due = (Array.isArray(apps) ? apps : []).filter(({ app, address, listing } = {}) => typeof app === 'string' && typeof address === 'string'
+  && listing !== null && address.startsWith('https://') && !seen.has(app) && seen.add(app) && !unpaired.has(app) && Date.now() >= (offers.get(app)?.next ?? 0));
  await Promise.all(due.map(async source => {
   try {
    const read = await offered(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
    offers.set(source.app, { read, next: Date.now() + againMs });
   } catch (error) {
    if (error.ended) throw error;
-   const known = offers.get(source.app), wait = error.code === 'seed_token_unavailable' ? Math.min(unpairedMs, 2 * (known?.wait ?? retryMs / 2)) : undefined;
-   offers.set(source.app, { read: known?.read ?? null, next: Date.now() + (wait ?? retryMs), reason: error.reason ?? 'offer:network', wait });
+   const known = offers.get(source.app), owner = error.code === 'tool_not_chosen';
+   const wait = owner ? unpairedMs : error.code === 'seed_token_unavailable' ? Math.min(unpairedMs, 2 * (known?.wait ?? retryMs / 2)) : undefined;
+   offers.set(source.app, { read: known?.read ?? null, next: Date.now() + (wait ?? retryMs), reason: error.reason ?? 'offer:network', wait, owner });
   }
  }));
  return due.length > 0;
 }
 
-// A session is what pairs a tool, so after one that ended well the tools that were not paired are asked at once.
-export function askAgain(offers) {
- for (const offer of offers.values()) if (offer.wait) Object.assign(offer, { next: 0, wait: undefined });
+// A session is what pairs a tool, so after one that ended well the tools that were not paired are asked at once; and those that
+// waited for the owner to add them (`owner`), once the owner's choice changed.
+export function askAgain(offers, owner) {
+ for (const offer of offers.values()) if (offer.wait && offer.owner === owner) Object.assign(offer, { next: 0, wait: undefined });
 }
 
 function row(event, tool) {
