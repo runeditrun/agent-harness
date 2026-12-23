@@ -101,6 +101,62 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.deepEqual(new Set((await readFile(calls, 'utf8')).trim().split('\n')), new Set(['read_handover', 'installations.list']));
 });
 
+test('an answer that comes during a session wakes another only where the session did not say it dealt with it', { timeout: 60_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-meanwhile-'));
+ const folder = join(root, 'company'), bin = join(root, 'bin');
+ const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ const handoverPath = join(folder, 'handover.json'), eventFile = join(root, 'starter-events.json');
+ let service, exited;
+ t.after(async () => {
+  service?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(join(folder, 'record'), { recursive: true });
+ await mkdir(join(folder, 'passes'));
+ await mkdir(bin);
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [] };
+ await writeFile(handoverPath, JSON.stringify(baseline));
+ await writeFile(join(root, 'starter-wakes.json'), JSON.stringify({ ...running(nextWork(baseline, {}, null).next), nextWakeAt: new Date(Date.now() - 1000).toISOString() }));
+ await writeFile(rer, `import { readFileSync } from 'node:fs';
+process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
+`);
+ // While the first session runs the owner gives answer 7, and it says so; while the second runs, answer 9, and it does not.
+ await writeFile(agent, String.raw`#!/usr/bin/env node
+const fs = require('node:fs');
+fs.appendFileSync('prompts', fs.readFileSync(0, 'utf8') + '\n\u0000\n');
+const session = fs.readFileSync('prompts', 'utf8').split('\n\u0000\n').length - 1;
+const id = { 1: 7, 2: 9 }[session], at = new Date().toISOString();
+if (id) {
+ const now = JSON.parse(fs.readFileSync('handover.json', 'utf8'));
+ fs.writeFileSync('handover.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers, { id, at, words: 'Answer ' + id }] }));
+ fs.renameSync('handover.new', 'handover.json');
+}
+setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\n' + (session === 1 ? 'answered 7\n' : '')), 1000);
+`, { mode: 0o755 });
+ await writeFile(settings, JSON.stringify({
+  folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
+ }), { mode: 0o600 });
+ service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+  fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+ exited = new Promise(resolve => service.once('close', resolve));
+ const prompts = async () => (await readFile(join(folder, 'prompts'), 'utf8')).split('\n\u0000\n').filter(Boolean);
+ const settled = async count => {
+  await until(async () => (await prompts()).length === count && Date.parse(JSON.parse(await readFile(join(root, 'starter-wakes.json'), 'utf8')).nextWakeAt) > Date.now()
+   && !JSON.parse(await readFile(eventFile, 'utf8')).pending.length, t.signal);
+  await delay(2000, undefined, { signal: t.signal });
+  assert.equal((await prompts()).length, count);
+ };
+ await settled(1);
+ const now = JSON.parse(await readFile(handoverPath, 'utf8')), at = new Date().toISOString();
+ await writeFile(handoverPath + '.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers, { id: 8, at, words: 'Answer 8' }] }));
+ await rename(handoverPath + '.new', handoverPath);
+ await settled(3);
+ const [, second, third] = await prompts();
+ assert.ok(second.includes('Answer 8') && !second.includes('Answer 9') && third.includes('Answer 9'));
+});
+
 test('the starter runs an owner request and nearby independent wakes once across polls and a restart', { timeout: 30_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-request-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
@@ -176,7 +232,8 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.equal(input.split('Run one scheduled manager pass').length - 1, 3);
  for (const { id } of [mine, followUp]) assert.equal(input.split(`request ${id}`).length - 1, 1);
  for (const wake of [queuedLegacy, bridge, first, second]) assert.equal(input.split(`Business handover wake: ${JSON.stringify(wake)}`).length - 1, 1);
- assert.ok(!input.includes(theirs.id) && !input.includes(mine.words) && !input.includes('New work in the Business handover'));
+ // The owner's words are in the prompt; a request another computer is working on is not.
+ assert.ok(input.includes(mine.words) && !input.includes(theirs.id) && !input.includes('New work in the Business handover'));
  assert.deepEqual(Object.keys((await queue()).requests), [mine.id, followUp.id]);
 
  // An older handover still schedules its ambiguous generic wake, even beside a nearby open request.

@@ -11,6 +11,7 @@ import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
 import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
+import { answeredMeanwhile, handoverSeen, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
@@ -42,17 +43,21 @@ const unpairedMs = 2 * 3600_000;
 // requests and tool events wake it sooner. Every time is the starter's own clock, never a file's.
 const nextMinMs = 15 * 60_000, nextDefaultMs = 24 * 3600_000, nextMaxMs = 7 * 24 * 3600_000;
 const recordOf = folder => join(folder, existsSync(join(folder, 'record')) ? 'record' : 'operations');
+// A second line, `answered 12 15`, names the owner's answers it dealt with that came while it ran (open-now.mjs).
 async function nextSession(folder) {
  const path = join(recordOf(folder), 'next-session');
  try {
   const info = await stat(path);
-  if (info.isFile() && info.size < 4096) return (await readFile(path, 'utf8')).trim().split('\n')[0];
+  if (info.isFile() && info.size < 4096) {
+   const [words, ...lines] = (await readFile(path, 'utf8')).trim().split('\n');
+   return { words, writtenAt: info.mtimeMs, answered: lines.flatMap(line => /^answered\b(.*)$/.exec(line.trim())?.[1].match(/\d+/g) ?? []) };
+  }
  } catch {}
- return '';
+ return { words: '', writtenAt: 0, answered: [] };
 }
 // A session that only people outside woke keeps the time already set (kept), unless it wrote another.
 async function chosenNext(folder, startedAt, kept, now = Date.now()) {
- const words = await nextSession(folder);
+ const { words } = await nextSession(folder);
  let at = Date.parse(words);
  if (kept && (words === kept.words || !(at > startedAt))) return kept.at;
  if (!(at > startedAt)) at = startedAt + nextDefaultMs;
@@ -187,7 +192,7 @@ async function run(file) {
  const saveEvents = async next => { await save(eventFile, next); events = next; };
  // A session acknowledges its own wake and every handover wake it was also named (one session reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
- const finishPass = async ({ kind, next, event, also = [], toolEvents, people = [], kept, startedAt, installed }, paused = false) => {
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, people = [], kept, startedAt, installed, seen }, { paused = false, handover } = {}) => {
   if (next) {
    // A finished setup leaves the first session to read what each tool saved; a manager session sets its next time.
    const progress = kind === 'setup' ? { ...next, firstManagementPending: true }
@@ -195,6 +200,13 @@ async function run(file) {
    await saveProgress(paused ? { ...progress, paused: true } : progress);
   }
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
+  // An answer that came while this session ran, and that it dealt with, starts no other.
+  const said = kind === 'pass' && handover ? await nextSession(config.folder) : undefined;
+  if (said?.writtenAt > startedAt) {
+   const dealt = answeredMeanwhile(events.pending.filter(row => !handled.has(row)), seen, handover, said);
+   if (dealt.length) console.log(`${new Date().toISOString()} The owner's answer that came during a session was dealt with in it.`);
+   for (const row of dealt) handled.add(row);
+  }
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row)), urgent = events.urgent?.filter(row => !handled.has(row));
   if (pending.length !== events.pending.length || people.length || urgent?.length !== events.urgent?.length) {
@@ -216,7 +228,7 @@ async function run(file) {
   for (const { active, finished } of running) {
    await active.completed;
    if (finished) {
-    try { await finishPass(active, paused); }
+    try { await finishPass(active, { paused }); }
     catch { console.error('The Business starter could not save its completed wake.'); return; }
    }
    if (active === beside) beside = undefined; else if (active === worker) worker = undefined;
@@ -250,10 +262,10 @@ async function run(file) {
   for (const [key, row] of unpaired) if (row.owner === owner) { unpaired.delete(key); nextToolPoll.delete(key); }
   askAgain(offers, owner);
  };
- const settle = async active => {
+ const settle = async (active, handover) => {
   const { kind, code, event } = active;
   if (code === 0 && kind !== 'release') askTools(false);
-  if (code === 0) await finishPass(active);
+  if (code === 0) await finishPass(active, { handover });
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
   else if (code !== exhausted && code !== cutShort && code !== busy && (kind === 'pass' || kind === 'beside' || event)) retryAt = Date.now() + retryMs;
@@ -376,7 +388,7 @@ async function run(file) {
     const nobodySignedIn = await noteSignIn(handover, [beside, worker]);
     if (stop.signal.aborted) break;
     if (beside?.done) {
-     await settle(beside);
+     await settle(beside, handover);
      beside = undefined;
     }
     if (worker?.done && (worker.kind !== 'setup' || setupEnded)) {
@@ -392,7 +404,7 @@ async function run(file) {
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
       if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
      } else {
-      await settle(worker);
+      await settle(worker, handover);
       worker = undefined;
      }
     }
@@ -475,7 +487,7 @@ async function run(file) {
       const readable = peopleWaiting(events, looked);
       if (woken || peopleDue(readable, events.peopleAt)) people = woken ? peopleWaiting(events) : readable;
      }
-     const kept = people.length && !woken ? { at: next.nextWakeAt, words: await nextSession(config.folder) } : undefined;
+     const kept = people.length && !woken ? { at: next.nextWakeAt, words: (await nextSession(config.folder)).words } : undefined;
      if (people.length) reasons.push(peopleReason(people, kept?.at));
      // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
      if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
@@ -502,7 +514,7 @@ async function run(file) {
      } else if (event || reasons.length) {
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
-      worker = begin('pass', runPass(config, reasons, event, also), { event, also, people, kept, next, installed: installed.id });
+      worker = begin('pass', runPass(config, reasons, event, also, openNow(handover)), { event, also, people, kept, next, installed: installed.id, seen: handoverSeen(handover) });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && await launcherReady()) {

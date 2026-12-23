@@ -19,9 +19,11 @@ case "$trigger" in
   *) refuse "unknown starter wake" ;;
 esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-starter_wake=
+starter_wake= open_now=
 if [ "$trigger" = --wake ] || [ "$trigger" = --beside ]; then
   starter_wake=$(cat)
+  # After an empty line comes what is open at the Business, for the prompt alone (starter/open-now.mjs).
+  case $starter_wake in *$'\n\n'*) open_now=${starter_wake#*$'\n\n'}; starter_wake=${starter_wake%%$'\n\n'*} ;; esac
   [ -n "$starter_wake" ] || refuse "give the starter wake on stdin"
 fi
 if [ "$user_mode" != --user ]; then
@@ -143,7 +145,7 @@ $skills"
 if [ "$trigger" = --beside ]; then
   prompt+=$'\n'"Tool events woke this session, beside any other session that is running: $starter_wake"
 else
-  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (one line, such as 2026-12-20T09:00:00Z). Without it, the next session is a day after this one started; the owner's words, requests, customers' messages and tool events wake you sooner."
+  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (one line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves. Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers on a second line, such as: answered 12. An answer you do not name starts a session of its own."
 fi
 if [ -f launch/launch-brief.md ]; then
   prompt+=$'\n'"Read launch/launch-brief.md for the completion format."
@@ -155,8 +157,12 @@ This company is set to take every tool release as it publishes: a wake for a rel
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"What woke this session: $starter_wake."
   case $starter_wake in *owner_answer*)
-    prompt+=$'\n'"The owner answered: act on their new answers (decision_answers in read_handover). New fault_answers say what was found in a fault this company reported and the version that fixes it." ;;
+    prompt+=$'\n'"The owner answered: act on their new answers (decision_answers). New fault_answers say what was found in a fault this company reported and the version that fixes it." ;;
   esac
+fi
+if [ -n "$open_now" ]; then
+  prompt+=$'\n'"What is open at the Business now, from the read_handover this session started with: $open_now
+The rest of read_handover (grants, connections, the tools the owner wants, company mail) is there when the work needs it."
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")

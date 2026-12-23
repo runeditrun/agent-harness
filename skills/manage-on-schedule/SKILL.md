@@ -10,10 +10,15 @@ description: The mechanics of a scheduled session - reports, the owner's request
 `session_report_committed` or "was saved at" means the report is saved: do not send it again. The runner closes the
 session; where no starter runs, close it yourself with `finished` or `stopped`.
 
-**The owner's words.** `read_handover` gives their `standing_direction`, `requests`, `decision_questions` and
-`decision_answers`. Do what a request asks and answer it with `request.reply`, or a question on a card with
-`decision.reply`. Their yes or their words answer that one item: do it once, as they meant it. Keep what you need of
-them in the record.
+**Where a session starts.** From what woke it, what your prompt says is open, and the company's notes. Act on those, and read
+further where they leave something open. The forms on this page are the Business's own, so they need no looking up.
+
+**The owner's words.** Your prompt has their `standing_direction`, `requests`, `decision_questions` and `decision_answers`;
+without them there, `read_handover` gives them. Do what a request asks and answer it: `rer business call request.reply
+--args-file <file>` with `{"request_id":"…","session":"<pass id>","state":"done","words":"…"}`, or `declined` with why;
+`working` with up to 200 characters first where it takes more than a minute. A question on a card is answered with
+`decision.reply`. Their yes or their words answer that one item: do it once, as they meant it. Keep what you need of them in
+the record.
 
 **People who wrote.** A wake gives ids, never what they are about. Read everything that waits before you answer any of it,
 and act in this order: a request to stop or be deleted (in every tool that writes to that person or holds them), then the
@@ -26,7 +31,8 @@ only if your other tools must follow, as with a stop.
 
 **Doors.** `python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list|call <name>|rpc <method> --scopes
 <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;
-the door applies the policy. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
+the door applies the policy. `list` gives each call's form; keep the calls that worked, with their scopes, in the tool's page, and a
+later session needs no list. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
 and exits 3, or says what is left for you to do. Do not make that call again.
 
 **Telling the owner.** Your day reaches them as one brief at the top of their Today. Your first session on each UTC date posts

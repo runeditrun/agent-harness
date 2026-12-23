@@ -205,15 +205,16 @@ An earlier setup attempt${earlier ? `, ${earlier}, which this session replaces,`
 }
 
 // One manager session under the scheduled authority, its command guard and the pass lock (exit 75 while another session
-// holds it). What woke it goes to run-pass.sh on stdin, with each further queued wake (also) named the same way.
+// holds it). What woke it goes to run-pass.sh on stdin, with each further queued wake (also) named the same way, and after an
+// empty line what is open at the Business (open-now.mjs).
 const queuedWake = event => event.reason === 'urgent' ? urgentReason(event)
- : `Business handover wake: ${JSON.stringify(event)}. Read the current handover for this item`;
+ : `Business handover wake: ${JSON.stringify(event)}${event.reason === 'owner_answer' ? '' : '. Read the current handover for this item'}`;
 // Release wakes come only with immediate release intake (README).
 const immediateRelease = "This company is set to take every tool release as it publishes: a wake for a release is that work, and its cost is no sign the company is overspending";
-export function runPass(config, reasons, event, also = []) {
- // A request goes in by id only: the agent reads the owner's words from the Business, under the scheduled authority.
+export function runPass(config, reasons, event, also = [], open = '') {
+ // A request is named by its id: the owner's words are with what is open, or in the Business.
  const item = event?.reason === 'owner_request'
-  ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Read their words from the Business, do it, and answer them with request.reply`
+  ? `The owner asked the company's agents for something: request ${event.id}, asked at ${event.at}. Do it, and answer them with request.reply`
   : event?.reason === 'release_answer'
   ? `A publisher answered held release ${event.releases.join(', ')} with a release-answer line in the record's manager-jobs.md. Read the answer and decide the hold now`
   : event?.reason === 'rer_updated'
@@ -223,7 +224,7 @@ export function runPass(config, reasons, event, also = []) {
  const intake = release && config.releaseIntake === 'immediate' ? [immediateRelease] : [];
  const input = [...reasons, ...(item ? [item] : []), ...intake, ...also.map(queuedWake)];
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--wake'], {
-  input: input.join('; '),
+  input: input.join('; ') + (open && `\n\n${open}`),
  });
 }
 
