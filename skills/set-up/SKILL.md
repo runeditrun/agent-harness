@@ -44,6 +44,7 @@ first what the new tool would have done and switch on their press: `pack/skills/
 
 **Taking on the books.** Before the first month in a bookkeeping tool, write down how this company keeps its books:
 `pack/skills/set-up/how-we-keep-the-books.md` has the questions. Answer what you can from the last closed month and
-the accountant's notes, and ask the owner only the rest, in one message.
+the papers, and ask the owner only the rest, in one message. Say with the result which figure waits on an answer, and
+by how much.
 
 **Other software.** Use its supported install and management interfaces under the company's grants.
