@@ -8,7 +8,7 @@ description: The mechanics of a scheduled session - reports, the owner's request
 **Reports.** `rer business call session.report --session <pass id> --state working --words "…"` as you go. Leaving out
 `--tools` keeps the saved list, so send it only when a tool was added, moved or changed. An error that says
 `session_report_committed` or "was saved at" means the report is saved: do not send it again. The runner closes the
-session.
+session; where no starter runs, close it yourself with `finished` or `stopped`.
 
 **The owner's words.** `read_handover` gives their `standing_direction`, `requests`, `decision_questions` and
 `decision_answers`. Do what a request asks and answer it with `request.reply`, or a question on a card with
@@ -21,8 +21,9 @@ the door applies the policy. A call the door holds for the owner's yes is not re
 and exits 3, or says what is left for you to do. Do not make that call again.
 
 **Telling the owner.** `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass
-id>","items": [{"key":"…","kind":"outcome|did|decision","words":"…"}]}` puts lines on their Today. The Business keeps
-the first line per key and day and says what it refused.
+id>","items": [{"key":"…","kind":"outcome|did","words":"…"}]}` puts lines on their Today. The Business keeps the first
+line per key and day and says what it refused. These lines only tell: a `decision` line has no button to answer it,
+except Connect GitHub on one marked `ask/github/<act>`.
 
 **Asking the owner.** `session.report --state working --words "…" --args-file <file>` with `{"need":{"kind":"decision",
 "class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask on their Today;
