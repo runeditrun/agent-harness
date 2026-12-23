@@ -35,6 +35,13 @@ page signed out, and save and read back the tool's first real work through its d
 `mail.mailbox`'s settings in the env file, written to a file and never printed, and apply them with `rer deploy
 --set-secret`. Report `open: true` once a customer can use it, and tell the owner in one sentence what they can now do.
 
+**Before customers can write to HappyToHelp.** A new one answers them by itself: an away message in the chat, AI replies
+where an AI key is installed, and mails for "received" and "solved", whatever the company's rule on messages says. Where
+the owner wants to be asked first, or has not said, call `happytohelp.notices.read`, then `happytohelp.notices.hold`,
+`happytohelp.notices.workflow.hold` and `happytohelp.notices.survey.hold`, and `happytohelp.ai_replies.draft`, and read
+them back. The away message has no call: tell the owner its words and that they turn it off under Settings, Project,
+Availability. Then ask once, by name, which of these they want.
+
 **Move the work.** Switch a job once the new tool can do it from now on: its settings, connections, open work, and the
 people it must keep reaching. Subscribers arrive already subscribed. Read the old tool through its export or a read
 connection, keep private data in `work/` and out of the record, and match by source id so a second run adds nothing
