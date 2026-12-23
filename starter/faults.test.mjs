@@ -102,6 +102,8 @@ test('three failed sessions in a row are one fault with Run Edit Run, across res
   const count = (await mac.sessions()).length + 1;
   await mac.put('exit', exit);
   await mac.stop();
+  // A session is named by the second it began: two in one second would share a name, which five minutes apart they never do.
+  await delay(1000);
   await mac.due(-1000);
   await mac.start();
   await mac.until(`the end of session ${count}`, async () => (await mac.sessions()).length === count && dealtWith(await failing()));
