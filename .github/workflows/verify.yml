@@ -17,3 +17,4 @@ jobs:
           python3 -m unittest discover -s skills/manage-on-schedule/fixtures -p 'test_*.py'
           python3 -m unittest discover -s skills/compare-replies/fixtures -p 'test_*.py'
           python3 -m unittest discover -s skills/switch-services/fixtures -p 'test_*.py'
+          python3 -m unittest discover -s skills/model-a-decision/fixtures -p 'test_*.py'
