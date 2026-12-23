@@ -219,6 +219,20 @@ def usage_refusal(kind, log_path, now):
         return None
 
 
+def signed_out(kind, log_path):
+    """Whether Claude Code ended a session because nobody is signed in to it, or its sign-in ended. Its last word says so; a
+    refused request it tried again (api_retry) does not."""
+    if kind != "claude":
+        return False
+    try:
+        with Path(log_path).open(encoding="utf-8") as stream:
+            said = [json.loads(line) for line in stream if line.startswith('{') and '"assistant"' in line]
+        said = [row for row in said if row.get("type") == "assistant"]
+        return bool(said) and said[-1].get("error") == "authentication_failed"
+    except (OSError, ValueError):
+        return False
+
+
 def no_work(kind, log_path):
     """Whether a failed CLI's log shows that no work started: no tool ran and no output was produced, so the same brief can
     run again on another model without repeating anything. A plain diagnostic (an option or model the CLI refused) is no

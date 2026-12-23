@@ -15,7 +15,8 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  const lock = join(root, 'passes', '.lock'), specialistLock = join(root, 'passes', '.specialist-lock'), settings = join(root, 'starter.json');
  const prompts = join(root, 'prompts'), eventFile = join(root, 'starter-events.json');
  const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
- const at = Date.now() - 1_000;
+ // It all began three days ago, while the computer was shut; this company's starter has watched since before then.
+ const at = Date.now() - 3 * 86_400_000;
  let starter, exited;
  t.after(async () => {
   starter?.kill('SIGTERM');
@@ -26,6 +27,7 @@ test('the starter wakes specialists for Oncall incidents and Spool issues once a
  await mkdir(lock, { recursive: true });
  await mkdir(specialistLock);
  await json('starter-wakes.json', running(nextWork(baseline, {}, null).next));
+ await json('starter-events.json', { seen: {}, pending: [], toolSince: at });
  await json('starter.json', {
   folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
   rer: join(root, 'rer.mjs'), agent: { kind: 'claude', bin: join(root, 'claude') },

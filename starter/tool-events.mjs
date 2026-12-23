@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 
 export const toolPollMs = 60_000;
-const lookbackMs = 24 * 60 * 60_000;
+// Longer than a long weekend: an outage that began while the owner's laptop was shut still wakes the manager when it opens.
+// Each event is remembered a little longer than that, so one at the edge is not forgotten between a poll and its saving.
+const lookbackMs = 7 * 24 * 60 * 60_000, rememberEventMs = lookbackMs + 10 * 60_000;
+// What was already open more than a day before the first look wakes nobody.
+const firstLookMs = 24 * 60 * 60_000;
 const nativeId = /^[\w.:-]{1,200}$/;
 const doors = {
  uptime: { scope: 'uptime:read', seat: 'status editor', read: uptimeIncidents },
@@ -197,17 +201,17 @@ export async function pollToolEvents(sources, business, cache, signal) {
 }
 
 export function queueToolEvents(events, rows) {
- const seen = { ...events.toolSeen };
- const cutoff = Date.now() - lookbackMs;
- for (const [key, at] of Object.entries(seen)) if (at < cutoff) delete seen[key];
+ const seen = { ...events.toolSeen }, now = Date.now(), toolSince = events.toolSince ?? now - firstLookMs;
+ for (const [key, at] of Object.entries(seen)) if (at < now - rememberEventMs) delete seen[key];
  const pending = [...events.pending];
  for (const row of rows.flat().sort((a, b) => a.at.localeCompare(b.at))) {
-  if (Object.hasOwn(seen, row.key)) continue;
-  seen[row.key] = Date.parse(row.at);
+  const at = Date.parse(row.at);
+  if (at < toolSince || Object.hasOwn(seen, row.key)) continue;
+  seen[row.key] = at;
   pending.push({ ...row, reason: 'tool_event' });
  }
- return pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
-  ? events : { ...events, toolSeen: seen, pending };
+ return events.toolSince && pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
+  ? events : { ...events, toolSince, toolSeen: seen, pending };
 }
 
 // Messages close together make one session: it starts once nobody has written for two minutes, and at the latest five minutes

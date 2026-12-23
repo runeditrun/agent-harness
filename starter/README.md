@@ -17,7 +17,9 @@ session until set-up is done, then starts the company's general manager (`skills
   never a customer's words. A session that only customers woke keeps the time set for the next one unless it writes
   another. `starter-events.json` keeps the ids under `customers`;
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
-  or a new or regressed Spool issue (`tool-events.mjs`).
+  or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
+  began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before
+  the very first look wakes nobody.
 
 A company new to this harness (a first connection, a finished set-up or a snapshot from an earlier pack line) has a
 session due at once. A newly installed pack rides on the next session about to start and starts none by itself.
@@ -61,16 +63,20 @@ again, once the setup's process group, which `.lock-owner` names, has no member 
 starts only once the Business has kept that mark, so the Business keeps one finish whatever lands late. Its brief says
 an earlier attempt may have done some steps, so it looks before each. Against a Business without `supersedes` no setup
 starts. An empty folder there (a runner's lock, or an older starter's) is never cleared by the starter.
+`run-pass.sh` names its own lock in `passes/.lock-holder` and keeps a flock on it, so the session after a power cut or a
+forced restart takes over what the last one left. An installer's folder there is named nowhere and is waited for.
 
 Start it with `node starter/main.mjs <settings.json>`; `rer join` installs it as a user service. The settings name the
 company folder, this harness, `node`, `rer`, the Business origin, the agent connections (`agent`: Claude or Codex,
 each with its home and model). Sessions skip homes still at quota and move on only after a refusal before work. When
-all are at quota, the starter says so once in a `waiting` session with the time work starts again. The settings also
-name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it sealed: it sees only
-its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the managed policy
-files, this company's conversation folder and the locks Claude holds to renew the sign-in. A Codex connection's `home`
-is `<company>/.seal/codex-<name>` and its `auth` the host's `auth.json`, the one file of that Codex home the seal opens
-(Codex renews it there).
+all are at quota, the starter says so once, with the time work starts again: in the setup session the limit cut short, or
+else in a `waiting` session of its own. A desktop whose agent is signed out says that once too, in
+`agent-signed-out-<time>`: the starter looks each minute without a model, and finishes that session when work goes again.
+The settings also name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it
+sealed: it sees only its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the
+managed policy files, this company's conversation folder and the locks Claude holds to renew the sign-in. A Codex
+connection's `home` is `<company>/.seal/codex-<name>` and its `auth` the host's `auth.json`, the one file of that Codex
+home the seal opens (Codex renews it there).
 
 Managed companies keep one rer in `sandbox/rer`. Desktop companies select their launcher through
 `.rer-home/data/rer/current` and retain the immutable version that runs the system service. The manager asks for a newer

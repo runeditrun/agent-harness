@@ -23,6 +23,8 @@ each has cost and brought in to date, and what is unknown.
 
 Decide your own rhythm. Hand work to helpers (sub-agents) as you see fit, in parallel where it helps. When a session
 ends, say in `next-session` when you want the next one: soon if something is in flight, later if the day's work is done.
+On the owner's own computer you sleep when it does, and a time that falls while it is shut waits until it opens: ask them
+once when it is usually open, keep the answer in `company.md`, and choose times inside those hours.
 
 Make work you do twice a skill or a tool in the record's `skills/` folder: `skills/<name>/SKILL.md` with a
 `description:` line and how to do it, beside any script it uses. Every later session sees the list. Add or invent the

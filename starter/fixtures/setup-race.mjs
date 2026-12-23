@@ -22,8 +22,8 @@ if (tool === 'read_handover') {
  try { renameSync(root + '/hold', root + '/hold.taken'); held = true; } catch {}
  // The newest report in each session, newest first, as the Business gives it.
  const newest = new Map();
- for (const row of lines('/reports.jsonl')) { newest.delete(row.session); newest.set(row.session, row.state); }
- const sessions = [...newest].reverse().map(([session, state]) => ({ session, state }));
+ for (const [index, row] of lines('/reports.jsonl').entries()) { newest.delete(row.session); newest.set(row.session, { state: row.state, report: String(index + 1) }); }
+ const sessions = [...newest].reverse().map(([session, row]) => ({ session, ...row }));
  if (held) {
   writeFileSync(root + '/held', '');
   for (let i = 0; i < 1000 && !existsSync(root + '/release'); i++) pause(20);
@@ -32,6 +32,11 @@ if (tool === 'read_handover') {
  out = { stopped: false, sessions, wake: [], hand_off: [], wanted: [], requests: JSON.parse(readFileSync(root + '/requests.json', 'utf8')) };
 } else if (tool === 'session.report') {
  const marked = args.includes('--supersedes') ? { supersedes: arg('supersedes') } : {};
+ // As the Business, a report bound to the one its sender read is kept only while that one is still the session's newest.
+ if (args.includes('--if-newest') && Number(arg('if-newest')) !== lines('/reports.jsonl').findLastIndex(row => row.session === arg('session')) + 1) {
+  process.stdout.write(JSON.stringify({ code: 'session_changed' }));
+  process.exit(1);
+ }
  appendFileSync(root + '/reports.jsonl', JSON.stringify({ session: arg('session'), state: arg('state'), by, ...marked }) + '\\n');
  // As the Business, the reply echoes a kept supersedes.
  out = { session: arg('session'), state: arg('state'), ...marked };
@@ -39,7 +44,8 @@ if (tool === 'read_handover') {
 process.stdout.write(JSON.stringify(out));
 `;
 // during-poll: report finished when told (agent-go), answered, then exit. late: the report is sent and unanswered (the
-// client gave up); the caller commits it later. lost: exit with no final report. idle: wait to be stopped.
+// client gave up); the caller commits it later. lost: exit with no final report. limited: report working, then the plan's
+// limit ends it for a day. idle: wait to be stopped.
 const agentSource = (root, node) => `#!/bin/bash
 brief=$(cat)
 session=$(printf '%s' "$brief" | grep -o 'session setup-[0-9a-f-]*' | head -1 | cut -d' ' -f2)
@@ -50,6 +56,9 @@ case "$(cat "$root/agent-mode")" in
   FAKE_BY=agent ${JSON.stringify(node)} "$root/rer.mjs" business call session.report --session "$session" --state finished --words 'Set up.' --json > /dev/null ;;
  late) printf '{"session":"%s","state":"finished","by":"agent, late"}\\n' "$session" > "$root/late.json" ;;
  lost) ;;
+ limited) FAKE_BY=agent ${JSON.stringify(node)} "$root/rer.mjs" business call session.report --session "$session" --state working --words 'Preparing.' --json > /dev/null
+  printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Preparing."}}' "{\\"type\\":\\"turn.failed\\",\\"error\\":{\\"code\\":\\"usage_limit_reached\\",\\"resets_at\\":$(($(date +%s) + 86400))}}"
+  : > "$root/agent-exited"; exit 1 ;;
  idle) exec sleep 30 ;;
 esac
 : > "$root/agent-exited"

@@ -36,13 +36,38 @@ mkdir -p passes work
 # another session instead of waiting it out; one such session runs at a time.
 lock=passes/.lock
 [ "$trigger" != --beside ] || lock=passes/.specialist-lock
+# A computer that lost power leaves this lock behind. The runner and its agent pool keep an exclusive flock on <lock>-holder,
+# which names the lock's inode; the kernel lets it go when both have ended. Only a lock named there with no flock left is
+# taken over, so an installer's own lock, or one from a runner that named none, is never touched. An ordinary end takes the
+# name back first: Linux can give the next lock the same inode, and that one must not look left behind before it is named.
+exec 9<>"$lock-holder"
+holder() {
+  python3 -I - "$lock" "$1" <<'PY'
+import fcntl, os, stat, sys
+lock, step = sys.argv[1:]
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    if step == "take":
+        info = os.lstat(lock)
+        sys.exit(not (stat.S_ISDIR(info.st_mode) and os.pread(9, 32, 0).decode() == str(info.st_ino)))
+    os.ftruncate(9, 0)
+    os.pwrite(9, str(os.lstat(lock).st_ino).encode(), 0)
+except (OSError, ValueError):
+    sys.exit(1)
+PY
+}
 if ! mkdir "$lock" 2>/dev/null; then
   [ -d "$lock" ] || refuse "cannot acquire the pass lock"
-  echo "$(date -u +%FT%TZ) a ${trigger#--}${trigger:+ }pass is already running" >> passes/skipped.log
-  [ -z "$trigger" ] || exit 75
-  exit 0
+  if holder take; then
+    echo "$(date -u +%FT%TZ) took over the lock of a session that ended without its runner" >> passes/skipped.log
+  else
+    echo "$(date -u +%FT%TZ) a ${trigger#--}${trigger:+ }pass is already running" >> passes/skipped.log
+    [ -z "$trigger" ] || exit 75
+    exit 0
+  fi
 fi
-trap 'rmdir "$company/$lock"' EXIT
+trap ': > "$company/$lock-holder"; rmdir "$company/$lock"' EXIT
+holder name || echo "$(date -u +%FT%TZ) could not name the holder of $lock" >> passes/skipped.log
 if [ "$trigger" = --release ]; then
   python3 -I "$here/release-watch.py" "$company" --release-ready "$5" "$6" "$7" "$8" || {
     [ "$?" -eq 77 ] && exit 77

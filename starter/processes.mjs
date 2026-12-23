@@ -38,6 +38,13 @@ export async function call(config, tool, args = [], signal) {
  }
 }
 
+// Whether the desktop's own agent says somebody is signed in to it.
+export async function signedIn(config) {
+ const { kind, bin } = primaryAgent(config);
+ return exec(bin, kind === 'codex' ? ['login', 'status'] : ['auth', 'status'], { cwd: config.folder, env: childEnv(config), timeout: 20_000 })
+  .then(() => true, () => false);
+}
+
 // The pass runner and release watcher read the harness as pack/ in the company folder.
 export async function linkPack(config) {
  const pack = join(config.folder, 'pack');

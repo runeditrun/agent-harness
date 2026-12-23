@@ -22,6 +22,12 @@ must keep running starts in its own session:
 `MAIL_*` go in the env file, and `rer business call mail.sender` provides the mail ones. Record any code change in
 `DIVERGENCE.md`.
 
+**No hosting yet.** When `hand_off` in the handover is empty and `hosting` is not `managed`, the owner has still to
+connect a Cloudflare account, and only they can. Prepare each tool as far as it goes here, then put that one step on
+their Today, naming the tools that wait for it: a `need` in `session.report` with kind `provider_sign_in`, action
+`Connect Cloudflare` and page `/business/<id>/setup`. Connecting wakes the next session, which withdraws the ask and
+goes on.
+
 **Pair and verify.** Report the tool's address in `session.report`'s `tools` row. Apply `app.pair`'s `trust_env_file`
 lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. Read the health endpoint and the customer
 page signed out, and save and read back the tool's first real work through its door. For HappyToHelp, put

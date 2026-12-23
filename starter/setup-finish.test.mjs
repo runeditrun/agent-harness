@@ -87,3 +87,15 @@ test('a setup whose starter is lost is started again by the next starter only on
  const starts = (await race.reports()).filter(row => row.state === 'started');
  assert.deepEqual(starts.map(row => row.supersedes), ['', starts[0].session]);
 });
+
+test('a setup the plan\'s limit cuts short reads waiting on Setup, not working, until it can go on', { timeout: 60_000 }, async t => {
+ const race = await setupRace({ mode: 'limited' });
+ t.after(() => race.close());
+ race.start();
+ await race.agentGone();
+ await race.settle();
+ const seen = await summary(race);
+ t.diagnostic('after the limit: ' + JSON.stringify(seen));
+ assert.deepEqual(seen.reports, ['started by starter', 'working by agent', 'waiting by starter']);
+ assert.equal(seen.setups, 1);
+});

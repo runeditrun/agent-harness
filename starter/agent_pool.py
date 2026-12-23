@@ -20,11 +20,12 @@ import time
 
 sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from agent_limits import no_work, usage_refusal
+from agent_limits import no_work, signed_out, usage_refusal
 import routes
 
 EXHAUSTED = 76
 NO_ROUTE = 2
+SIGNED_OUT = 79
 CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOOL_LIFE = Path(__file__).resolve().parent.parent / "skills" / "manage-on-schedule" / "tool-life"
@@ -195,6 +196,8 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                     return 128 - result.returncode
                 now = time.time()
                 refusal = usage_refusal(kind, Path(log.name), now)
+                if refusal is None and config.get("desktop") is True and signed_out(kind, Path(log.name)):
+                    return SIGNED_OUT
                 unstarted = refusal is None and no_work(kind, Path(log.name))
             if refusal is None and unstarted and index + 1 < len(candidates):
                 note_route(folder, prefix, mode, kind, use_model, effort, "refused before any work; replaying on the connection's own model")

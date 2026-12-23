@@ -5,7 +5,7 @@ import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
+import { call, linkPack, releaseEndedSetup, runBeside, runPass, signedIn, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
@@ -14,10 +14,14 @@ import { customersDue, customersReason, customersWaiting, pollToolEvents, queueC
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
-const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78;
+const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78, signedOut = 79;
 const handoverWakes = new Set(['owner_answer', 'new_work']);
 // A wait longer than an unknown reset's quarter hour (agent_limits.py) is one the owner is told about.
 const tellLimitMs = 20 * 60_000;
+// The session a desktop's starter tells the owner in that their agent is signed out; the Business keeps it, so a restart finds it.
+const signInSession = 'agent-signed-out-';
+// A signed-out agent is refused within seconds; a session still running after this is at work.
+const refusedMs = 2 * 60_000;
 // The manager writes the UTC time it wants its next session at to <record>/next-session. A time after this session started
 // is its choice; none, or an older one, means a day after this session started. A time sooner than a quarter hour or later
 // than a week from now is taken as that bound, so a typo neither spins sessions nor silences the company; the owner's words,
@@ -77,8 +81,9 @@ function failure(error) {
  return `${typeof error.code === 'string' ? error.code : error.name ?? 'unknown'}${at ? ` at ${at[1]}:${at[2]}` : ''}`;
 }
 
-// The starter reports into a setup session only before its agent starts (started), and otherwise only its own agent-limit
-// waiting: anything it wrote into a session after the agent began could land after the agent's own final report and hide it.
+// The starter reports into a setup session before its agent starts (started), and once the plan's limit cut that agent short
+// (waiting, so Setup does not go on saying it is being set up). That waiting names the report it read (--if-newest), so the
+// Business keeps it only if the agent's own final report did not land meanwhile. Any other agent-limit waiting has its own session.
 async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
@@ -117,11 +122,24 @@ async function run(file) {
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
  const business = (tool, args, signal = stop.signal) => call(config, tool, args, signal);
- const report = (session, state, words, supersedes) => business('session.report', ['--session', session, '--state', state, '--words', words, ...supersedes !== undefined ? ['--supersedes', supersedes] : []]);
+ const report = (session, state, words, ...more) => business('session.report', ['--session', session, '--state', state, '--words', words, ...more]);
  // Every setup start is marked, so the Business keeps one attempt: it names the newest unfinished setup session of a fresh handover
  // or, with none, is the first start (''). There is no unguarded fallback and no resend. Any refusal or
  // unknown outcome throws, so no agent runs under that name; the next turn starts a new name from a new handover.
- const startSetupSession = (session, earlier) => report(session, 'started', 'Your background agent is starting setup.', earlier);
+ const startSetupSession = (session, earlier) => report(session, 'started', 'Your background agent is starting setup.', '--supersedes', earlier);
+ // The owner is told once that the agent is signed out. The CLI's own word that somebody is signed in can stand on a sign-in
+ // that has ended, so only a session that works, never that word, ends the telling.
+ const signInTold = handover => handover.sessions?.find(row => row.session.startsWith(signInSession) && row.state === 'waiting');
+ const agentName = agents => ([agents].flat()[0].kind === 'claude' ? 'Claude Code' : 'Codex');
+ const works = active => active && active.kind !== 'release' && (active.done ? active.code === 0 : Date.now() - active.startedAt > refusedMs);
+ const noteSignIn = async (handover, sessions) => {
+  const told = signInTold(handover);
+  if (!told && sessions.some(active => active?.done && active.code === signedOut)) {
+   await report(signInSession + Math.round(Date.now() / 1000), 'waiting',
+    `${agentName(config.agent)} is signed out on this computer, so no work can start. Open it there and sign in. Work starts again by itself.`);
+   console.log(`${new Date().toISOString()} The agent is signed out on this computer.`);
+  } else if (told && sessions.some(works)) await report(told.session, 'finished', `${agentName(config.agent)} is signed in again. Work goes on.`);
+ };
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
  // A session acknowledges its own wake and every handover wake it was also named (one session reads one current handover). A
@@ -270,6 +288,7 @@ async function run(file) {
     const dueSources = setup ? [] : sources.filter(({ app }) => Date.now() >= (nextToolPoll.get(app) ?? 0));
     if (dueSources.length) await watch(dueSources);
     if (stop.signal.aborted) break;
+    await noteSignIn(handover, [beside, worker]);
     if (beside?.done) {
      await settle(beside);
      beside = undefined;
@@ -279,7 +298,8 @@ async function run(file) {
      if (kind === 'setup') {
       const state = sessions.find(row => row.session === session)?.state;
       if (terminal.has(state) && code === 0) await finishPass(worker);
-      else if (code !== exhausted) retryAt = Date.now() + retryMs;
+      // Cut short by the last connection's limit: the wait for it is told below, not five minutes later.
+      else if (code !== exhausted && await poolReadyAt(config) <= Date.now()) retryAt = Date.now() + retryMs;
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
       if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
@@ -320,10 +340,14 @@ async function run(file) {
      if (untilReady > 0) {
       pollDelay = Math.min(pollDelay, untilReady);
       // Every connection is out of quota: the Business says so once, with the time work starts again.
-      if (untilReady > tellLimitMs && readyAt !== toldLimit) {
+      // A setup it cut short says so itself, once its agent has ended: the newest one, still started or working.
+      if (untilReady > tellLimitMs && readyAt !== toldLimit && worker?.kind !== 'setup') {
        const until = new Date(readyAt).toISOString();
+       const last = setup && sessions.find(row => row.session.startsWith('setup-'));
+       const cut = last && ['started', 'working'].includes(last.state) ? last : undefined;
        try {
-        await report(`agent-limits-${Math.round(readyAt / 1000)}`, 'waiting', `Every AI account this company may use is at its limit. Work starts again by itself on ${until.slice(0, 10)} at ${until.slice(11, 16)} UTC.`);
+        await report(cut?.session ?? `agent-limits-${Math.round(readyAt / 1000)}`, 'waiting', `Every AI account this company may use is at its limit. Work starts again by itself on ${until.slice(0, 10)} at ${until.slice(11, 16)} UTC.`,
+         ...cut?.report ? ['--if-newest', cut.report] : []);
         toldLimit = readyAt;
         console.log(`${new Date().toISOString()} Every agent connection is at its limit until ${until}.`);
        } catch (error) { if (error.ended) throw error; }
@@ -333,6 +357,11 @@ async function run(file) {
        nextRelease = Math.min(Date.now() + releaseMs, readyAt);
        worker = begin('release', watchReleases(config, true));
       }
+      continue;
+     }
+     // While the owner is asked to sign in again, the agent's own answer comes before each start.
+     if (config.desktop === true && !worker && !beside && signInTold(handover) && !await signedIn(config)) {
+      retryAt = Date.now() + 60_000;
       continue;
      }
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
