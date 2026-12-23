@@ -22,6 +22,9 @@ const tellLimitMs = 20 * 60_000;
 const signInSession = 'agent-signed-out-';
 // A signed-out agent is refused within seconds; a session still running after this is at work.
 const refusedMs = 2 * 60_000;
+// Every ask for a tool that is not paired yet is a failed line in the owner's Activity, so each refusal doubles the wait for
+// the next ask, up to this. A session is what pairs a tool: one that ended well starts the asking over.
+const unpairedMs = 2 * 3600_000;
 // The manager writes the UTC time it wants its next session at to <record>/next-session. A time after this session started
 // is its choice; none, or an older one, means a day after this session started. A time sooner than a quarter hour or later
 // than a week from now is taken as that bound, so a typo neither spins sessions nor silences the company; the owner's words,
@@ -108,7 +111,7 @@ async function run(file) {
  const receipt = { pid: process.pid, started_at: new Date().toISOString(), watches: {} };
  const available = new Map(), access = new Map();
  let apps, nextApps = 0;
- const nextToolPoll = new Map();
+ const nextToolPoll = new Map(), unpaired = new Map();
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  // Only immediate release intake retries a closed door after a restart: a daily install must not wake a manager for an unchanged door.
@@ -187,6 +190,10 @@ async function run(file) {
  };
  const settle = async active => {
   const { kind, code, event } = active;
+  if (code === 0 && kind !== 'release') {
+   for (const app of unpaired.keys()) nextToolPoll.delete(app);
+   unpaired.clear();
+  }
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
   else if (code === exhausted && kind === 'release') nextRelease = Math.min(nextRelease, await poolReadyAt(config));
@@ -201,15 +208,20 @@ async function run(file) {
   const at = new Date().toISOString();
   for (const result of results) {
    if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
-   if (result.every) nextToolPoll.set(result.app, Date.now() + result.every);
-   const { tool, readable, code } = result, reason = readable ? null : result.reason;
+   const { app, tool, readable, code, every } = result, reason = readable ? null : result.reason;
+   if (every) nextToolPoll.set(app, Date.now() + every);
+   if (code === 'seed_token_unavailable') {
+    const wait = Math.min(unpairedMs, 2 * (unpaired.get(app) ?? toolPollMs / 2));
+    unpaired.set(app, wait);
+    nextToolPoll.set(app, Date.now() + wait);
+   } else unpaired.delete(app);
    const watched = receipt.watches[tool] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
    Object.assign(watched, { polls: watched.polls + 1 }, readable ? { fulfilled: watched.fulfilled + 1, fulfilled_at: at, reason: result.unread ?? null } : { failed_at: at, reason });
    const state = readable ? 'readable' : code ?? reason;
-   if (available.get(result.app) !== state) {
+   if (available.get(app) !== state) {
     console.log(`${at} The ${tool} tool watch (starter ${process.pid}) is ${readable ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
    }
-   available.set(result.app, state);
+   available.set(app, state);
   }
   await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
   const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(events, results.map(result => result.events)));
