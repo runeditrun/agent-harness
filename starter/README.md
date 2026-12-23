@@ -88,7 +88,11 @@ company folder, this harness, `node`, `rer`, the Business origin, the agent conn
 each with its home and model). Sessions skip homes still at quota and move on only after a refusal before work. When
 every connection is at quota, the starter starts nothing and says so once, with the time work starts again: in the setup
 session the limit cut short, or else in a `waiting` session of its own. A desktop whose agent is signed out says that once too, in
-`agent-signed-out-<time>`: the starter looks each minute without a model, and finishes that session when work goes again.
+`agent-signed-out-<time>`. While that stands, and only then, the starter asks the agent each minute, without a model
+(`sign-in.mjs`), and finishes that session once the agent's provider answers for the plan signed in to; work that waited
+starts at once. The agent's own word that somebody is signed in is not enough, since it outlives the sign-in. Where the
+provider gives no such answer (an API key, a Claude Code before 2.1.318), a session that works finishes it, two minutes
+after its start or at its end.
 The settings also name the `env` every child gets. On macOS, `python3 -I starter/seal.py <settings.json>` starts it
 sealed: it sees only its company's folder, and of each agent connection its sign-in alone. In a Claude home that is the
 managed policy files, this company's conversation folder and the locks Claude holds to renew the sign-in. A Codex

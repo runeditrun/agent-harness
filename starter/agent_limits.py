@@ -219,14 +219,22 @@ def usage_refusal(kind, log_path, now):
         return None
 
 
+CODEX_SIGNED_OUT = re.compile(r"Your (?:access token|authentication session) could not be refreshed\b.*\bsign in again\b", re.S)
+
+
 def signed_out(kind, log_path):
-    """Whether Claude Code ended a session because nobody is signed in to it, or its sign-in ended. Its last word says so; a
-    refused request it tried again (api_retry) does not."""
-    if kind != "claude":
-        return False
+    """Whether the CLI ended a session because nobody is signed in to it, or its sign-in ended. Its last word says so; a
+    refused request it tried again (Claude Code's api_retry) does not."""
     try:
         with Path(log_path).open(encoding="utf-8") as stream:
-            said = [json.loads(line) for line in stream if line.startswith('{') and '"assistant"' in line]
+            lines = [line.strip() for line in stream if line.strip()]
+        if kind == "codex":
+            said = [json.loads(line) for line in lines if line.startswith("{")]
+            if not said:
+                return any(line.startswith("Error: Not logged in") for line in lines)
+            error = said[-1].get("error") if said[-1].get("type") == "turn.failed" else None
+            return isinstance(error, dict) and bool(CODEX_SIGNED_OUT.match(str(error.get("message", ""))))
+        said = [json.loads(line) for line in lines if line.startswith("{") and '"assistant"' in line]
         said = [row for row in said if row.get("type") == "assistant"]
         return bool(said) and said[-1].get("error") == "authentication_failed"
     except (OSError, ValueError):

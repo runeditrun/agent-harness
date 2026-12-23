@@ -5,12 +5,13 @@ import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, releaseEndedSetup, runBeside, runPass, signedIn, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
+import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
 import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
+import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
@@ -24,6 +25,8 @@ const tellLimitMs = 20 * 60_000;
 const signInSession = 'agent-signed-out-';
 // A signed-out agent is refused within seconds; a session still running after this is at work.
 const refusedMs = 2 * 60_000;
+// While he is asked to sign in, how often his agent is asked whether he has.
+const signInMs = 60_000;
 // Every ask for a tool that is not paired yet is a failed line in the owner's Activity, so each refusal doubles the wait for
 // the next ask, up to this. A session is what pairs a tool: one that ended well starts the asking over.
 const unpairedMs = 2 * 3600_000;
@@ -122,6 +125,8 @@ async function run(file) {
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
  let worker, beside, health = previous?.health ?? {}, healthSeen = {}, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
  let launcherRetryAt = 0, lookAt = 0;
+ // The agent's last answer while the owner is asked to sign in, and whether it said the sign-in works with no session since to bear it out.
+ let signIn, askSignInAt = 0, vouched = false;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -132,18 +137,37 @@ async function run(file) {
  // or, with none, is the first start (''). There is no unguarded fallback and no resend. Any refusal or
  // unknown outcome throws, so no agent runs under that name; the next turn starts a new name from a new handover.
  const startSetupSession = (session, earlier) => report(session, 'started', 'Your background agent is starting setup.', '--supersedes', earlier);
- // The owner is told once that the agent is signed out. The CLI's own word that somebody is signed in can stand on a sign-in
- // that has ended, so only a session that works, never that word, ends the telling.
+ // The owner is told once that the agent is signed out. It ends when a session works, or before one when the agent's provider
+ // answers for the sign-in (sign-in.mjs); what waited then starts at once. A session refused after such an answer shows that
+ // the answer proves nothing here, so the next telling waits for a session that works.
  const signInTold = handover => handover.sessions?.find(row => row.session.startsWith(signInSession) && row.state === 'waiting');
  const agentName = agents => ([agents].flat()[0].kind === 'claude' ? 'Claude Code' : 'Codex');
  const works = active => active && active.kind !== 'release' && (active.done ? active.code === 0 : Date.now() - active.startedAt > refusedMs);
+ // Answers whether nobody is signed in, so no session need start only to be refused.
  const noteSignIn = async (handover, sessions) => {
-  const told = signInTold(handover);
-  if (!told && sessions.some(active => active?.done && active.code === signedOut)) {
+  const told = signInTold(handover), worked = sessions.some(works), agent = agentName(config.agent);
+  const refused = sessions.some(active => active?.done && active.code === signedOut);
+  if (worked) vouched = false;
+  if (!told) {
+   signIn = undefined;
+   if (!refused) return false;
    await report(signInSession + Math.round(Date.now() / 1000), 'waiting',
-    `${agentName(config.agent)} is signed out on this computer, so no work can start. Open it there and sign in. Work starts again by itself.`);
+    `${agent} is signed out on this computer, so no work can start. Open it there and sign in. Work starts again by itself.`);
    console.log(`${new Date().toISOString()} The agent is signed out on this computer.`);
-  } else if (told && sessions.some(works)) await report(told.session, 'finished', `${agentName(config.agent)} is signed in again. Work goes on.`);
+   return false;
+  }
+  if (!worked && !refused && config.desktop === true && Date.now() >= askSignInAt) {
+   askSignInAt = Date.now() + signInMs;
+   signIn = await askSignIn(config, Number(told.session.slice(signInSession.length)) * 1000);
+   if (stop.signal.aborted) return true;
+  }
+  const answered = signIn === 'works' && !vouched;
+  if (!worked && !answered) return signIn === 'no';
+  await report(told.session, 'finished', `${agent} is signed in again. Work goes on.`);
+  console.log(`${new Date().toISOString()} The agent is signed in again (${worked ? 'a session works' : 'its provider answers for the sign-in'}).`);
+  if (answered && !worked) { vouched = true; retryAt = 0; }
+  signIn = undefined;
+  return false;
  };
  const saveProgress = async next => { await save(snapshot, next); previous = next; };
  const saveEvents = async next => { await save(eventFile, next); events = next; };
@@ -304,7 +328,8 @@ async function run(file) {
     const dueSources = setup ? [] : sources.filter(({ key }) => Date.now() >= (nextToolPoll.get(key) ?? 0));
     if (dueSources.length) await watch(dueSources);
     if (stop.signal.aborted) break;
-    await noteSignIn(handover, [beside, worker]);
+    const nobodySignedIn = await noteSignIn(handover, [beside, worker]);
+    if (stop.signal.aborted) break;
     if (beside?.done) {
      await settle(beside);
      beside = undefined;
@@ -375,11 +400,7 @@ async function run(file) {
       }
       continue;
      }
-     // While the owner is asked to sign in again, the agent's own answer comes before each start.
-     if (config.desktop === true && !worker && !beside && signInTold(handover) && !await signedIn(config)) {
-      retryAt = Date.now() + 60_000;
-      continue;
-     }
+     if (nobodySignedIn && !worker && !beside) continue;
      const toolEvents = events.pending.filter(row => row.reason === 'tool_event').slice(0, 10);
      if (!setup && !beside && toolEvents.length) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
      if (worker) continue;

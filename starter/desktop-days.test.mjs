@@ -12,10 +12,11 @@ const harness = fileURLToPath(new URL('..', import.meta.url));
 
 // One owner's computer: the starter on a finished setup whose next session is due, a Business that keeps session reports,
 // and a Claude Code that is signed in while the file signed-in is there and works for as long as the file busy is. With the
-// file ended-sign-in it says it is signed in, as the real one does on a sign-in that has ended, and is refused.
-async function computer(t) {
+// file ended-sign-in it says it is signed in, as the real one does on a sign-in that has ended, and is refused. As the real one, it
+// gives the plan's limits only for a sign-in that works. Codex says the same three things in its own way.
+async function computer(t, kind = 'claude') {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-days-'))), folder = join(root, 'company');
- const settings = join(root, 'starter.json'), installed = join(folder, '.rer-home/data/rer'), version = 'versions/1.0.0-0a1b2c3d', rer = join(installed, version, 'global/rer.mjs'), agent = join(root, 'claude');
+ const settings = join(root, 'starter.json'), installed = join(folder, '.rer-home/data/rer'), version = 'versions/1.0.0-0a1b2c3d', rer = join(installed, version, 'global/rer.mjs'), agent = join(root, kind);
  const handover = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
  await mkdir(join(folder, 'record'), { recursive: true });
  await mkdir(join(installed, version, 'global'), { recursive: true });
@@ -35,19 +36,32 @@ if (tool === 'session.report') {
  await writeFile(agent, `#!/usr/bin/env node
 const { appendFileSync, existsSync } = require('node:fs');
 const signedIn = existsSync('signed-in');
-if (process.argv[2] === 'auth') process.exit(signedIn || existsSync('ended-sign-in') ? 0 : 1);
+const [, , command, ...rest] = process.argv, said = signedIn || existsSync('ended-sign-in'), say = row => console.log(JSON.stringify(row));
+if (['auth', 'login'].includes(command)) {
+ if (command === 'auth') say({ loggedIn: said, authMethod: said ? 'claude.ai' : 'none', subscriptionType: said ? 'max' : null, loginExpiresAt: null });
+ process.exit(said ? 0 : 1);
+}
+if (command === 'app-server') {
+ process.stdin.on('data', () => say(signedIn ? { id: 1, result: { rateLimits: { primary: null } } } : { id: 1, error: { code: -32603, message: '401' } }));
+ return;
+}
+if (rest.includes('--input-format')) {
+ say({ type: 'control_response', response: { subtype: 'success', response: { rate_limits: signedIn ? { limits: [] } : null } } });
+ process.exit(0);
+}
 appendFileSync('runner', process.env.MANAGER_RUNNER_PID + '\\n');
 appendFileSync('sessions', (signedIn ? 'worked' : 'refused') + '\\n');
 if (!signedIn) {
- console.log(JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Not logged in' }] } }));
+ if (command === 'exec') console.log('Error: Not logged in.');
+ else say({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text: 'Not logged in' }] } });
  process.exit(1);
 }
 const wait = setInterval(() => existsSync('busy') || clearInterval(wait), 20);
 `, { mode: 0o755 });
- await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind: 'claude', bin: agent }, node: process.execPath,
+ await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind, bin: agent }, node: process.execPath,
   rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH } }), { mode: 0o600 });
- const due = () => writeFile(join(root, 'starter-wakes.json'),
-  JSON.stringify({ ...nextWork(handover, {}, null).next, nextWakeAt: new Date(Date.now() - 1000).toISOString() }), { mode: 0o600 });
+ const due = (inMs = -1000) => writeFile(join(root, 'starter-wakes.json'),
+  JSON.stringify({ ...nextWork(handover, {}, null).next, nextWakeAt: new Date(Date.now() + inMs).toISOString() }), { mode: 0o600 });
  await due();
  let service, exited;
  const start = () => {
@@ -123,3 +137,32 @@ test('a signed-out agent is told to the owner once, and work starts again by its
  await mac.until('the owner told that work goes on', async () => (await rows())[0].state === 'finished');
  assert.equal((await rows()).length, 1);
 });
+
+for (const kind of ['claude', 'codex']) {
+ test(`an owner who signed ${kind} in again is no longer asked to, with no session and nothing due, and a sign-in that failed changes nothing`, { timeout: 60_000 }, async t => {
+  const mac = await computer(t, kind), asked = async () => (await mac.told()).filter(row => row.session.startsWith('agent-signed-out-')).map(row => row.state);
+  const restart = async () => {
+   mac.service().kill('SIGTERM');
+   await mac.exited();
+   mac.start();
+  };
+  await rm(join(mac.folder, 'signed-in'));
+  mac.start();
+  await mac.until('the owner asked', async () => (await asked()).length === 1);
+  // Asked an hour ago, and what was due then is no longer.
+  const handover = JSON.parse(await readFile(join(mac.folder, 'handover.json'), 'utf8'));
+  handover.sessions[0].session = 'agent-signed-out-' + (Math.round(Date.now() / 1000) - 3600);
+  mac.service().kill('SIGTERM');
+  await mac.exited();
+  await writeFile(join(mac.folder, 'handover.json'), JSON.stringify(handover));
+  await mac.due(86_400_000);
+  await writeFile(join(mac.folder, 'ended-sign-in'), '');
+  mac.start();
+  await delay(1500, undefined, { signal: t.signal });
+  assert.deepEqual(await asked(), ['waiting']);
+  await writeFile(join(mac.folder, 'signed-in'), '');
+  await restart();
+  await mac.until('the owner no longer asked', async () => (await asked())[0] === 'finished');
+  assert.equal((await mac.lines('sessions')).length, 1);
+ });
+}

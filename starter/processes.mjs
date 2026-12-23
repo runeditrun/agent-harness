@@ -8,14 +8,14 @@ import { catalogueRelease } from './wakes.mjs';
 const exec = promisify(execFile);
 // Under launchd's 20 s exit timeout, so Stop or Disconnect ends the whole session before the service is killed.
 const graceMs = 15_000;
-const primaryAgent = config => Array.isArray(config.agent) ? config.agent[0] : config.agent;
+export const primaryAgent = config => Array.isArray(config.agent) ? config.agent[0] : config.agent;
 const skill = config => join(config.harness, 'skills', 'manage-on-schedule');
 // A sealed start (seal.py) gives the starter these variables; every child gets them over its settings' env.
 const sealKeys = ['HOME', 'PATH', 'TMPDIR', 'TMPPREFIX', 'CLAUDE_CODE_TMPDIR', 'MAC_CHROMIUM_TMPDIR', 'XDG_CONFIG_HOME', 'NPM_CONFIG_USERCONFIG', 'GIT_CONFIG_NOSYSTEM',
  'GIT_CONFIG_GLOBAL', 'GIT_TERMINAL_PROMPT', 'GIT_SSH_COMMAND', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE', 'AZURE_CONFIG_DIR', 'ANTHROPIC_MODEL',
  'STARTER_SEALED'];
 const sealed = process.env.STARTER_SEALED === '1' ? Object.fromEntries(sealKeys.map(key => [key, process.env[key]]).filter(([, value]) => value !== undefined)) : {};
-const childEnv = config => ({ ...config.env, ...sealed });
+export const childEnv = config => ({ ...config.env, ...sealed });
 
 export async function call(config, tool, args = [], signal) {
  try {
@@ -36,13 +36,6 @@ export async function call(config, tool, args = [], signal) {
   const exit = error.killed ? 'timed out' : Number.isInteger(error.code) ? `exit ${error.code}` : error.code ?? 'answer not JSON';
   throw Object.assign(Error(`Business could not answer ${tool}.`), { ended, code, reading, tool, exit });
  }
-}
-
-// Whether the desktop's own agent says somebody is signed in to it.
-export async function signedIn(config) {
- const { kind, bin } = primaryAgent(config);
- return exec(bin, kind === 'codex' ? ['login', 'status'] : ['auth', 'status'], { cwd: config.folder, env: childEnv(config), timeout: 20_000 })
-  .then(() => true, () => false);
 }
 
 // The pass runner and release watcher read the harness as pack/ in the company folder.
