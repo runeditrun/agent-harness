@@ -204,7 +204,7 @@ The starter reported session ${session} started. Use that name for session.repor
 An earlier setup attempt${earlier ? `, ${earlier}, which this session replaces,` : ''} may already have done some of these steps: before each step, look at what is already there and report what you found.`;
  const args = ['-I', join(config.harness, 'starter', 'agent_pool.py'), config.settingsFile,
   join(config.folder, 'passes', session), '--setup'];
- const work = startGroup(config, 'python3', args, { input: brief, fds: [lock.fd] });
+ const work = startGroup(config, 'python3', args, { input: brief, fds: [lock.fd], extraEnv: { RER_SESSION: session } });
  if (work.pid) lock.name(work.pid);
  return { ...work, completed: work.completed.finally(lock.unlock) };
 }

@@ -17,7 +17,8 @@ them in the record.
 
 **Doors.** `python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list|call <name>|rpc <method> --scopes
 <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;
-the door applies the policy.
+the door applies the policy. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
+and exits 3, or says what is left for you to do. Do not make that call again.
 
 **Telling the owner.** `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass
 id>","items": [{"key":"…","kind":"outcome|did|decision","words":"…"}]}` puts lines on their Today. The Business keeps

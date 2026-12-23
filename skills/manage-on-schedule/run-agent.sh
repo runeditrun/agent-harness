@@ -6,6 +6,8 @@ record=$2
 pass_id=$3
 # A specialist can signal only its own children, not another session's process.
 case "$pass_id" in manager-*) ;; *) export MANAGER_RUNNER_PID=$$ ;; esac
+# The name this session reports under, for door-call.py: a call held for the owner goes on their Today from here.
+export RER_SESSION=$pass_id
 kind=$RER_AGENT_KIND
 binary=$RER_AGENT_BIN
 model=$RER_AGENT_MODEL
