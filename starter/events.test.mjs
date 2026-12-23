@@ -121,18 +121,19 @@ test('an answer that comes during a session wakes another only where the session
  await writeFile(rer, `import { readFileSync } from 'node:fs';
 process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- // While the first session runs the owner gives answer 7, and it says so; while the second runs, answer 9, and it does not.
+ // While the first session runs the owner gives answer 7, and it says so. While the second runs they answer that again, and it
+ // only leaves the first one's line in place.
  await writeFile(agent, String.raw`#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync('prompts', fs.readFileSync(0, 'utf8') + '\n\u0000\n');
 const session = fs.readFileSync('prompts', 'utf8').split('\n\u0000\n').length - 1;
-const id = { 1: 7, 2: 9 }[session], at = new Date().toISOString();
-if (id) {
+const words = { 1: 'Answer 7', 2: 'Answer 7 again' }[session], at = new Date().toISOString();
+if (words) {
  const now = JSON.parse(fs.readFileSync('handover.json', 'utf8'));
- fs.writeFileSync('handover.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers, { id, at, words: 'Answer ' + id }] }));
+ fs.writeFileSync('handover.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers.filter(({ id }) => id !== 7), { id: 7, at, words }] }));
  fs.renameSync('handover.new', 'handover.json');
 }
-setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\n' + (session === 1 ? 'answered 7\n' : '')), 1000);
+setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7\n'), 1000);
 `, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
@@ -154,7 +155,7 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  await rename(handoverPath + '.new', handoverPath);
  await settled(3);
  const [, second, third] = await prompts();
- assert.ok(second.includes('Answer 8') && !second.includes('Answer 9') && third.includes('Answer 9'));
+ assert.ok(second.includes('Answer 8') && !second.includes('Answer 7 again') && third.includes('Answer 7 again'));
 });
 
 test('the starter runs an owner request and nearby independent wakes once across polls and a restart', { timeout: 30_000 }, async t => {

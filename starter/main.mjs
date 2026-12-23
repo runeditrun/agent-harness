@@ -203,7 +203,9 @@ async function run(file) {
   // An answer that came while this session ran, and that it dealt with, starts no other.
   const said = kind === 'pass' && handover ? await nextSession(config.folder) : undefined;
   if (said?.writtenAt > startedAt) {
-   const dealt = answeredMeanwhile(events.pending.filter(row => !handled.has(row)), seen, handover, said);
+   const dealt = answeredMeanwhile(events.pending.filter(row => !handled.has(row)), seen, handover,
+    // A line an earlier session left says nothing about this one.
+    { ...said, answered: said.answered.filter(id => !seen.named.includes(id)) });
    if (dealt.length) console.log(`${new Date().toISOString()} The owner's answer that came during a session was dealt with in it.`);
    for (const row of dealt) handled.add(row);
   }
@@ -514,7 +516,8 @@ async function run(file) {
      } else if (event || reasons.length) {
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
-      worker = begin('pass', runPass(config, reasons, event, also, openNow(handover)), { event, also, people, kept, next, installed: installed.id, seen: handoverSeen(handover) });
+      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered };
+      worker = begin('pass', runPass(config, reasons, event, also, openNow(handover)), { event, also, people, kept, next, installed: installed.id, seen });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && await launcherReady()) {
