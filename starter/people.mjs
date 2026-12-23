@@ -1,0 +1,93 @@
+// People outside the company: who waits, when that starts a session, and what the session is told.
+
+// Events close together make one session: it starts once nothing came for two minutes, and at the latest five minutes after the
+// first one read. That is within about five minutes where one tool is read, and six with two (toolSources, tool-events.mjs).
+const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
+// A person who wrote waits for an answer now. For a sign-up, a booking or a payment such a session starts at most once an hour,
+// the first at once, so an evening on which thirty people sign up is a few sessions. What needs nothing (`note`) starts none:
+// it stands in the next session's wake line, and only after a day without one does it start its own.
+const pacedMs = 60 * 60_000, noteMs = 24 * 60 * 60_000;
+// An event is remembered for thirty days, and an older one never wakes. What waits at the very first read wakes nobody; the
+// margin before it is for a message on its way in, or a clock that differs.
+const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
+const speaks = new Set([undefined, 'wrote', 'asked_to_stop']);
+const paced = row => !row.note && !speaks.has(row.kind);
+
+// events.customers, events.inquiries and events['outside:<tool>'], one for each tool: `since` the first read, `seen` every event by
+// id and time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer
+// who writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
+export function queuePeople(events, { people, wrote, reach, unread }) {
+ const now = Date.now(), before = events[people];
+ const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
+ const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
+ const fresh = wrote.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
+ for (const { id, at } of fresh) seen[id] = at;
+ const waited = before?.waiting ?? [], listed = new Map(wrote.map(row => [row.id, row]));
+ const waiting = waited.filter(row => listed.has(row.id) || (row.held && unread)
+  || (row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket))).map(row => listed.has(row.id) ? { ...listed.get(row.id), from: row.from } : row);
+ if (before) for (const row of fresh) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
+ return before && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
+  ? events : { ...events, [people]: { since, seen, waiting } };
+}
+
+const own = { customers: 'happytohelp', inquiries: 'pane' }, prefix = 'outside:';
+const places = events => Object.keys(events).flatMap(people => own[people] ? [{ tool: own[people], people }]
+ : people.startsWith(prefix) ? [{ tool: people.slice(prefix.length), people }] : []);
+// Everyone who waits, or only those in the tools named.
+export const peopleWaiting = (events, tools) => places(events).filter(({ tool }) => !tools || tools.has(tool))
+ .flatMap(({ tool, people }) => events[people].waiting.map(row => ({ ...row, tool })));
+// The events without the people a session took. `alone` is when it started, if only they woke it: the hour above counts from there.
+export function peopleTaken(events, taken, alone) {
+ if (!taken.length) return events;
+ return { ...events, ...alone && taken.some(paced) && { peopleAt: alone },
+  ...Object.fromEntries(places(events).map(({ tool, people }) => [people,
+   { ...events[people], waiting: events[people].waiting.filter(row => !taken.some(({ id, tool: from }) => id === row.id && from === tool)) }])) };
+}
+export function peopleDue(waiting, peopleAt = 0) {
+ const now = Date.now(), act = waiting.filter(row => !row.note && (!paced(row) || now >= peopleAt + pacedMs));
+ return act.length > 0 && now >= Math.min(Math.max(...act.map(row => row.at)) + quietMs, Math.min(...act.map(row => row.from)) + longestMs)
+  || waiting.some(row => row.note && now >= row.at + noteMs);
+}
+
+const isTime = value => /^\d{4}-\d\d-\d\dT/.test(value), most = 20;
+const names = ids => ids.slice(0, most).join(', ') + (ids.length > most ? ` and ${ids.length - most} more` : '');
+const words = kind => kind.replaceAll('_', ' ');
+// One line for each tool, kind and read. Reads that differ only in the time they start from are one read, from the earliest.
+function outsideWords(rows) {
+ const groups = new Map();
+ for (const { tool, kind, id, open } of rows) {
+  const args = Object.entries(open.args), times = args.filter(([, value]) => isTime(value));
+  const key = JSON.stringify([tool, kind, open.tool, args.filter(([, value]) => !isTime(value))]);
+  const group = groups.get(key) ?? { tool, kind, read: open.tool, args: { ...open.args }, ids: [] };
+  for (const [name, value] of times) if (value < group.args[name]) group.args[name] = value;
+  group.ids.push(id);
+  groups.set(key, group);
+ }
+ const all = [...groups.values()];
+ return [...all.slice(0, most).map(({ tool, kind, read, args, ids }) => `${ids.length} ${words(kind)} in ${tool} (${read} ${JSON.stringify(args)}): ${names(ids)}`),
+  ...all.length > most ? [`${all.slice(most).reduce((sum, { ids }) => sum + ids.length, 0)} more, in the same lists`] : []];
+}
+function noteWords(rows) {
+ const tools = Map.groupBy(rows, row => row.tool);
+ return [...tools].map(([tool, all]) => {
+  const kinds = [...Map.groupBy(all, row => row.kind)].map(([kind, some]) => `${some.length} ${words(kind)}`).join(', ');
+  const since = new Date(Math.min(...all.map(row => row.at))).toISOString();
+  return `Already dealt with by ${tool} itself, for you to know: ${kinds} (${all[0].open.tool.split('.')[0]}.outside.list ${JSON.stringify({ since })})`;
+ });
+}
+
+// Says where each waits and what the tool itself knows of it, never what it is about: only reading it tells a stop from a question.
+// `alone` is the time already set for the next session, when people outside are all that woke this one.
+export function peopleReason(waiting, alone) {
+ const some = (rows, one, many, where, name) => rows.length ? [`${rows.length} ${rows.length === 1 ? one : many} ${where}: ${rows.map(name).join(', ')}`] : [];
+ const act = waiting.filter(row => !row.note), older = act.filter(row => !row.kind);
+ const help = older.filter(row => row.tool === 'happytohelp'), held = help.filter(row => row.held), site = older.filter(row => row.tool === 'pane');
+ const lines = [...some(help.filter(row => !row.held), 'customer message waits', 'customer messages wait', 'for an answer in HappyToHelp', ({ id, ticket }) => `ticket ${ticket} message ${id}`),
+  ...some(held, 'mail waits', 'mails wait', 'in HappyToHelp outside the queue, held aside (happytohelp.held_mail.read)', ({ id }) => `held mail ${id}`),
+  ...some(site, 'inquiry from the website form waits', 'inquiries from the website form wait', 'in Pane (pane.inquiries.list)', ({ id }) => `inquiry ${id}`),
+  ...outsideWords(act.filter(row => row.kind)).map(line => 'People outside wait for you: ' + line)];
+ return [...lines, ...act.length ? ['Do this first, and read them all before you answer any: a request to stop, to be deleted or from the press comes before ordinary questions'] : [],
+  ...noteWords(waiting.filter(row => row.note)),
+  'What you may send has not changed, and where sending is off you draft and hold',
+  ...alone ? [`You need not do your daily pass now: your next session stays at ${alone} unless you write another time`] : []].join('. ');
+}

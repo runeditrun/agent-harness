@@ -20,6 +20,9 @@ and act in this order: a request to stop or be deleted (in every tool that write
 press or anything with a date, then ordinary questions. Mail HappyToHelp holds aside (`happytohelp.held_mail.list`) has no proven sender: a stop
 there is still done, but show it no account details and delete nobody on its word alone. Where the company's mail stays in
 a mailbox no tool receives, nothing wakes you for it: look there in each session and set `next-session` to match.
+A wake can also name people who signed up, booked or paid, with the read that shows them. Finish what they came for in every
+tool it touches: their place, their time, their welcome, their bill. One it says a tool has dealt with itself needs an answer
+only if your other tools must follow, as with a stop.
 
 **Doors.** `python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list|call <name>|rpc <method> --scopes
 <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;

@@ -10,7 +10,9 @@ import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
 import { nextWork, observeHealth, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
-import { peopleDue, peopleReason, peopleTaken, peopleWaiting, pollToolEvents, queuePeople, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
+import { askAgain, findOffers } from './outside.mjs';
+import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
+import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
@@ -111,7 +113,7 @@ async function run(file) {
  const receipt = { pid: process.pid, started_at: new Date().toISOString(), watches: {} };
  const available = new Map(), access = new Map();
  let apps, nextApps = 0;
- const nextToolPoll = new Map(), unpaired = new Map();
+ const nextToolPoll = new Map(), unpaired = new Map(), offers = new Map();
  await linkPack(config);
  let previous = await read(snapshot), events = await read(eventFile) ?? { seen: {}, pending: [] };
  // Only immediate release intake retries a closed door after a restart: a daily install must not wake a manager for an unchanged door.
@@ -157,7 +159,7 @@ async function run(file) {
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row));
-  if (pending.length !== events.pending.length || people.length) await saveEvents({ ...peopleTaken(events, people), pending });
+  if (pending.length !== events.pending.length || people.length) await saveEvents({ ...peopleTaken(events, people, kept && startedAt), pending });
   // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
   if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
    installs = acknowledge(installs, installed);
@@ -191,8 +193,9 @@ async function run(file) {
  const settle = async active => {
   const { kind, code, event } = active;
   if (code === 0 && kind !== 'release') {
-   for (const app of unpaired.keys()) nextToolPoll.delete(app);
+   for (const key of unpaired.keys()) nextToolPoll.delete(key);
    unpaired.clear();
+   askAgain(offers);
   }
   if (code === 0) await finishPass(active);
   else if (code === launcherDeferred && kind === 'release') nextRelease = 0;
@@ -202,26 +205,26 @@ async function run(file) {
  // One poll of these doors: what it says goes to the receipt and the log, and what it found to the saved events. Answers
  // the tools it could read.
  const watch = async sources => {
-  for (const { app, every = toolPollMs } of sources) nextToolPoll.set(app, Date.now() + every);
-  const results = await pollToolEvents(sources, business, access, stop.signal);
+  for (const { key, every = toolPollMs } of sources) nextToolPoll.set(key, Date.now() + every);
+  const results = await pollToolEvents(sources, business, access, stop.signal, events);
   if (stop.signal.aborted) return new Set();
   const at = new Date().toISOString();
   for (const result of results) {
    if (result.ended) throw Object.assign(Error('Business disconnected this computer.'), { ended: true });
-   const { app, tool, readable, code, every } = result, reason = readable ? null : result.reason;
-   if (every) nextToolPoll.set(app, Date.now() + every);
+   const { key, tool, readable, code, every } = result, reason = readable ? null : result.reason;
+   if (every) nextToolPoll.set(key, Date.now() + every);
    if (code === 'seed_token_unavailable') {
-    const wait = Math.min(unpairedMs, 2 * (unpaired.get(app) ?? toolPollMs / 2));
-    unpaired.set(app, wait);
-    nextToolPoll.set(app, Date.now() + wait);
-   } else unpaired.delete(app);
+    const wait = Math.min(unpairedMs, 2 * (unpaired.get(key) ?? toolPollMs / 2));
+    unpaired.set(key, wait);
+    nextToolPoll.set(key, Date.now() + wait);
+   } else unpaired.delete(key);
    const watched = receipt.watches[tool] ??= { polls: 0, fulfilled: 0, fulfilled_at: null, failed_at: null, reason: null };
    Object.assign(watched, { polls: watched.polls + 1 }, readable ? { fulfilled: watched.fulfilled + 1, fulfilled_at: at, reason: result.unread ?? null } : { failed_at: at, reason });
    const state = readable ? 'readable' : code ?? reason;
-   if (available.get(app) !== state) {
+   if (available.get(key) !== state) {
     console.log(`${at} The ${tool} tool watch (starter ${process.pid}) is ${readable ? 'reading the paired door' : `waiting for a readable paired door (${reason})`}.`);
    }
-   available.set(app, state);
+   available.set(key, state);
   }
   await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
   const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(events, results.map(result => result.events)));
@@ -293,8 +296,12 @@ async function run(file) {
      } catch (error) { if (error.ended) throw error; }
      nextApps = Date.now() + healthMs;
     }
-    const sources = toolSources(apps);
-    const dueSources = setup ? [] : sources.filter(({ app }) => Date.now() >= (nextToolPoll.get(app) ?? 0));
+    if (!setup && await findOffers(apps, offers, unpaired, business, access, stop.signal)) {
+     receipt.offers = Object.fromEntries([...offers].map(([app, { read, reason }]) => [app, reason ? { read, reason } : { read }]));
+    }
+    if (stop.signal.aborted) break;
+    const sources = toolSources(apps, offers);
+    const dueSources = setup ? [] : sources.filter(({ key }) => Date.now() >= (nextToolPoll.get(key) ?? 0));
     if (dueSources.length) await watch(dueSources);
     if (stop.signal.aborted) break;
     await noteSignIn(handover, [beside, worker]);
@@ -388,17 +395,17 @@ async function run(file) {
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      const watchDue = watchConfigured && Date.now() >= nextRelease;
      const [event] = pending;
-     // People outside wake the manager too, and ride on any session about to start. Look again first: what the session that just
-     // ended or a person answered in the meantime wakes nobody. While a tool cannot be read, those waiting there alone start nothing.
+     // People outside wake the manager too, and ride on any session about to start. Look again first, in every tool they come to:
+     // who came since the last look rides along, and what the session that just ended or a person answered in the meantime wakes
+     // nobody. While a tool cannot be read, those waiting there alone start nothing.
      const woken = Boolean(event || reasons.length);
      let people = [];
-     if (!setup && event?.reason !== 'release' && peopleWaiting(events).length && (woken || peopleDue(peopleWaiting(events)) && Date.now() >= lookAt)) {
-      const tools = new Set(peopleWaiting(events).map(({ tool }) => tool));
-      const looked = await watch(sources.filter(({ tool }) => tools.has(tool)));
+     if (!setup && event?.reason !== 'release' && (woken || peopleDue(peopleWaiting(events), events.peopleAt) && Date.now() >= lookAt)) {
+      const outside = sources.filter(source => source.people && !unpaired.has(source.key)), looked = outside.length ? await watch(outside) : new Set();
       if (stop.signal.aborted) break;
-      if (looked.size < tools.size) lookAt = Date.now() + toolPollMs;
+      if (peopleWaiting(events).some(({ tool }) => !looked.has(tool))) lookAt = Date.now() + toolPollMs;
       const readable = peopleWaiting(events, looked);
-      if (woken || peopleDue(readable)) people = woken ? peopleWaiting(events) : readable;
+      if (woken || peopleDue(readable, events.peopleAt)) people = woken ? peopleWaiting(events) : readable;
      }
      const kept = people.length && !woken ? { at: next.nextWakeAt, words: await nextSession(config.folder) } : undefined;
      if (people.length) reasons.push(peopleReason(people, kept?.at));

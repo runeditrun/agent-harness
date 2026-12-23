@@ -13,13 +13,25 @@ session until set-up is done, then starts the company's general manager (`skills
 - when a person outside wrote and nobody has answered: a customer's message in HappyToHelp, mail HappyToHelp holds aside
   because nothing proves its sender (as with mail forwarded from an old mailbox), or an inquiry from the website's form in
   Pane. It starts once nobody has written for two minutes, and at the latest five minutes after the first message read, so
-  messages close together make one session (`tool-events.mjs`). The lists are read every three minutes (Pane's less often
-  above a thousand inquiries, at most every fifteen) and again just before the session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
+  messages close together make one session (`people.mjs`). The lists are read every three minutes, every four
+  with two such tools and every twelve with six, since a call to any door reads some three thousand rows of the five million a
+  day the tools share on Cloudflare's free plan (and Pane's less often above a thousand inquiries), and again just before the
+  session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
   gets a session of its own. What waited at the very first read wakes nobody, nor does spam, automatic or imported mail.
   The wake says where each waits, by id, never a person's words, and so not whether it is a question or a request to stop:
   the session reads them all first. A session that only they woke keeps the time set for the next one unless it writes
   another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no tool receives wakes
   nobody: the manager reads it in its own sessions, where it has a way to;
+- when a person outside did something in any other tool that says so: the starter asks each installed tool, at its
+  start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the lists
+  above where it does. No tool is named for it here, and one without it is asked nothing else. One not paired yet is
+  asked less and less often, down to every two hours, until a session has ended well: each refusal is a line in the
+  owner's Activity. HappyToHelp and Pane move to it by themselves once they offer it, with the ids already known. The
+  tool says of each event whether somebody must act. Somebody who wrote or asked to stop starts a session as above. A
+  sign-up, booking or payment that waits does too, but at most once an hour, the first at once. What the tool dealt
+  with itself (a returning client's booking, a renewal) starts none: it stands in the next session's wake line, or in
+  a session of its own once it is a day old. `starter-events.json` keeps each tool under `outside:<tool>`, and
+  `starter-watch.json` says under `offers` which tools offer the read;
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall incident or recovery,
   or a new or regressed Spool issue (`tool-events.mjs`). Each wakes once. One still open wakes up to seven days after it
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before

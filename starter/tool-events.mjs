@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { outsideDoor } from './outside.mjs';
 
 export const toolPollMs = 60_000;
 // Longer than a long weekend: an outage that began while the owner's laptop was shut still wakes the manager when it opens.
@@ -13,6 +14,7 @@ const doors = {
  spool: { scope: 'spool:evidence', seat: 'triage engineer', read: spoolIssues },
  // The manager's own: a person outside wrote. `people` names where starter-events.json keeps them. These lists read far more
  // of the tool's database than the ones above (some twelve rows for every ticket the help desk holds), so they are asked less often.
+ // Each of these two is read this way until the tool offers the general read (outside.mjs), which then takes over its ids.
  happytohelp: { scope: 'happytohelp.conversations.list', every: 3 * 60_000, read: customerMessages, people: 'customers' },
  pane: { scope: 'pane:inquiries.read', every: 3 * 60_000, read: websiteInquiries, people: 'inquiries' },
 };
@@ -20,16 +22,26 @@ const doors = {
 const listings = { uptime: 'uptime', oncall: 'oncall', spool: 'spool', 'errors-workbench': 'spool', happytohelp: 'happytohelp', pane: 'pane' };
 
 // The watched tools are the company's own rows in installations.list: no file to write and no restart when a tool is
-// paired later. A row whose door is not paired yet answers a refusal and waits for the next poll.
-export function toolSources(apps) {
+// paired later. A row whose door is not paired yet answers a refusal and waits for the next poll. `offers` is what each tool
+// says it offers about people outside. `key` names a source, since a tool can have a specialist's watch and that read as well.
+export function toolSources(apps, offers = new Map()) {
  const seen = new Set();
- return (Array.isArray(apps) ? apps : []).flatMap(row => {
-  const door = doors[listings[row?.app]];
-  if (!door || seen.has(row.app) || typeof row.address !== 'string') return [];
+ const sources = (Array.isArray(apps) ? apps : []).flatMap(row => {
+  if (typeof row?.app !== 'string' || seen.has(row.app) || typeof row.address !== 'string') return [];
   try { if (new URL(row.address).protocol !== 'https:') return []; } catch { return []; }
   seen.add(row.app);
-  return [{ app: row.app, tool: listings[row.app], ...door }];
+  const { app } = row, tool = listings[app], door = doors[tool], read = offers.get(app)?.read;
+  const own = door && { app, tool, key: app, ...door };
+  if (!read) return own ? [own] : [];
+  if (door?.people) return [{ app, tool, key: app, ...outsideDoor(read, door.people) }];
+  const key = own ? `${app} outside` : app;
+  return [...own ? [own] : [], { app, tool: key, key, ...outsideDoor(read, 'outside:' + key) }];
  });
+ // Whatever it lists, one call to a tool's door reads some three thousand database rows (it searches the tool's schema three
+ // times), and all of a company's tools share the five million a day of Cloudflare's free plan. So they share the looks too:
+ // one tool is asked every three minutes, two every four, six every twelve.
+ const share = Math.max(1, sources.filter(source => source.people).length * 2 / 3);
+ return sources.map(source => source.people ? { ...source, every: source.every * share, share } : source);
 }
 
 const ms = value => typeof value === 'string' ? Date.parse(value) : Number.isFinite(value) && value < 1e12 ? value * 1000 : value;
@@ -203,19 +215,19 @@ export async function openDoor(source, business, cache, signal) {
  return { installation_id: door.installation_id, url: door.url, rpc, call };
 }
 
-async function readTool(source, business, cache, signal) {
+async function readTool(source, business, cache, signal, state) {
  const { installation_id, call } = await openDoor(source, business, cache, signal);
  // A second list of the same tool, opened with its own scope.
  const open = async scope => (await openDoor({ ...source, scope }, business, cache, signal)).call;
- const rows = await source.read(call, open).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
+ const rows = await source.read(call, open, state).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
  return { installation_id, rows };
 }
 
-// Each settled result is { app, tool, readable, reason, code } plus the events it found.
-export async function pollToolEvents(sources, business, cache, signal) {
+// Each settled result is { key, tool, readable, reason, code } plus the events it found.
+export async function pollToolEvents(sources, business, cache, signal, events) {
  const results = await Promise.allSettled(sources.map(async source => {
   const now = Date.now();
-  const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]));
+  const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), events[source.people]);
   if (source.people) return { ...rows, wrote: rows.wrote.filter(({ id, ticket, at }) => nativeId.test(id ?? '') && nativeId.test(ticket ?? '') && Number.isSafeInteger(at)) };
   return rows.flatMap(({ kind, id, subject, at }) => {
    if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||
@@ -225,10 +237,10 @@ export async function pollToolEvents(sources, business, cache, signal) {
   });
  }));
  return results.map((result, index) => {
-  const { app, tool, people } = sources[index];
+  const { key, tool, people, share } = sources[index];
   return result.status === 'fulfilled'
-   ? { app, tool, readable: true, ...people ? { people, ...result.value, events: [] } : { events: result.value } }
-   : { app, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
+   ? { key, tool, readable: true, ...people ? { people, ...result.value, every: (result.value.every ?? 0) * share, events: [] } : { events: result.value } }
+   : { key, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
  });
 }
 
@@ -244,55 +256,4 @@ export function queueToolEvents(events, rows) {
  }
  return events.toolSince && pending.length === events.pending.length && Object.keys(seen).length === Object.keys(events.toolSeen ?? {}).length
   ? events : { ...events, toolSince, toolSeen: seen, pending };
-}
-
-// Messages close together make one session: it starts once nobody has written for two minutes, and at the latest five minutes
-// after the first one read. With the poll above, a single message has its manager within about four minutes, and people who
-// never pause for two have one within about nine.
-const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
-// A message is remembered for thirty days, and an older one never wakes. What waits at the very first read wakes nobody; the
-// margin before it is for a message on its way in, or a clock that differs.
-const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
-
-// events.customers and events.inquiries, one for each tool people write to: `since` the first read, `seen` every message by id and
-// time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer who
-// writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
-export function queuePeople(events, { people, wrote, reach, unread }) {
- const now = Date.now(), before = events[people];
- const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
- const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
- const fresh = wrote.filter(({ id, at }) => at >= oldest && !Object.hasOwn(seen, id));
- for (const { id, at } of fresh) seen[id] = at;
- const waited = before?.waiting ?? [];
- const waiting = waited.filter(row => wrote.some(({ id }) => id === row.id) || (row.held && unread)
-  || (row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket)));
- if (before) for (const row of fresh) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
- return before && !fresh.length && waiting.length === waited.length && Object.keys(seen).length === Object.keys(before.seen).length
-  ? events : { ...events, [people]: { since, seen, waiting } };
-}
-
-const peopleTools = Object.entries(doors).filter(([, door]) => door.people).map(([tool, { people }]) => ({ tool, people }));
-// Everyone who waits, or only those in the tools named.
-export const peopleWaiting = (events, tools) => peopleTools.filter(({ tool }) => !tools || tools.has(tool))
- .flatMap(({ tool, people }) => (events[people]?.waiting ?? []).map(row => ({ ...row, tool })));
-// The events without the people a session took.
-export function peopleTaken(events, taken) {
- if (!taken.length) return events;
- return { ...events, ...Object.fromEntries(peopleTools.filter(({ people }) => events[people]).map(({ tool, people }) => [people,
-  { ...events[people], waiting: events[people].waiting.filter(row => !taken.some(({ id, tool: from }) => id === row.id && from === tool)) }])) };
-}
-export const peopleDue = waiting => waiting.length > 0
- && Date.now() >= Math.min(Math.max(...waiting.map(row => row.at)) + quietMs, Math.min(...waiting.map(row => row.from)) + longestMs);
-
-// Says where each waits and what the tool itself knows of it, never what it is about: only reading it tells a stop from a question.
-// `alone` is the time already set for the next session, when people outside are all that woke this one.
-export function peopleReason(waiting, alone) {
- const some = (rows, one, many, where, name) => rows.length ? [`${rows.length} ${rows.length === 1 ? one : many} ${where}: ${rows.map(name).join(', ')}`] : [];
- const help = waiting.filter(row => row.tool === 'happytohelp'), held = help.filter(row => row.held), site = waiting.filter(row => row.tool === 'pane');
- return [...some(help.filter(row => !row.held), 'customer message waits', 'customer messages wait', 'for an answer in HappyToHelp', ({ id, ticket }) => `ticket ${ticket} message ${id}`),
-  ...some(held, 'mail waits', 'mails wait', 'in HappyToHelp outside the queue, held aside (happytohelp.held_mail.read)', ({ id }) => `held mail ${id}`),
-  ...some(site, 'inquiry from the website form waits', 'inquiries from the website form wait', 'in Pane (pane.inquiries.list)', ({ id }) => `inquiry ${id}`)].join('. ')
-  + '. Do this first, and read them all before you answer any: a request to stop, to be deleted or from the press comes before ordinary questions'
-  + '. What you may send has not changed, and where sending is off you draft and hold'
-  + (alone ? `. You need not do your daily pass now: your next session stays at ${alone} unless you write another time` : '');
 }
