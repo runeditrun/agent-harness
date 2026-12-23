@@ -32,10 +32,13 @@ CUT_SHORT = 80
 CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOOL_LIFE = Path(__file__).resolve().parent.parent / "skills" / "manage-on-schedule" / "tool-life"
+# These two reach any other Claude session open on this computer, the person's own included. The company's sessions stay apart.
+OTHER_SESSIONS = ["SendMessage", "ListAgents"]
 # tool-life names tool-bash as the CLI's shell in its env; a CLAUDE_CODE_SHELL in a settings file the setup CLI loads (user,
 # project, local) would replace it. The CLI's own --settings outrank those files, so the shell is named there too.
 SETUP_SETTINGS = json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False,
-                             "env": {"CLAUDE_CODE_SHELL": str(TOOL_LIFE.parent / "tool-bash")}}, separators=(",", ":"))
+                             "env": {"CLAUDE_CODE_SHELL": str(TOOL_LIFE.parent / "tool-bash")},
+                             "permissions": {"deny": OTHER_SESSIONS}}, separators=(",", ":"))
 
 
 # A desktop session asks nobody (dontAsk), so what is not allowed here is refused. These are what the owner's Connect approval
@@ -95,7 +98,8 @@ def setup_command(kind, binary, model, folder, desktop=False):
     if desktop:
         if kind == "claude":
             return [*life, binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
-                    "--settings", json.dumps({**json.loads(SETUP_SETTINGS), "permissions": {"allow": DESKTOP_ALLOW}}),
+                    "--settings", json.dumps({**json.loads(SETUP_SETTINGS),
+                                               "permissions": {"allow": DESKTOP_ALLOW, "deny": OTHER_SESSIONS}}),
                     "--output-format", "stream-json", "--verbose"]
         return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
     if kind == "claude":

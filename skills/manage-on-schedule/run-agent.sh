@@ -31,9 +31,10 @@ if mode == "claude":
     # tool-life's shell, named here too: these --settings outrank a CLAUDE_CODE_SHELL in the settings files a desktop session loads.
     shell = os.path.join(os.path.dirname(args[0]), "tool-bash")
     # A desktop session asks nobody: what its connection does not allow (agent_pool.py DESKTOP_ALLOW) is refused.
-    permissions = {"permissions": {"allow": allow.split(",")}} if allow else {}
+    # Denied to every session: the two tools that reach other Claude sessions open on this computer (agent_pool.py OTHER_SESSIONS).
+    permissions = {"deny": ["SendMessage", "ListAgents"], **({"allow": allow.split(",")} if allow else {})}
     print(json.dumps({"disableClaudeAiConnectors": True, "syncClaudeAiPlugins": False, "env": {"CLAUDE_CODE_SHELL": shell},
-                      **permissions, "hooks": {"PreToolUse": hook}}))
+                      "permissions": permissions, "hooks": {"PreToolUse": hook}}))
 else:
     print("hooks.PreToolUse=[{matcher=\"\",hooks=[{type=\"command\",command=" + json.dumps(guard) + "}]}]")
 PY
