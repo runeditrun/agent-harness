@@ -42,4 +42,8 @@ twice. Older history is backfill, done later or never. Retiring the old service 
 tool's page what you moved, what did not copy, and the undo. Where an outside service does the job today, show the owner
 first what the new tool would have done and switch on their press: `pack/skills/switch-services/SKILL.md`.
 
+**Taking on the books.** Before the first month in a bookkeeping tool, write down how this company keeps its books:
+`pack/skills/set-up/how-we-keep-the-books.md` has the questions. Answer what you can from the last closed month and
+the accountant's notes, and ask the owner only the rest, in one message.
+
 **Other software.** Use its supported install and management interfaces under the company's grants.
