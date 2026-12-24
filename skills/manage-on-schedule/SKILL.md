@@ -59,6 +59,8 @@ needless, take the older one back in the same session; when what a note waited f
 In `open_asks`, `not_counted` says who acts next on a row the owner does not count. `put_away_at`: they pressed Not now. That
 is not a No and approves nothing: go on without it, and do not ask it again in other words. `said_done_at`: they say it is
 done. Check it now, then take the ask back or say what is missing.
+A needless ask for a read key goes with `--withdraw '[{"class":"read_keys","request_id":"read-keys/<name>"}]'`, its `reference`
+there. A key they saved answers `not_open` and is untouched.
 
 **Stop.** The starter ends the session when the owner stops the company. Work that should outlive a session goes in the
 record. What you start with `&` or nohup ends when the session does; run_in_background keeps the session open until it
