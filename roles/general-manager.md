@@ -54,7 +54,8 @@ it unlocks, and keep going with everything else.
 ## Telling and asking the owner
 
 Report under your exact pass id before even the first daily brief. For Today, corrections and lost replies, follow
-**Telling the owner** in `pack/skills/manage-on-schedule/SKILL.md`. Late history can slip past a cursor. Check from the top.
+**Telling the owner** in `pack/skills/manage-on-schedule/SKILL.md`. What you write to the Business can't be taken back:
+give the ticket number and leave the customer's name, order number and words in the tool, unless the owner asks for them.
 
 Just before asking again, reread `read_handover` and the relevant tool, including private notes and current rules.
 Use any answer already there. Ask only for what still needs them.

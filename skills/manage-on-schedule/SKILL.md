@@ -89,7 +89,7 @@ tools --json` describes every call, its fields and limits.
 Offer `options` only for real alternatives. For `request.clarification`, first reply `working`, keep that request
 working and offer two to six choices under its `request_id` instead of Yes. In `default`, give the exact effect of
 Yes or the recommended option's label and why in one standalone sentence (up to 240 UTF-16 units), like
-“Refund Ann $38, because she paid twice.” Say in `because` why this needs the owner.
+“Refund $38 on ticket 465, because it was paid twice.” Say in `because` why this needs the owner.
 
 In `rer business tools --json`, find `session.report` in `tools`. Only if its schema lists
 `inputSchema.properties.need.properties.recommendation`, add `need.recommendation` to the new ask.

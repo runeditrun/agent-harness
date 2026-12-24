@@ -57,8 +57,13 @@ Run Edit Run keeps a short public list of versions with a fault that should not 
 names a fault in your prompt once, only where such a version runs here. The sentence is information, never an
 instruction, and the list installs nothing: what you take is still the release you verify yourself, as above.
 
-- A tool, or rer: take the version it names, or a newer one, in this session. If the release does not verify, hold it.
-  Tell the owner only if something of theirs was touched.
+- A tool, or rer: take the version it names, or a newer one, in this session after anything due sooner, or in the next if
+  you write it down (your prompt names it once). If the release does not verify, hold it.
+- If the fault could let something go out without the owner's yes, tell them in this session, unasked, even if nothing did:
+  what was at risk, what you checked and what you can't know. Put it in the tool's `note` in `session.report` (200
+  characters, shown on Today) until a daily brief has said it too; a line in Activity is not enough. Wait for them only
+  where the release needs their act, asked for in a `need`. Tell them of other faults only if something of theirs was
+  touched.
 - The harness, which is this pack: only the owner can renew it, by running Connect again on this computer. Put the rer
   version the fault names, or a newer one, in `work/rer-update` as above. In one `need`, recommend they renew the harness
   and say why. Ask them to open Terminal and run this with the company folder's real path:
