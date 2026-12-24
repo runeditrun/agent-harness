@@ -41,13 +41,41 @@ for the owner's yes is not refused: door-call.py puts it on their Today and exit
 not make that call again. Today opens the tool for them: never make or send a sign-in link for it. If they say a tool cannot
 tell who they are, update the tool.
 
-**Telling the owner.** Your day reaches them as one brief at the top of their Today. Your first session on each UTC date posts
-it, in one call: `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
+**Telling the owner.** Your first manager session each day posts one brief on Today. Use the pass’s UTC start date,
+even after midnight. Before every brief, including the first, send `session.report` as above with `working` and your
+exact `manager-` pass id so later sessions can correct it. Just before posting, reread `read_handover`. End on Stop.
+Incorporate any new answer first.
+
+Post only these three keys together in one call, without suffixes. Use `rer business call account.post --args @<file>`
+with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
 [{"key":"brief:numbers","kind":"outcome","words":"…"},{"key":"brief:changed","kind":"outcome","words":"…"},
-{"key":"brief:today","kind":"did","words":"…"}]}`. Only these three keys together, from a `manager-` pass of that date, make
-the brief, with up to 2,000 characters each. Each key keeps its first words all day, even after the owner answers.
+{"key":"brief:today","kind":"did","words":"…"}]}`. Keep each section within 2,000 characters.
 Give counts as of a stated time, what changed since the last brief (lost customers or money first), and your plan for
-today. Keep pending decisions and who's still waiting out of all three sections. Put each ask on Today as below.
+today. Leave out pending decisions and who waits for what. Send other lines separately and each ask as below.
+
+**Checking a brief.** For those three alone, `added: 3` confirms the write. Zero cannot settle an earlier call.
+`account_brief_conflict` saved nothing in that call. Keep notes, decisions, owner needs and paste steps separate.
+
+After a lost reply, start a fresh `account.read` for the pass’s UTC start date. While `remaining` is present, pass
+`next_before` as `before` with that date. If work could still be landing, check again from the top before deciding
+anything is missing. Even with a stable selection, late history on an older day can arrive above the cursor.
+
+Compare `current_brief` on every page, including date, pass, recording time (`at`) and `answered_since` (true means
+initially folded). Null means none selected. If the field is absent, builds switch or anything changes, even the fold,
+discard the scan and restart from the top on a build with markers. Read the selected date separately if different.
+
+Across pages, match all three sections to your exact pass, kinds, words (trim and collapse whitespace to single spaces)
+and evidence (trim ends only, including checking for absence). Require one common `at`. Three `brief: current` rows
+matching the selection mean Today shows it. Three `brief: historical` rows confirm acceptance with another winner.
+Leave that winner alone. Ignore unmarked lookalikes. Leave incomplete, mixed or uncertain results unconfirmed.
+
+After a mixed call, check each companion by key, kind, words and evidence. A taken key keeps its first entry.
+Send only missing items separately under their original keys. Verify answers and open needs through `read_handover`.
+
+Leave corrections to a later regular manager session on the same paired computer and UTC start day. Its start second
+and first report must both follow those of every prior brief or fragment. Send all three sections afresh. A resumed
+pass cannot correct itself. Never invent a pass, start one just for this or add a suffix.
+
 Lines under any other key (200 characters) go to Activity, where they look only if they want to: post those for the
 detail, and never count on them being read. None of these takes an answer or gets a button,
 except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or `ask/postal-address/<act>` (their address).

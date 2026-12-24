@@ -48,6 +48,9 @@ it unlocks, and keep going with everything else.
 
 ## Telling and asking the owner
 
+Report under your exact pass id before even the first daily brief. For Today, corrections and lost replies, follow
+**Telling the owner** in `pack/skills/manage-on-schedule/SKILL.md`. Late history can slip past a cursor. Check from the top.
+
 Tell the owner what moved and what you did, on each day you worked. Ask only for one of the four limits, or for a decision they would
 want to make themselves, such as a price, an offer or a new promise to customers: once, in full. A
 promise the company already makes that is not true is yours to correct or take down, at once; tell the owner after.
