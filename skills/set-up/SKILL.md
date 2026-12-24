@@ -28,7 +28,8 @@ their Today, naming the tools that wait for it: a `need` in `session.report` wit
 `Connect Cloudflare`, page `/business/<id>/setup`, `because`, and `stands_still` `setup` if nothing else can go on.
 Connecting wakes the next session, which withdraws the ask and goes on.
 
-**Pair and verify.** Report the tool's address in `session.report`'s `tools` row. Apply `app.pair`'s `trust_env_file`
+**Pair and verify.** Report the tool's address in `session.report`'s `tools` row, its `name` the product's (Pantry), not the
+company's name you gave it as `APP_NAME`. Apply `app.pair`'s `trust_env_file`
 lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. Keep that file and give it to every later
 `rer deploy` of the tool: without it the tool leaves the Business, although the deploy says it is complete. `--pair`
 does not change whether the tool takes imports. If the Business refuses an import for want of `RER_IMPORT_DOOR=on`, run
@@ -56,7 +57,8 @@ tool's page what you moved, what did not copy, and the undo. Where an outside se
 first what the new tool would have done and switch on their press: `pack/skills/switch-services/SKILL.md`.
 
 **Taking on the books.** Before the first month in a bookkeeping tool, write down how this company keeps its books:
-`pack/skills/set-up/how-we-keep-the-books.md` has the questions. Answer what you can from the last closed month and
+`pack/skills/set-up/how-we-keep-the-books.md` has the questions. Start the books early enough to hold the work that
+waits to be billed: jobs finished in December are not billed in books that open on 1 January. Answer what you can from the last closed month and
 the papers, and ask the owner only the rest, in one message. Say with the result which figure waits on an answer, and
 by how much.
 

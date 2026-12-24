@@ -32,7 +32,8 @@ only if your other tools must follow, as with a stop.
 **Doors.** `python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list|call <name>|rpc <method> --scopes
 <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;
 the door applies the policy. `list` gives each call's form; keep the calls that worked, with their scopes, in the tool's page, and a
-later session needs no list. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
+later session needs no list. What you read of an answer is said once, as `structuredContent`; a script, a pipe or a file
+gets it whole. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
 and exits 3, or says what is left for you to do. Do not make that call again. Today opens the tool for them: never make or
 send a sign-in link for it. If they say a tool cannot tell who they are, update the tool.
 

@@ -10,8 +10,10 @@ Add --door ADDRESS to use an address you already hold: it must be the door the B
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
 never printed) and prints the answer's result. The door applies the company's signed policy itself: its classes, caps
-and the owner's approval for a customer send. An answer a door gives twice, as text and as structuredContent, is printed
-once, as structuredContent, and `list` leaves out what a caller does not need (`rpc tools/list` prints it all). A call the door holds for the owner is put on their Today here, once, with the
+and the owner's approval for a customer send. Where a session reads the answer itself, one a door gives twice, as text and
+as structuredContent, is printed once, as structuredContent, and `list` leaves out what a caller does not need (`rpc
+tools/list` prints it all). Into a program, a pipe or a file of its own it goes whole, as the door gave it. A call the door
+holds for the owner is put on their Today here, once, with the
 access that made it (a tool lets no other read it); what was done is said on standard error.
 Exit: 0 the result, 1 the Business or the door refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
 """
@@ -99,6 +101,15 @@ def business(tool, arguments):
     if done.returncode != 0:
         raise Refused(f'{tool}: ' + ' '.join((done.stdout or done.stderr).split())[:600])
     return json.loads(done.stdout)
+
+
+def read_by_program():
+    """Claude's own shell gives a command one file for its output and its errors; a script, a pipe or `> file` parts them. A program
+    may read either form of an answer, so it gets both."""
+    try:
+        return not os.path.samestat(os.fstat(1), os.fstat(2))
+    except OSError:
+        return True
 
 
 def once(result, listing=False):
@@ -209,7 +220,7 @@ def main():
         print(json.dumps(reply['error'], indent=1))
         return 1
     result = reply.get('result')
-    print(json.dumps(once(result, options.action == 'list'), ensure_ascii=False))
+    print(json.dumps(result, indent=1) if read_by_program() else json.dumps(once(result, options.action == 'list'), ensure_ascii=False))
     waiting = held(result)
     if waiting:
         put_on_today(waiting, options, params, door, token)
