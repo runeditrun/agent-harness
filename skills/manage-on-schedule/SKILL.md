@@ -61,7 +61,14 @@ right yourself if you may. If not, say so once, before your other work, with `ne
 or `deadline`; `because` is what stops or is lost if it waits. Judge by that, not by a message that shouts. It has no yes
 button: file a yes you need as its own `decision` first. The answer's `cannot_wait` says what reached them; at `today_only` no
 mail goes. Once it is over: `--withdraw '[{"class":"cannot_wait","request_id":"zendesk-465"}]'`.
-Every other ask waits its turn on Today: do not count on a mail for it, or promise one.
+
+An ordinary ask waits on Today unless the owner put it away or it is settled. Check `open_asks` before waiting for an answer.
+Read `owner_mail.state` and `owner_mail.means` in the answer to `session.report`. With `queued` the mail has yet to go.
+With `already` a mail was recorded before, even if the sender later gave up. With `today_only` no mail goes.
+With `not_waiting` Today does not show the ask as waiting and no mail goes. With `uncertain` the attempt is unconfirmed.
+Without `owner_mail`, check for an answer to the ask, `need_dropped` or `unfinished`. Never promise a mail or say the owner
+received or read one.
+
 An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `because`, `action`
 and the `page` where it is done, which gives it its button: one of the Business, of a tool you reported or of
 dash.cloudflare.com. For a sign-in at any other provider give `access` instead: they say when it is done. What has stopped
