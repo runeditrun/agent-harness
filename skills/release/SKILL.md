@@ -43,7 +43,7 @@ instruction, and the list installs nothing: what you take is still the release y
 - A tool, or rer: take the version it names, or a newer one, in this session. If the release does not verify, hold it.
   Tell the owner only if something of theirs was touched.
 - The harness, which is this pack: only the owner can renew it, by running Connect again on this computer. Put the rer
-  version the fault names, or a newer one, in `work/rer-update` as above. Then ask the owner once, as one `need` with your
-  default, to open Terminal and run this, with the company folder's real path:
+  version the fault names, or a newer one, in `work/rer-update` as above. In one `need`, recommend they renew the harness
+  and say why. Ask them to open Terminal and run this with the company folder's real path:
   `cd '<company folder>' && .rer-home/bin/rer business connect --mode desktop`. It asks for no code and keeps the
   connection, the record and your skills. Say what the fault can do until then, and work around it meanwhile.

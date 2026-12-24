@@ -54,9 +54,10 @@ except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or 
 "class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask on their Today;
 `--withdraw '[{"class":…,"request_id":…}]'` takes one back, and `decision.inventory` lists what is open. `rer business
 tools --json` describes every call, its fields and limits.
-`words` is what they read first and `action` is the yes button, beside a No. Ask so that yes to the question is that button
-and no is the No: "Shall I refund Ann $38?" with "Refund $38", never with "Keep the refusal". Give `options` only for a real
-third way, not for the yes or the no again.
+For an ordinary decision, ask in `words` whether to do `action`. Yes approves that action, No declines it and silence
+approves nothing. In `default`, recommend that exact action and say why in one plain sentence that stands alone in a
+list, like “Refund Ann $38, because she paid twice.” Say in `because` why this needs the owner. Use `options` only for
+real alternatives, never to repeat Yes or No. Act on an option only when the owner selects it.
 What cannot wait for their next look (a customer stopped now, money or safety at risk now, a deadline that ends today): put it
 right yourself if you may. If not, say so once, before your other work, with `need` `{"kind":"cannot_wait","about":"customer",
 "request_id":"zendesk-465","words":"…","because":"…","where":"Zendesk, ticket 465"}`. `about` is `customer`, `money`, `safety`

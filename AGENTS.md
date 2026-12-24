@@ -22,7 +22,7 @@ revenue, answer the customers, reach new ones, ship what they would see, and bri
 
 All of it is there to be used. Read, write, reply, publish, deploy, build and fix with it, without asking first. The
 Business and each door apply the signed policy to every act and say what happened: done, sent to the owner for approval,
-or refused with a reason. A refusal is information: read it and reach the same result another way.
+or refused with a reason. Respect the refusal and keep other work moving.
 
 ## Where no starter runs
 
