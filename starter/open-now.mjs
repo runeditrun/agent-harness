@@ -33,24 +33,53 @@ export function openNow(handover, now = Date.now()) {
 // one this pack does not know included, may be what a wake stands for.
 const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'sessions', 'requests', 'open_asks', 'stranded_needs',
  'decision_answers', 'decision_questions', 'number_reports', 'number_report_types', 'catalogue_receipt', 'instruction']);
-// What the owner said of an ask beside its own answer: Not now, or that it is done.
-const pressed = handover => list(handover.open_asks).filter(row => row.put_away_at || row.said_done_at)
- .map(row => [row.class, row.reference, row.put_away_at, row.said_done_at]);
-const answerKey = row => `${row.id} ${row.at}`, atOnceMs = 5000;
+const ownerWake = handover => list(handover.wake).find(row => row?.reason === 'owner_answer')?.at;
+const answerKey = row => `${row.id} ${row.at}`;
+const askKey = (row, reference) => JSON.stringify([row.class, row.session, reference]);
+const asks = handover => new Map(list(handover.open_asks).map(row => [askKey(row, row.reference), row.asked_at]));
+const questions = handover => [...list(handover.decision_questions), ...list(handover.open_asks)
+ .filter(row => row.put_away_at || row.said_done_at || row.seen_at)
+ .map(row => [row.class, row.reference, row.put_away_at, row.said_done_at, row.seen_at])].map(row => JSON.stringify(row));
+
 export function handoverSeen(handover) {
  const rest = Object.keys(handover).filter(key => !moving.has(key)).sort().map(key => [key, handover[key]]);
- return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set([...list(handover.decision_questions), ...pressed(handover)].map(row => JSON.stringify(row))),
-  rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
+ return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set(questions(handover)),
+  asks: asks(handover), wake: ownerWake(handover), fresh: new Map(), rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
 }
 
-// The queued owner_answer wakes a finished session leaves nothing to do for. It named the answers it dealt with (`answered`, by id)
-// when it wrote its last line (`writtenAt`). Only where every answer that is new since it began is one of those, and nothing else
-// is new, are they its own; in any doubt the wake stays, and an answer starts a session of its own.
+// Follow the open asks even between the first and last reads of a pass. A connection can remove an unpressed
+// ask without leaving an answer. Only the corresponding decision can explain a disappearance.
+export function observeAnswers(seen, handover) {
+ const open = asks(handover), closed = new Set();
+ for (const [key, asked] of seen.asks) if (!open.has(key) || open.get(key) !== asked) closed.add(key);
+ seen.asks = open;
+ const wake = ownerWake(handover), advanced = wake && wake !== seen.wake;
+ seen.wake = wake;
+ for (const row of list(handover.decision_answers)) {
+  const key = answerKey(row);
+  if (seen.answers.has(key) || seen.fresh.has(key)) continue;
+  if (row.answer === 'withdrawn') { seen.ambiguous = true; continue; }
+  // The Business stamps the wake separately, advancing it past its previous value. For unequal times require
+  // the matching open decision to have closed on this read. Never credit a later poll to this same answer.
+  const matched = closed.delete(askKey(row, row.request_id ?? String(row.id)));
+  const at = Date.parse(row.at), delay = Date.parse(wake) - at;
+  const explains = advanced && (row.at === wake || (matched && delay >= 0 && delay <= 5000));
+  seen.fresh.set(key, { id: String(row.id), at, wake: explains ? wake : undefined });
+ }
+ if (closed.size || questions(handover).some(key => !seen.questions.has(key))) seen.ambiguous = true;
+}
+
+// Only the answers this session explicitly named, and only wakes already present by the time it wrote the line.
 export function answeredMeanwhile(pending, seen, handover, { answered, writtenAt }) {
  const wakes = pending.filter(row => row.reason === 'owner_answer');
  if (!wakes.length || !answered.length) return [];
- const now = handoverSeen(handover), fresh = list(handover.decision_answers).filter(row => !seen.answers.has(answerKey(row)));
- if (now.rest !== seen.rest || [...now.questions].some(row => !seen.questions.has(row))) return [];
- if (!fresh.every(row => answered.includes(String(row.id)) && Date.parse(row.at) <= writtenAt)) return [];
- return wakes.filter(({ at }) => fresh.some(row => Math.abs(Date.parse(at) - Date.parse(row.at)) <= atOnceMs));
+ observeAnswers(seen, handover);
+ const now = handoverSeen(handover);
+ if (seen.ambiguous || now.rest !== seen.rest) return [];
+ const dealt = new Set();
+ for (const [key, { id, at, wake }] of seen.fresh) {
+  if (!now.answers.has(key) || !answered.includes(id) || !(at <= writtenAt)) return [];
+  if (Date.parse(wake) <= writtenAt) dealt.add(wake);
+ }
+ return wakes.filter(row => dealt.has(row.at));
 }

@@ -12,7 +12,7 @@ import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
 import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
-import { answeredMeanwhile, handoverSeen, openNow } from './open-now.mjs';
+import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
@@ -425,7 +425,7 @@ async function run(file) {
       await settle(worker, handover);
       worker = undefined;
      }
-    }
+    } else if (worker?.kind === 'pass') observeAnswers(worker.seen, handover);
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;
