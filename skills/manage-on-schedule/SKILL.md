@@ -64,7 +64,8 @@ and the `page` where it is done, which gives it its button: one of the Business,
 dash.cloudflare.com. For a sign-in at any other provider give `access` instead: they say when it is done. What has stopped
 until then goes in `stands_still`: `drafts`, `answers`, `bookings`, `billing`, `publishing`, `setup` or `work`. When a tool
 lost an account they connected in it, `page` is the tool's address and `action` "Connect Zendesk again".
-`--withdraw '[{"action":…}]'` takes it back. If the account is lost again after that, use a new `action`, or no mail goes.
+`--withdraw '[{"action":…}]'` takes it back. If the account is lost again after that, ask with the same `action`.
+Never rename an ask to get another mail; taking it back and repeating it does not by itself bring one.
 Each session, reread what still stands under your name on their Today, asks and notes alike. When an answer makes an older ask
 needless, take the older one back in the same session; when what a note waited for is done, replace or clear the note.
 In `open_asks`, `not_counted` says who acts next on a row the owner does not count. `put_away_at`: they pressed Not now. That
