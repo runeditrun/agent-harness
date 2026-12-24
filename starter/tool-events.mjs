@@ -31,9 +31,9 @@ export function toolSources(apps, offers = new Map()) {
   try { if (new URL(row.address).protocol !== 'https:') return []; } catch { return []; }
   seen.add(row.app);
   const { app } = row, tool = listings[app], door = doors[tool], read = offers.get(app)?.read;
-  const own = door && { app, tool, key: app, ...door };
+  const own = door && { app, tool, key: app, ...door, ...tool === 'happytohelp' && { installation: row.installation_id } };
   if (!read) return own ? [own] : [];
-  if (door?.people) return [{ app, tool, key: app, ...outsideDoor(read, door.people) }];
+  if (door?.people) return [{ ...own, ...outsideDoor(read, door.people) }];
   const key = own ? `${app} outside` : app;
   return [...own ? [own] : [], { app, tool: key, key, ...outsideDoor(read, 'outside:' + key) }];
  });
@@ -117,7 +117,10 @@ async function customerMessages(call, open) {
  const rows = conversations.map(row => ({ id: row.needs_reply_message_id, ticket: row.id, at: row.waiting_since }));
  // The held list has a scope of its own. Where it is refused the tickets still count, and the receipt says why it was not read.
  let held = [], unread;
- if (held_mail?.held) try { held = await heldMail(await open('happytohelp.held_mail.list')); } catch (error) { unread = error.reason ?? 'held_mail:shape'; }
+ if (held_mail?.held) try { held = await heldMail(await open('happytohelp.held_mail.list')); } catch (error) {
+  if (error.reason === 'access:installation') throw error;
+  unread = error.reason ?? 'held_mail:shape';
+ }
  return { wrote: [...rows, ...held], unread, aside: !unread, reach: next_cursor ? conversations.at(-1).updated_at : -Infinity };
 }
 
@@ -179,7 +182,16 @@ async function access(source, business, cache, signal) {
 // One paired door, opened with the company's own short bearer: rpc(method, params) answers a JSON-RPC result and
 // call(name, args) a tool's structured content.
 export async function openDoor(source, business, cache, signal) {
- let door = await access(source, business, cache, signal);
+ // Keep a customer read on one installation, including cached access, later pages and renewals.
+ const connect = async installation => {
+  const entry = await access(source, business, cache, signal);
+  if (installation && entry.installation_id !== installation) {
+   cache.delete(held(source));
+   throw failed('access:installation');
+  }
+  return entry;
+ };
+ let door = await connect(source.installation);
  const rpc = async (method, params, name = method) => {
   // The seed doors are stateless MCP. A redirect must never receive the bearer.
   const send = () => fetch(door.url, {
@@ -193,7 +205,7 @@ export async function openDoor(source, business, cache, signal) {
   // once. So a bearer the door has already taken is replaced and the call sent once more; a fresh one refused is a refusal.
   if (response.status === 401 && door.kept) {
    cache.delete(held(source));
-   door = await access(source, business, cache, signal);
+   door = await connect(source.people === 'customers' && door.installation_id);
    response = await send();
   }
   if (response.ok) door.kept = true;
@@ -218,8 +230,13 @@ export async function openDoor(source, business, cache, signal) {
 async function readTool(source, business, cache, signal, state) {
  const { installation_id, call } = await openDoor(source, business, cache, signal);
  // A second list of the same tool, opened with its own scope.
- const open = async scope => (await openDoor({ ...source, scope }, business, cache, signal)).call;
+ const open = async scope => (await openDoor({ ...source, scope, installation: installation_id }, business, cache, signal)).call;
+ if (state?.installation && state.installation !== installation_id) state = undefined;
  const rows = await source.read(call, open, state).catch(error => { throw error.reason ? error : failed(`${source.tool}:shape`); });
+ if (source.people === 'customers') {
+  rows.installation = installation_id;
+  rows.feed = source.read !== customerMessages;
+ }
  return { installation_id, rows };
 }
 

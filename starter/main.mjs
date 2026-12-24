@@ -512,7 +512,8 @@ async function run(file) {
       if (stop.signal.aborted) break;
       if (peopleWaiting(events).some(({ tool }) => !looked.has(tool))) lookAt = Date.now() + toolPollMs;
       const readable = peopleWaiting(events, looked);
-      if (woken || peopleDue(readable, events.peopleAt)) people = woken ? peopleWaiting(events) : readable;
+      if (woken) people = peopleWaiting(events).filter(row => looked.has(row.tool) || row.tool !== 'happytohelp');
+      else if (peopleDue(readable, events.peopleAt)) people = readable;
      }
      const kept = people.length && !woken ? { at: next.nextWakeAt, words: (await nextSession(config.folder)).words } : undefined;
      if (people.length) reasons.push(peopleReason(people, kept?.at));

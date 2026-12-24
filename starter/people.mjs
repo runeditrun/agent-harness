@@ -17,19 +17,35 @@ const paced = row => !row.note && !speaks.has(row.kind);
 // id and time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer
 // who writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
 // Held mail joined a watch that may already have run: `heldSince` is the first read of that list, and what lay there then wakes nobody.
-export function queuePeople(events, { people, wrote, reach, unread, aside }) {
- const now = Date.now(), before = events[people];
+export function queuePeople(events, { people, wrote, reach, unread, aside, installation, feed }) {
+ const now = Date.now(), prior = events[people];
+ const previous = prior?.installation ?? prior?.waiting.find(row => row.installation)?.installation;
+ const before = previous && previous !== installation ? undefined : prior;
  const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
  const heldSince = before?.heldSince ?? (aside ? now - marginMs : undefined);
  const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
  const fresh = wrote.filter(({ id, at, held }) => at >= (held ? Math.max(oldest, heldSince) : oldest) && !Object.hasOwn(seen, id));
  for (const { id, at } of fresh) seen[id] = at;
  const waited = before?.waiting ?? [], listed = new Map(wrote.map(row => [row.id, row]));
- const waiting = waited.filter(row => listed.has(row.id) || (row.held ? unread
-  : row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket))).map(row => listed.has(row.id) ? { ...listed.get(row.id), from: row.from } : row);
+ const waiting = [];
+ for (const row of waited) {
+  const current = listed.get(row.id);
+  if (current) {
+   waiting.push({ ...current, from: row.from });
+   continue;
+  }
+  const beyond = row.at <= reach && !wrote.some(({ ticket }) => ticket === row.ticket);
+  // Conversations cannot settle a kept desk wait. The feed cannot settle held mail.
+  // Keep their place without waking or riding along until the right list confirms them.
+  if (people === 'customers') {
+   const unknown = row.held ? feed || unread : beyond || !feed && row.open?.tool === 'happytohelp.outside_desk.read';
+   if (unknown && row.at >= oldest) waiting.push({ ...row, unconfirmed: true });
+  } else if (beyond) waiting.push(row);
+ }
  if (before) for (const row of fresh) if (!row.held || before.heldSince !== undefined) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
- return before && heldSince === before.heldSince && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
-  ? events : { ...events, [people]: { since, heldSince, seen, waiting } };
+ return before && installation === before.installation && heldSince === before.heldSince
+  && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
+  ? events : { ...events, [people]: { installation, since, heldSince, seen, waiting } };
 }
 
 const own = { customers: 'happytohelp', inquiries: 'pane' }, prefix = 'outside:';
@@ -37,13 +53,14 @@ const places = events => Object.keys(events).flatMap(people => own[people] ? [{ 
  : people.startsWith(prefix) ? [{ tool: people.slice(prefix.length), people }] : []);
 // Everyone who waits, or only those in the tools named.
 export const peopleWaiting = (events, tools) => places(events).filter(({ tool }) => !tools || tools.has(tool))
- .flatMap(({ tool, people }) => events[people].waiting.map(row => ({ ...row, tool })));
+ .flatMap(({ tool, people }) => events[people].waiting.filter(row => !row.unconfirmed).map(row => ({ ...row, tool, installation: events[people].installation })));
 // The events without the people a session took. `alone` is when it started, if only they woke it: the hour above counts from there.
 export function peopleTaken(events, taken, alone) {
  if (!taken.length) return events;
+ const handled = (row, tool, installation) => taken.some(item => item.tool === tool && item.installation === installation && item.id === row.id);
  return { ...events, ...alone && taken.some(paced) && { peopleAt: alone },
   ...Object.fromEntries(places(events).map(({ tool, people }) => [people,
-   { ...events[people], waiting: events[people].waiting.filter(row => !taken.some(({ id, tool: from }) => id === row.id && from === tool)) }])) };
+   { ...events[people], waiting: events[people].waiting.filter(row => !handled(row, tool, events[people].installation)) }])) };
 }
 export function peopleDue(waiting, peopleAt = 0) {
  const now = Date.now(), act = waiting.filter(row => !row.note && (!paced(row) || now >= peopleAt + pacedMs));

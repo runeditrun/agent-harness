@@ -56,12 +56,15 @@ function row(event, tool) {
 }
 
 // Asks from a day before the oldest event still waiting, or the newest one known: a tool lists an event within a day of its time.
-export const outsideReader = tool => async (ask, open, state) => {
- const waiting = (state?.waiting ?? []).map(({ at }) => at), known = Object.values(state?.seen ?? {});
+export const outsideReader = (tool, people) => async (ask, open, state) => {
+ // Held mail never comes from this list, so its wait must not widen every look.
+ const waiting = (state?.waiting ?? []).filter(({ held }) => !held).map(({ at }) => at), known = Object.values(state?.seen ?? {});
  const oldest = Math.min(Date.now(), known.length ? Math.max(...known) : state?.since ?? Date.now(), ...waiting) - dayMs;
  const found = new Map();
  for (let since = new Date(oldest).toISOString(); ;) {
   const { events, more } = await ask(tool, { since }), before = found.size;
+  // Missing pagination evidence cannot clear a customer who may be on the next page.
+  if (people === 'customers' && (!Array.isArray(events) || typeof more !== 'boolean')) throw Object.assign(Error('Incomplete page.'), { reason: `${tool}:shape` });
   for (const event of events) found.set(event.id, row(event, tool));
   if (!more) break;
   if (found.size === before) throw Object.assign(Error('Pages did not advance.'), { reason: `${tool}:pages` });
@@ -72,4 +75,4 @@ export const outsideReader = tool => async (ask, open, state) => {
  return { wrote: [...found.values()].filter(({ at }) => at <= Date.now() + 60_000), reach: -Infinity,
   every: pollMs * Math.min(5, Math.max(1, found.size / 100)) };
 };
-export const outsideDoor = (read, people) => ({ scope, every: pollMs, read: outsideReader(read), people });
+export const outsideDoor = (read, people) => ({ scope, every: pollMs, read: outsideReader(read, people), people });
