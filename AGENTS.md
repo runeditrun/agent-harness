@@ -41,8 +41,11 @@ If it is not there yet, make the folder and run `git init` in it.
 
 - `company.md`: who pays, why they stay or leave, where the next customer comes from, what it costs to run.
 - `week.md`: this week's bets, each with its number and check date.
-- `numbers.md`: the company's numbers, each with its source and date. How the company's own app or site can report its
-  numbers to the Business: https://app.runeditrun.com/agents/business-tools.md#report-your-own-app-or-site.
+- `numbers.md` keeps each figure, source and date. For your own app or site, check Stop, policy and the existing
+  readings. If `rer business tools --json` lists `numbers.report`, use `rer business call numbers.report --args-file
+  FILE --json` for verified final UTC days no tool already covers, then read them back. Never handle a sender key
+  for this. If the call is missing, keep the figures here. Leave unknowns unknown.
+  See https://app.runeditrun.com/agents/business-tools.md#report-your-own-app-or-site.
 - `tools/<tool>.md`: how each tool runs today and its undo.
 - `skills/`: your own skills and tools.
 - `asks.md`: your open asks to the owner.
