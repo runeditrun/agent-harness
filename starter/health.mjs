@@ -32,8 +32,16 @@ function publicToolUrl(value) {
  } catch { return null; }
 }
 
+// A literal IP address needs no name lookup.
+export function literalAddress({ hostname }) {
+ const address = hostname.replace(/^\[|\]$/g, '');
+ return isIP(address) ? address : null;
+}
+
+// Null means the probe never got a public address for the name, including when lookup timed out.
 async function probe(url) {
  const signal = AbortSignal.timeout(5_000);
+ let found = Boolean(literalAddress(url));
  // Resolve inside the HTTP client's connection step and return only validated
  // addresses. The client never performs a second lookup or follows redirects.
  const healthy = await new Promise(resolve => {
@@ -43,6 +51,7 @@ async function probe(url) {
     lookup(host, { all: true, family: options.family }).then(rows => {
      const addresses = rows.filter(row => publicAddress(row.address));
      if (!addresses.length) return done(Error('No public address'));
+     found = true;
      if (options.all) return done(null, addresses);
      done(null, addresses[0].address, addresses[0].family);
     }, done);
@@ -51,7 +60,7 @@ async function probe(url) {
    resolve(response.statusCode >= 200 && response.statusCode < 400);
    response.destroy();
   });
-  req.on('error', () => resolve(false));
+  req.on('error', () => resolve(found ? false : null));
   req.end();
  });
  return healthy;
@@ -62,10 +71,14 @@ export async function watchTools(apps, check = probe) {
  for (const app of apps) {
   const url = publicToolUrl(app.reported?.address ?? app.address ?? app.open_url ?? app.app_url);
   if (!url) continue;
-  const literal = url.hostname.replace(/^\[|\]$/g, '');
-  if (isIP(literal) && !publicAddress(literal)) continue;
+  const address = literalAddress(url);
+  if (address && !publicAddress(address)) continue;
   urls.set(url.href, url);
   if (urls.size === 32) break;
  }
- return Object.fromEntries(await Promise.all([...urls].map(async ([key, url]) => [key, await check(url)])));
+ const looked = await Promise.all([...urls].map(async ([key, url]) => ({ key, url, healthy: await check(url) })));
+ // A name that is not found counts against its tool only where this computer found another tool's name in the same look. Where it
+ // found none, the fault may as well be this computer's (behind a proxy, say), so the health of those tools stays null: unknown.
+ const resolved = looked.some(({ url, healthy }) => healthy !== null && !literalAddress(url));
+ return Object.fromEntries(looked.map(({ key, healthy }) => [key, healthy ?? (resolved ? false : null)]));
 }

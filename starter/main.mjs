@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
-import { alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLookMs, standing, toldBefore } from './alerts.mjs';
+import { acknowledgedAlerts, alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLookMs, standing, toldBefore } from './alerts.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
@@ -520,8 +520,8 @@ async function run(file) {
      if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
      // Whatever starts it, a session is told everything that failed since the last one that worked.
      if (event || reasons.length) {
-      reasons.push(...alertNotes(events.alerts ?? [], previous?.alerts));
-      next.alerts = events.alerts ?? [];
+      next.alerts = acknowledgedAlerts(events.alerts ?? [], previous?.alerts);
+      reasons.push(...alertNotes(next.alerts, previous?.alerts));
      }
      if (stop.signal.aborted) break;
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).

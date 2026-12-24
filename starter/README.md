@@ -12,7 +12,10 @@ session until set-up is done, then starts the company's general manager (`skills
   session about to start;
 - when a tool's address does not answer (looked at every five minutes) or its agent door is closed, and it is still so at
   a second look at least a minute later, just before the session would start (`alerts.mjs`). What was over by then, and
-  every recovery, starts none: the wake line of the next session names it, with its times. A tool that failed three times
+  every recovery, starts none: the wake line of the next session names it, with its times. If this computer cannot find a
+  public address for any tool hostname, health is unknown for those tools. Tools reached by IP address are checked as
+  usual. If a check still finds no names at least ten minutes later, the manager gets one session to investigate whether
+  this computer or a tool domain is at fault. A shorter gap waits for the next session. A tool that failed three times
   in a day, each time over by the next look, starts one session that says so, at most once a day.
   `starter-events.json` keeps all of these under `alerts`;
 - when a person outside wrote and nobody has answered: a customer's message in HappyToHelp, mail HappyToHelp holds aside

@@ -9,15 +9,16 @@ import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
 
 // One company on the starter's fast clock (fixtures/fast-clock.mjs): Mango's address fails as `failures` says, and Uptime's and
-// Oncall's agent doors answer what `doors`, a function of the call and how often it was asked, says.
-async function company(t, failures, doors) {
+// Oncall's agent doors answer what `doors`, a function of the call and how often it was asked, says. `missing` are the names this
+// computer cannot look up, and when.
+async function company(t, failures, doors, missing = [], wakeIn = 86_400_000) {
  const root = await mkdtemp(join(tmpdir(), 'starter-alerts-'));
  const put = (name, value, mode = 0o600) => writeFile(join(root, name), typeof value === 'string' ? value : JSON.stringify(value), { mode });
  const read = name => readFile(join(root, name), 'utf8').catch(() => '');
  const handover = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
  const apps = [{ app: 'mango', address: 'https://mango.example/' }, ...doors ? ['uptime', 'oncall'].map(app => ({ app, address: `https://${app}.example/` })) : []];
- await put('starter-wakes.json', { ...nextWork(handover, [], null).next, nextWakeAt: new Date(Date.now() + 86_400_000).toISOString() });
- await put('mango', failures);
+ await put('starter-wakes.json', { ...nextWork(handover, [], null).next, nextWakeAt: new Date(Date.now() + wakeIn).toISOString() });
+ await put('mango', { failures, missing });
  await put('rer.mjs', `const [, , , , tool, , args] = process.argv;
  const seed = tool === 'app.access' && JSON.parse(args).seed;
  console.log(JSON.stringify(seed ? { seed, installation_id: seed + '-id', resource: 'https://' + seed + '.example/mcp', access_token: 'edge-token' }
@@ -66,4 +67,33 @@ test('an alert or a door’s refusal that is over at the second look starts no s
  assert.match(specialist, /Tool events woke.*"id":"incident-2"/);
  assert.doesNotMatch(specialist, /incident-1/);
  assert.match(manager, /refuses the company’s access, so its events wake nobody: oncall.*the agent door of oncall door_refused, seen .*, over by .*uptime shop check_down, seen .*, over by /);
+});
+
+test('a brief loss of every name leaves health unknown and starts no session, and one tool’s missing name still starts one', { timeout: 90_000 }, async t => {
+ // Two looks without names, one clear, then Oncall alone is missing through its second look.
+ const { until, alerts, sessions } = await company(t, [], '() => 404', ['*', '*', null, 'oncall.example', 'oncall.example']);
+ await until(async () => (await alerts()).length);
+ const [blind, ...failed] = await alerts();
+ assert.deepEqual([blind.state, blind.until, failed], ['unknown', undefined, []]);
+ await until(async () => (await alerts())[0].until);
+ assert.deepEqual([await sessions(), (await alerts()).length], [[], 1]);
+ await until(async () => (await alerts())[1]?.until);
+ await delay(2_000);
+ const [told, ...more] = await sessions();
+ assert.deepEqual(more, []);
+ const [gap, outage] = await alerts();
+ assert.equal(outage.state, 'failed');
+ assert.ok(told.includes('oncall.example') && told.includes(outage.since));
+ assert.ok(told.includes(gap.since) && told.includes(gap.until));
+ assert.doesNotMatch(told, /(mango|uptime)\.example/);
+});
+
+test('a single missing name that persists gets one investigation even if a scheduled session saw the first miss', { timeout: 90_000 }, async t => {
+ const { until, alerts, sessions } = await company(t, [], undefined, Array(5).fill('mango.example'), 120_000);
+ await until(async () => (await alerts())[0]?.until);
+ await delay(2_000);
+ const [gap, ...failures] = await alerts(), [scheduled, investigation, ...more] = await sessions();
+ assert.deepEqual([gap.state, failures, more], ['unknown', [], []]);
+ assert.ok(scheduled.includes(gap.since));
+ assert.ok(investigation.includes(gap.since) && investigation.includes(gap.recheckedAt));
 });
