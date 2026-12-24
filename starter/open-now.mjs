@@ -33,10 +33,13 @@ export function openNow(handover, now = Date.now()) {
 // one this pack does not know included, may be what a wake stands for.
 const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'sessions', 'requests', 'open_asks', 'stranded_needs',
  'decision_answers', 'decision_questions', 'number_reports', 'number_report_types', 'catalogue_receipt', 'instruction']);
+// What the owner said of an ask beside its own answer: Not now, or that it is done.
+const pressed = handover => list(handover.open_asks).filter(row => row.put_away_at || row.said_done_at)
+ .map(row => [row.class, row.reference, row.put_away_at, row.said_done_at]);
 const answerKey = row => `${row.id} ${row.at}`, atOnceMs = 5000;
 export function handoverSeen(handover) {
  const rest = Object.keys(handover).filter(key => !moving.has(key)).sort().map(key => [key, handover[key]]);
- return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set(list(handover.decision_questions).map(row => JSON.stringify(row))),
+ return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set([...list(handover.decision_questions), ...pressed(handover)].map(row => JSON.stringify(row))),
   rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
 }
 
