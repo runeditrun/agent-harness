@@ -4,7 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { urgentReason } from './urgent.mjs';
-import { catalogueRelease } from './wakes.mjs';
+import { catalogueRelease, cutReason } from './wakes.mjs';
 
 const exec = promisify(execFile);
 // Under launchd's 20 s exit timeout, so Stop or Disconnect ends the whole session before the service is killed.
@@ -228,11 +228,11 @@ export function runPass(config, reasons, event, also = [], open = '') {
  });
 }
 
-// A manager session for tool events, beside any other session under its own lock.
+// A manager session for tool events, or to go on with one that was cut (no events), beside any other session under its own lock.
 export function runBeside(config, events) {
  const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));
  return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--beside'], {
-  input: 'Tool events: ' + JSON.stringify(payload),
+  input: payload.length ? 'Tool events: ' + JSON.stringify(payload) : cutReason,
  });
 }
 

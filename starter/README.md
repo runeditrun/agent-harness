@@ -102,7 +102,9 @@ Start it with `node starter/main.mjs <settings.json>`; `rer join` installs it as
 company folder, this harness, `node`, `rer`, the Business origin, the agent connections (`agent`: Claude or Codex,
 each with its home and model). Sessions skip homes still at quota, pass over one nobody is signed in to, and
 go on with the next. When every connection is at quota, the starter starts nothing and says so once, with the time work
-starts again: in the setup session the limit cut short, or else in a `waiting` session of its own. When none with room
+starts again: in the setup session the limit cut short, or else in a `waiting` session of its own. A session cut in the
+middle leaves `passes/.cut-<seat>.json`; while that is there, the starter starts another that goes on from it as soon as a
+connection has room, also where what woke the first is over by then. When none with room
 is signed in it says that once too, in `agent-signed-out-<time>`. While that stands, and only then, the starter asks
 those agents every minute or so, without a model (`sign-in.mjs`), and finishes that session once a provider answers for
 the plan signed in to; work that waited starts at once. The agent's own word that somebody is signed in is not enough,

@@ -4,7 +4,8 @@ The caller holds its lock across all attempts. Only a refusal before work starts
 provider's usage limit moves it to the next connection, and a route's model or effort the connection refused moves it to
 that connection's own model (routes.py). A connection nobody is signed in to is passed over the same way, and tried
 again by every later session. A session its limit or an ended sign-in cut in the middle goes on at once on the next
-connection, told to read the cut attempt's log first; with no connection left, the next session is told. Specialists run
+connection, told to read the cut attempt's log first; with no connection left, the next session is told, and the
+starter starts it once one has room (main.mjs). Specialists run
 beside a manager, so a recorded reset is merged into the file's current contents under its own lock. RER_SESSION_MODE
 (manager) selects the route, and RER_SESSION_SEAT (manager or specialist) whose cut work a session goes on with.
 """

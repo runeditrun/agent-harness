@@ -158,6 +158,57 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  assert.ok(second.includes('Answer 8') && !second.includes('Answer 7 again') && third.includes('Answer 7 again'));
 });
 
+test('a session its plan’s limit cut off goes on by itself once the plan has room, though what woke it is over by then', { timeout: 60_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-goes-on-'));
+ const folder = join(root, 'company'), bin = join(root, 'bin'), settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ let service, exited;
+ t.after(async () => {
+  service?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(folder);
+ await mkdir(bin);
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [] };
+ const request = { id: '0d8f6c1e-3a52-4c7e-9b1a-2f4e5d6c7b8a', words: 'Set our time zone.', asked_at: new Date().toISOString(), state: 'open' };
+ await writeFile(join(folder, 'handover.json'), JSON.stringify({ ...baseline, requests: [request] }));
+ await writeFile(join(root, 'starter-wakes.json'), JSON.stringify(running(nextWork(baseline, {}, null).next)));
+ await writeFile(rer, `import { appendFileSync, readFileSync } from 'node:fs';
+if (process.argv[4] === 'read_handover') appendFileSync('polls', '.');
+process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
+`);
+ // The first session answers the request, so the Business no longer lists it, and meets the limit with work still to do. So does the second.
+ await writeFile(agent, String.raw`#!/usr/bin/env node
+const fs = require('node:fs');
+const prompt = fs.readFileSync(0, 'utf8'), resetsAt = Date.now() / 1000 + 2;
+fs.appendFileSync('sessions', JSON.stringify({ prompt, at: Date.now() / 1000, resetsAt }) + '\n');
+if (fs.readFileSync('sessions', 'utf8').trim().split('\n').length < 3) {
+ fs.writeFileSync('handover.new', JSON.stringify(${JSON.stringify(baseline)}));
+ fs.renameSync('handover.new', 'handover.json');
+ console.log(JSON.stringify({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Working' }] } }));
+ console.log(JSON.stringify({ type: 'result', is_error: true, num_turns: 46, usage: { output_tokens: 900 }, api_error_type: 'rate_limit_error', resetsAt, result: "You've hit your 5-hour limit" }));
+ process.exitCode = 1;
+}
+`, { mode: 0o755 });
+ await writeFile(settings, JSON.stringify({
+  folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
+ }), { mode: 0o600 });
+ service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+  fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+ exited = new Promise(resolve => service.once('close', resolve));
+ const sessions = async () => (await readFile(join(folder, 'sessions'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+ await until(async () => (await sessions()).length === 3, t.signal);
+ // It ended well: nothing is left to go on with.
+ const polls = async () => (await stat(join(folder, 'polls'))).size, ended = await polls();
+ await until(async () => await polls() >= ended + 10, t.signal);
+ const [first, second, third, ...more] = await sessions();
+ assert.deepEqual(more, []);
+ assert.ok(first.prompt.includes(request.id) && !second.prompt.includes(request.id));
+ // Each waited for the plan, and was told where the cut work is.
+ for (const [cut, on] of [[first, second], [second, third]]) assert.ok(on.at >= cut.resetsAt && /cut off in the middle.*-claude\.log/s.test(on.prompt));
+});
+
 test('the starter runs an owner request and nearby independent wakes once across polls and a restart', { timeout: 30_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-request-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');

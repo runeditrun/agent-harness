@@ -10,7 +10,7 @@ import { alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLoo
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
-import { nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
+import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
 import { answeredMeanwhile, handoverSeen, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
@@ -75,6 +75,10 @@ async function connectionsReadyAt(config) {
 }
 // When the first connection has room. Every one takes every session, Claude first (agent_pool.py, routes.py), so room on any is enough.
 const poolReadyAt = async config => Math.min(...(await connectionsReadyAt(config)).map(({ at }) => at));
+
+// What that seat's last session left when its plan's limit or an ended sign-in cut it in the middle (agent_pool.py). The file goes with
+// the first session that ends well, so until then it is work of its own: what woke the cut session may be over by now.
+const leftCut = (config, seat) => existsSync(join(config.folder, 'passes', `.cut-${seat}.json`));
 
 async function save(path, value) {
  const staged = path + '.' + randomUUID();
@@ -477,7 +481,7 @@ async function run(file) {
       if (stop.signal.aborted) break;
       toolEvents = stood();
      }
-     if (toolEvents.length) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
+     if (toolEvents.length || (!setup && !beside && leftCut(config, 'specialist'))) beside = begin('beside', runBeside(config, toolEvents), { toolEvents });
      if (worker) continue;
      // A finished setup can already be in the Business when a starter restarts before saving its local snapshot.
      const firstManagement = previous?.firstManagementPending || (!previous && !setup);
@@ -494,6 +498,7 @@ async function run(file) {
      if (stop.signal.aborted) break;
      const { reasons, next } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
+     if (!setup && leftCut(config, 'manager')) reasons.push(cutReason);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
      const [event] = pending;
      // People outside wake the manager too, and ride on any session about to start. Look again first, in every tool they come to:

@@ -13,6 +13,7 @@ export const catalogueRelease = 'A tool’s published release changed';
 export const chosenReason = 'The time you chose for your next session';
 export const unsetReason = 'No time is set for your next session: choose the work, and the next time';
 export const firstReason = 'First session on this harness: read the role and the record, and choose the work';
+export const cutReason = 'Your last session was cut off in the middle: go on with what it left';
 const requestId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function queueWake(events, reason, at, cursor = reason) {
