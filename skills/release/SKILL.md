@@ -18,17 +18,34 @@ In the sitting, `python3 -I pack/skills/manage-on-schedule/release-watch.py . --
 of the tools the company watches. Go straight to the newest of each. `release-watch.py . --verify-release OWNER/NAME TAG`
 checks any release yourself (its signed notice and proof runs).
 
-Before you deploy, write a restore point in the tool's page: the Worker version now serving, a D1 Time Travel bookmark
-(`wrangler d1 time-travel info <database> --json` under the grant), and the undo, `rer deploy --put-back <version>`. The
-bookmark is the backup an update needs, and taking it stops nothing. Do not copy the database out (a D1 export) for an
-update as well: while Cloudflare copies it, the tool answers nobody, customers included. If
-a release asks for writers to pause, pause them briefly inside the deploy: check that nothing is in flight, set the
-Worker's cron schedules to `[]`, deploy in place, then put the schedules back exactly as you read them, on failure too.
-Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pair and verify), then run
-`app.verify_owner` and check the tool from outside.
+**Before changing anything**, start from the version actually serving. Follow the signed release's
+`RELEASE.json` (`agentUpdateInstructions`) and hosted upgrade and recovery notes over the whole jump, in order.
+“No migration” may cover only the last step. Check what your grants, policy and installed launcher
+(`command -v rer`, `rer --version`) allow. Write the serving Worker version ID and recovery plan in the tool's
+page. Say if only a forward fix can restore service. If a requirement conflicts or you lack a prerequisite
+or a safe path, hold now and report what's missing and who can clear it.
 
-End each tool with `release-watch.py . --finish-release TOOL TAG COMMIT`. Hold a release only when it fails to install
-or run: `--hold-release TOOL TAG COMMIT <UTC recheck>`, naming the failure.
+- **Backup.** Unless more is required, just record a D1 Time Travel bookmark there immediately before deploy
+  (`wrangler d1 time-travel info <database> --json` under the grant). It stops nothing but expires and covers D1 alone.
+  Restoring it loses later writes. It cannot replace a required copy. If the release calls for a copy before the
+  pause and a backup with writers frozen, take both. Allow for downtime during an export. Check coverage of other
+  stores, files, identity, settings, keys and erasure records.
+  Keep backups private outside the record and secrets in place.
+- **Pause.** Where required, settle decisions with the owner, save and pause schedules, isolate incoming calls,
+  agents, queues, retries and deliveries, drain work and freeze writers. Check unknown outcomes without replay.
+  The deploy can restart cron. Keep work stopped through the switch and checks.
+- **Undo.** Keep `.rer/deploy` privately before and after. Follow the signed undo steps, including any fresh pause
+  and backup. Use `rer deploy --put-back VERSION_ID` only for the recorded previous Worker on the same stores,
+  where the release allows it and rer can verify migrations, bindings, settings and secret inheritance.
+  A health check on frozen stores allows no work. If refused or uncertain, preserve the serving Worker, records
+  and backups and report it. Never force a switch or rewind data.
+
+Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pair and verify), then run
+`app.verify_owner` and check the tool from outside. Even on failure, wait for the signed checks and any required
+owner decisions before restoring the exact schedules and resuming work. Keep existing stops and holds.
+
+End each tool with `release-watch.py . --finish-release TOOL TAG COMMIT`. For a missing prerequisite, unsafe recovery
+or a failure to install or run, use `--hold-release TOOL TAG COMMIT <UTC recheck>` instead, naming the failure.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between
