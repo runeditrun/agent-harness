@@ -51,6 +51,11 @@ tools --json` describes every call, its fields and limits.
 `words` is what they read first and `action` is the yes button, beside a No. Ask so that yes to the question is that button
 and no is the No: "Shall I refund Ann $38?" with "Refund $38", never with "Keep the refusal". Give `options` only for a real
 third way, not for the yes or the no again.
+What cannot wait for their next look (a customer stopped now, safety, money, a deadline today) is an ask of its own, filed the
+moment you see it and before your other work. `words` says what it is, by when, and what happens otherwise. Judge by what is
+at stake, not by a message that shouts. A new ask is mailed to them within minutes, about a quarter of an hour if another
+mail just went; an `account.post` line never is. The mail does not say that it is urgent and no phone rings, so do meanwhile
+whatever you may do yourself.
 An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `action` and the
 `page` where it is done, which gives it its button: one of the Business, of a tool you reported or of dash.cloudflare.com. For
 a sign-in at any other provider give `access` instead: they say when it is done. `--withdraw '[{"action":…}]'` takes it back.
