@@ -84,7 +84,8 @@ subdomains), `paths` and `literals` (names matched inside a path or an address, 
 Set `releaseIntake` to `immediate` for a company that tries releases first to also wake on verified releases
 (`release-watch.py`, which checks the publisher's signed notice and its proof runs) and on publisher `release-answer`
 lines matching held releases. A release the watcher dispatches is taken only on a current launcher, checked under the
-pass lock.
+pass lock. A changed catalogue listing wakes a session too, unless every changed row is a newer version that a session
+already finished or holds at that revision (`passes/release-dispositions.json`).
 
 Setup and every other session share the pass lock, `passes/.lock`. Setup holds it as a link to `passes/.lock-setup`, and
 its holders keep an exclusive flock on `passes/.lock-owner`: the starter, and the setup group's leader, which ends what

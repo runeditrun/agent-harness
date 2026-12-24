@@ -496,7 +496,8 @@ async function run(file) {
      const doors = sources.filter(({ key }) => stands.some(({ id }) => id === doorOf(key)));
      if (doors.length) await watch(doors);
      if (stop.signal.aborted) break;
-     const { reasons, next } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases);
+     const dispositions = immediateReleases && await read(join(config.folder, 'passes', 'release-dispositions.json')) || {};
+     const { reasons, next } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases, dispositions);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      if (!setup && leftCut(config, 'manager')) reasons.push(cutReason);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
@@ -541,7 +542,7 @@ async function run(file) {
       }
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;
-      worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases } });
+      worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases, listed: next.listed } });
      } else if (event || reasons.length) {
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];

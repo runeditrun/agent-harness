@@ -23,6 +23,15 @@ test('due owner work and a changed release each wake a session once across resta
  const stored = { ...JSON.parse(JSON.stringify(woke.next)), nextWakeAt: iso(now + 7_200_000) };
  assert.deepEqual(nextWork(changed, [], stored, now + 60_000).reasons, []);
  assert.deepEqual(nextWork(changed, [], { ...stored, paused: true }, now + 60_000).reasons, ['Business resumed']);
+ // A listed release that a session already finished or holds wakes nothing; one at another revision, a step back to an
+ // earlier version and one nobody decided on do.
+ const list = (version, source_revision) => ({ ...handover, wanted: [{ ...handover.wanted[0], repository: 'https://github.com/just-every/run-uptime', version, source_revision }] });
+ const releaseWoke = (body, retry_at) => nextWork(body, [], stored, now + 60_000, false, true, retry_at === undefined ? {} : {
+  'status:just-every/run-uptime:v1.2.0': { commit: 'three', retry_at }, 'status:just-every/run-uptime:v1.0.0': { commit: 'one', retry_at } }).reasons.length === 1;
+ assert.deepEqual([
+  releaseWoke(list('1.2.0', 'three'), null), releaseWoke(list('1.2.0', 'three'), '2026-12-31T00:00:00Z'),
+  releaseWoke(list('1.2.0', 'three')), releaseWoke(list('1.2.0', 'four'), null), releaseWoke(list('1.0.0', 'one'), null),
+ ], [false, false, true, true, true]);
  // The chosen time wakes it, and keeps waking it until a session succeeds and moves it.
  const due = nextWork(changed, [], stored, now + 7_200_000);
  assert.deepEqual(due.reasons, [chosenReason]);

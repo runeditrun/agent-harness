@@ -94,10 +94,25 @@ export function queueRerVersion(version, events) {
  return { ...events, rer: version, pending };
 }
 
+// Whether a session already decided on the release a row lists: passes/release-dispositions.json holds it at this revision
+// (release_state.py names the key), finished or held. The catalogue can list a release long after that. release-watch.py
+// wakes the manager when a hold's time comes, and queueReleaseAnswers above when its publisher answers it.
+function decided({ listing, repository, version, source_revision }, dispositions) {
+ const name = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(repository ?? '')?.[1].toLowerCase();
+ return dispositions[`${listing}:${name}:v${version}`]?.commit === source_revision;
+}
+// Only a plain step up counts: a catalogue that goes back to an earlier version lists one that is no longer installed.
+function newer(version, before) {
+ const [a, b] = [version, before].map(value => /^(\d+)\.(\d+)\.(\d+)$/.exec(value)?.slice(1).map(Number));
+ const at = a && b ? a.findIndex((part, index) => part !== b[index]) : -1;
+ return at >= 0 && a[at] > b[at];
+}
+
 // What is due for the company's manager: a session when something changed (reasons lists each change once; an unchanged
 // input never wakes again), or when the time the manager chose for its next session has come (nextWakeAt, main.mjs). A
 // company new to this loop, or a snapshot on it with no chosen time, has one due at once. `alerts` is what fails (alerts.mjs).
-export function nextWork(handover, alerts, previous, now = Date.now(), releasePending = false, immediateReleases = false) {
+export function nextWork(handover, alerts, previous, now = Date.now(), releasePending = false, immediateReleases = false,
+ dispositions = {}) {
  const wake = [...new Set(list(handover.wake)
   .filter(entry => typeof entry?.reason === 'string' && !eventKinds.has(entry.reason) && entry.reason.length <= 500 && typeof entry.at === 'string'
    && Number.isFinite(Date.parse(entry.at)) && Date.parse(entry.at) <= now)
@@ -106,8 +121,15 @@ export function nextWork(handover, alerts, previous, now = Date.now(), releasePe
   .map(entry => fingerprint([entry.reason, Date.parse(entry.at)])))];
  const access = fingerprint(list(handover.hand_off).map(row => [row.grant_id, row.state]).sort());
  const wanted = list(handover.wanted);
- const releases = fingerprint(wanted.filter(row => row?.listing && row.version && row.source_revision)
-  .map(row => [row.listing, row.version, row.source_revision]).sort());
+ const published = wanted.filter(row => row?.listing && row.version && row.source_revision);
+ const releases = fingerprint(published.map(row => [row.listing, row.version, row.source_revision]).sort());
+ // Beside the digest, each listed release by its tool, so a change names its tool. A snapshot without it cannot tell.
+ const listed = Object.fromEntries(published.map(row => [row.listing, [row.version, row.source_revision]]));
+ const undecided = published.some(row => {
+  const [version, revision] = previous?.listed?.[row.listing] ?? [];
+  if (version === row.version && revision === row.source_revision) return false;
+  return !(newer(row.version, version) && decided(row, dispositions));
+ });
  // Keep the installed digest comparable across upgrades. A proposal can also change wanted without a new_work signal.
  // Bind each outside choice to its own purpose and predecessor, even when two projects trade places.
  const choices = fingerprint(wanted.map(({ listing, reason, replaces }) => fingerprint([listing, reason, replaces])).sort());
@@ -137,12 +159,12 @@ export function nextWork(handover, alerts, previous, now = Date.now(), releasePe
   || (priorMoves && moves !== priorMoves))
   reasons.push('The Business’s tool choices changed');
  if (previous?.direction !== undefined && direction !== previous.direction) reasons.push('The owner’s standing direction changed: read standing_direction in read_handover and follow it from now');
- if (immediateReleases && previous && releases !== previous.releases && !releasePending) reasons.push(catalogueRelease);
+ if (immediateReleases && previous && releases !== previous.releases && undecided && !releasePending) reasons.push(catalogueRelease);
  reasons.push(...alertReasons(list(alerts), previous?.alerts, now));
  if (previous && !current) reasons.push(firstReason);
  else if (previous && !Number.isFinite(chosenAt)) reasons.push(unsetReason);
  else if (previous && now >= nextAt) reasons.push(chosenReason);
- return { reasons, next: { loop, wake, access, releases, choices, ...details, direction,
+ return { reasons, next: { loop, wake, access, releases, listed, choices, ...details, direction,
   // What the last session that worked was told; a session that starts is told the rest (main.mjs).
   alerts: list(previous?.alerts),
   // Only a session that succeeds moves it, to the time it chose (main.mjs).
