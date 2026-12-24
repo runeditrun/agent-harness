@@ -12,6 +12,7 @@
 Everything else is allowed. Every refusal says what to do instead. It reads explicit inputs and is not a sandbox."""
 
 from datetime import datetime, timezone
+import errno
 import hashlib
 import json
 import os
@@ -20,6 +21,7 @@ import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from urllib.parse import urlsplit
 
 PACK = Path(__file__).resolve().parents[2]
@@ -90,6 +92,21 @@ RELAY_CALL = re.compile(r"(?i)read[_-]?relay")
 
 def inside(path, root):
     return path == root or root in path.parents
+
+
+def impossible_sibling(sibling):
+    """A long argument can be prose. The folder lookup itself must fail, independently of its markers."""
+    try:
+        sibling.lstat()
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG:
+            raise
+        # The whole path might be too long. A real macOS name can also have a longer decomposed
+        # spelling. Count base characters in its composed form, never bytes or the marker path.
+        name = unicodedata.normalize("NFC", sibling.name)
+        bases = sum(not unicodedata.category(c).startswith("M") for c in name)
+        return 0 < os.pathconf(sibling.parent, "PC_NAME_MAX") < bases
+    return False
 
 
 def masked(value):
@@ -440,7 +457,15 @@ class Guard:
         parent = self.company.parent
         if inside(path, parent) and path != parent:
             sibling = parent / path.relative_to(parent).parts[0]
-            if any((sibling / name).exists() for name in ("handover.json", "pass-policy.json", ".rer-home/business")):
+            for name in ("handover.json", "pass-policy.json", ".rer-home/business"):
+                try:
+                    (sibling / name).stat()
+                except (FileNotFoundError, NotADirectoryError):
+                    continue
+                except OSError as error:
+                    if error.errno == errno.ENAMETOOLONG and impossible_sibling(sibling):
+                        return None
+                    raise
                 return OTHER_COMPANY
         return None
 

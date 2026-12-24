@@ -67,6 +67,8 @@ class Guard(unittest.TestCase):
             # Prose naming `at` or `kill` inside quotes is not a command.
             "sed -i '' -e 's/as running (at v0.4.93)/as running (at v0.4.94)/' work/tools.md",
             "rer business call session.report --session m --state working --words 'Stopped (kill not needed); at 5pm'",
+            # After git, either cd might fail. The guard tries this long argument from the company's parent too.
+            "git status\ncd work\ncd ..\nprintf '%s' '" + "a short note " * 25 + "/end'",
             # A relay key names a relay source, not the company's own work folder of that name.
             "ls work/oldhelp && grep -rnE 'work/oldhelp/|inbox' work/oldhelp/ | head",
             f"cat {self.company}/work/oldhelp/README.md",
