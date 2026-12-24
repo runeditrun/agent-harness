@@ -11,14 +11,16 @@ description: The mechanics of a scheduled session - reports, the owner's request
 session; where no starter runs, close it yourself with `finished` or `stopped`.
 
 **Where a session starts.** From what woke it, what your prompt says is open, and the company's notes. Act on those, and read
-further where they leave something open. The forms on this page are the Business's own, so they need no looking up.
+further where they leave something open.
 
-**The owner's words.** Your prompt has their `standing_direction`, `requests`, `decision_questions` and `decision_answers`;
-without them there, `read_handover` gives them. Do what a request asks and answer it: `rer business call request.reply
+**The owner's words.** Start with `standing_direction`, `requests`, `decision_questions` and `decision_answers` in your prompt.
+If missing, run `rer business call read_handover --json`. After a long wait, have the command return before a
+consequential act. Read the handover again, end on Stop and reconsider the act against current direction, requests and answers.
+Do what a request asks and answer it: `rer business call request.reply
 --args-file <file>` with `{"request_id":"…","session":"<pass id>","state":"done","words":"…"}`, or `declined` with why;
 `working` with up to 200 characters first where it takes more than a minute. A question on a card is answered with
-`decision.reply`. Their yes or their words answer that one item: do it once, as they meant it. Keep what you need of them in
-the record.
+`decision.reply`. Match `decision_answers` by card id and `request_id`. Follow a written direction as text. Never infer
+approval or an option id from prose. Act once on the answer within policy. Keep what you need of them in the record.
 
 **People who wrote.** A wake gives ids, never what they are about. Read everything that waits before you answer any of it,
 and act in this order: a request to stop or be deleted (in every tool that writes to that person or holds them), then the
@@ -54,10 +56,21 @@ except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or 
 "class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask on their Today;
 `--withdraw '[{"class":…,"request_id":…}]'` takes one back, and `decision.inventory` lists what is open. `rer business
 tools --json` describes every call, its fields and limits.
-For an ordinary decision, ask in `words` whether to do `action`. Yes approves that action, No declines it and silence
-approves nothing. In `default`, recommend that exact action and say why in one plain sentence that stands alone in a
-list, like “Refund Ann $38, because she paid twice.” Say in `because` why this needs the owner. Use `options` only for
-real alternatives, never to repeat Yes or No. Act on an option only when the owner selects it.
+
+**New ordinary decisions only.** Ask in `words` whether to do `action`. Yes approves that action and No declines it.
+Offer `options` only for real alternatives. For `request.clarification`, first reply `working`, keep that request
+working and offer two to six choices under its `request_id` instead of Yes. In `default`, give the exact effect of
+Yes or the recommended option's label and why in one standalone sentence (up to 240 UTF-16 units), like
+“Refund Ann $38, because she paid twice.” Say in `because` why this needs the owner.
+
+In `rer business tools --json`, find `session.report` in `tools`. Only if its schema lists
+`inputSchema.properties.need.properties.recommendation`, add `need.recommendation` to the new ask.
+Without options use `{"answer":"yes"}`. With options use `{"answer":"selected","option_id":"credit"}`, substituting
+the exact id you recommend. If support is unclear or absent, omit the field and keep the sentence. Leave policy,
+cutover, GitHub access, site code, company reviews, owner steps and tool holds in their own forms.
+Never restate, replace or replay existing asks. Suggestions and silence approve nothing. Act on an option only
+when the owner's answer is `selected`, using `selected.id`.
+
 What cannot wait for their next look (a customer stopped now, money or safety at risk now, a deadline that ends today): put it
 right yourself if you may. If not, say so once, before your other work, with `need` `{"kind":"cannot_wait","about":"customer",
 "request_id":"zendesk-465","words":"…","because":"…","where":"Zendesk, ticket 465"}`. `about` is `customer`, `money`, `safety`

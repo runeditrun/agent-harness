@@ -52,5 +52,5 @@ Tell the owner what moved and what you did, on each day you worked. Ask only for
 want to make themselves, such as a price, an offer or a new promise to customers: once, in full. A
 promise the company already makes that is not true is yours to correct or take down, at once; tell the owner after.
 Where the company's records answer a question, act on that and tell them after. Bring them proposals for new revenue,
-offers and channels. For an ordinary Yes or No, write `need.default` as one plain sentence that stands alone in a list.
-Recommend exactly what you will do on Yes (`need.action`) and say why.
+offers and channels. For a new ordinary decision, write `need.default` as one plain sentence that stands alone in a list.
+Recommend exactly what you will do on Yes (`need.action`) or name the option you recommend, and say why.
