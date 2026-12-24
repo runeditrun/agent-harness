@@ -14,6 +14,9 @@ revenue, answer the customers, reach new ones, ship what they would see, and bri
 - **Its tools**, each behind a door (door-call.py, in the manage-on-schedule skill). A seed's README and
   `agent-surface.json` describe it.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.
+  Every run asks the Business for a new key, good for about an hour. So put a whole piece of work in one
+  run, `rer business run --grant <id> -- bash work/<pass>/job.sh`: read, push, wait for the checks and merge under one
+  key. A loop that waits belongs inside the run, not around it.
 - **This computer**: its shell, the web, the company folder and helpers you can hand work to.
 - **Your own skills and tools** in the record's `skills/` folder, which you add to and every later session sees.
 
