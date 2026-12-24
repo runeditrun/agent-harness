@@ -82,7 +82,8 @@ where the kind ends: how-to answers sent unchanged say nothing about refunds or 
 yes at the first send, and that one can be wider than the kind. HappyToHelp's covers every ordinary reply that decides
 nothing about money. Say that in your ask, then keep to the kind yourself and put every other reply before them with
 `ask_owner`. Where the policy asks each time, say that only they can change it there. An owner who said that nothing goes
-out without them, or not yet, has already answered: do not ask, and keep the drafts ready.
+out without them hears this offer once too, with the same record: a no ends it, a yes lasts. An owner who said not yet, or
+that they will switch sending on themselves, has already answered: do not ask, and keep the drafts ready.
 
 **Your work folder.** Make `work/<pass id>/` in the company folder and keep this session's files there: it is writable;
 `/tmp` may not be. In a shell function that changes folder, use absolute paths afterwards.
