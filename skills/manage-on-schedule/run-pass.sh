@@ -58,8 +58,10 @@ except (OSError, ValueError):
     sys.exit(1)
 PY
 }
-if ! mkdir "$lock" 2>/dev/null; then
-  [ -d "$lock" ] || refuse "cannot acquire the pass lock"
+if ! denied=$(LC_ALL=C mkdir "$lock" 2>&1); then
+  # Its holder can let go before this next look. That lock was busy, not broken, and the starter tries again at its next poll;
+  # a refusal would read as a failed session and hold the wake back five minutes.
+  [ -d "$lock" ] || { [[ $denied == *'File exists'* ]] && [ ! -e "$lock" ] && [ ! -L "$lock" ]; } || refuse "cannot acquire the pass lock"
   if holder take; then
     echo "$(date -u +%FT%TZ) took over the lock of a session that ended without its runner" >> passes/skipped.log
   else
