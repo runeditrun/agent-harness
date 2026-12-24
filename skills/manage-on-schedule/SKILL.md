@@ -29,13 +29,15 @@ A wake can also name people who signed up, booked or paid, with the read that sh
 tool it touches: their place, their time, their welcome, their bill. One it says a tool has dealt with itself needs an answer
 only if your other tools must follow, as with a stop.
 
-**Doors.** `python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list|call <name>|rpc <method> --scopes
-<scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;
-the door applies the policy. `list` gives each call's form; keep the calls that worked, with their scopes, in the tool's page, and a
-later session needs no list. What you read of an answer is said once, as `structuredContent`; a script, a pipe or a file
-gets it whole. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
-and exits 3, or says what is left for you to do. Do not make that call again. Today opens the tool for them: never make or
-send a sign-in link for it. If they say a tool cannot tell who they are, update the tool.
+**Doors.** From the company folder: `door() { python3 -I pack/skills/manage-on-schedule/door-call.py "$@"; }`, then
+`door <tool> list|call <name>|rpc <method> --scopes <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in
+`installations.list`. Define `door` in each shell command that uses it. Do not keep the command, or an option with its value,
+in a variable: zsh takes `$D` as one word and fails. It fetches the access itself; the door applies the policy. `list` gives
+each call's form; keep the calls that worked, with their scopes, in the tool's page, and a later session needs no list. What
+you read of an answer is said once, as `structuredContent`; a script, a pipe or a file gets it whole. A call the door holds
+for the owner's yes is not refused: door-call.py puts it on their Today and exits 3, or says what is left for you to do. Do
+not make that call again. Today opens the tool for them: never make or send a sign-in link for it. If they say a tool cannot
+tell who they are, update the tool.
 
 **Telling the owner.** Your day reaches them as one brief at the top of their Today. Your first session on each UTC date posts
 it, in one call: `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
