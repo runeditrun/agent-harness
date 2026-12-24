@@ -104,8 +104,10 @@ class HeldCall(unittest.TestCase):
         done, said = self.publish(RER_SESSION="manager-1")
         self.assertEqual(done.returncode, 3)
         self.assertNotIn("session.report", [tool for tool, _ in said])
-        for words in ("HELD, not refused", "did not go through", "This approval is over.", APPROVAL["url"]):
+        for words in ("HELD, not refused", "did not go through", "This approval is over."):
             self.assertIn(words, done.stderr)
+        left = done.stderr.splitlines()[-1]
+        self.assertEqual(json.loads(left[left.index(": {") + 2:]), {**READ, **APPROVAL}, "what is left to pass on")
         self.assertNotIn("stands on the owner's Today", done.stderr)
 
 

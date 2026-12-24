@@ -150,9 +150,10 @@ def put_on_today(waiting, options, params, door, token):
     approval = waiting['approval']
     print(f"door-call: HELD, not refused. This call waits for a yes (approval {approval['id']}). Do not make it again.",
           file=sys.stderr)
-    need = None
+    asked = need = None
     try:
-        found = business('native_approval.reference', ask(waiting, params, door, token))
+        asked = ask(waiting, params, door, token)
+        found = business('native_approval.reference', asked)
         need = found['need']
         session = options.session or os.environ.get('RER_SESSION') or next(
             (row['session'] for row in business('read_handover', {})['sessions'] if row['state'] in ('started', 'working')), None)
@@ -166,9 +167,16 @@ def put_on_today(waiting, options, params, door, token):
     except (Refused, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         words = str(error) if isinstance(error, Refused) else f'an answer that could not be used ({type(error).__name__})'
         print(f"door-call: putting it on the owner's Today did not go through: {words}", file=sys.stderr)
-        print('door-call: the call still waits. '
-              + (f'Pass this need, unchanged, to session.report under your own session, state working: {json.dumps(need)}' if need
-                 else f"Tell the owner that they can answer it at {approval.get('url')}"), file=sys.stderr)
+        report = 'session.report under your own session, state working'
+        if need:
+            left = f'pass this need, unchanged, to {report}: {json.dumps(need)}'
+        elif asked:
+            left = ('unless that says the approval is over, do any step it names, then pass these arguments, unchanged, to '
+                    f'native_approval.reference, and the need it returns to {report}: {json.dumps(asked)}')
+        else:
+            left = (f"if the owner must answer this one, ask them with {report}: a need of kind company_review, its page the tool's "
+                    'address in installations.list, its rule why the tool holds the call, its because where in the tool it waits')
+        print(f'door-call: {left}', file=sys.stderr)
         return
     print(f"door-call: it stands on the owner's Today now, reported in session {session}"
           + (', with its exact words' if found.get('quote') else '') + (f", until {found['act_by']}" if found.get('act_by') else '')
