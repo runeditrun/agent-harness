@@ -33,7 +33,8 @@ only if your other tools must follow, as with a stop.
 <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in `installations.list`. It fetches the access itself;
 the door applies the policy. `list` gives each call's form; keep the calls that worked, with their scopes, in the tool's page, and a
 later session needs no list. A call the door holds for the owner's yes is not refused: door-call.py puts it on their Today
-and exits 3, or says what is left for you to do. Do not make that call again.
+and exits 3, or says what is left for you to do. Do not make that call again. Today opens the tool for them: never make or
+send a sign-in link for it. If they say a tool cannot tell who they are, update the tool.
 
 **Telling the owner.** Your day reaches them as one brief at the top of their Today. Your first session on each UTC date posts
 it, in one call: `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
@@ -51,19 +52,24 @@ tools --json` describes every call, its fields and limits.
 `words` is what they read first and `action` is the yes button, beside a No. Ask so that yes to the question is that button
 and no is the No: "Shall I refund Ann $38?" with "Refund $38", never with "Keep the refusal". Give `options` only for a real
 third way, not for the yes or the no again.
-What cannot wait for their next look (a customer stopped now, safety, money, a deadline today) is an ask of its own, filed the
-moment you see it and before your other work. `words` says what it is, by when, and what happens otherwise. Judge by what is
-at stake, not by a message that shouts. A new ask is mailed to them within minutes, about a quarter of an hour if another
-mail just went; an `account.post` line never is. The mail does not say that it is urgent and no phone rings, so do meanwhile
-whatever you may do yourself.
-An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `action` and the
-`page` where it is done, which gives it its button: one of the Business, of a tool you reported or of dash.cloudflare.com. For
-a sign-in at any other provider give `access` instead: they say when it is done. `--withdraw '[{"action":…}]'` takes it back.
+What cannot wait for their next look (a customer stopped now, money or safety at risk now, a deadline that ends today): put it
+right yourself if you may. If not, say so once, before your other work, with `need` `{"kind":"cannot_wait","about":"customer",
+"request_id":"zendesk-465","words":"…","because":"…","where":"Zendesk, ticket 465"}`. `about` is `customer`, `money`, `safety`
+or `deadline`; `because` is what stops or is lost if it waits. Judge by that, not by a message that shouts. It has no yes
+button: file a yes you need as its own `decision` first. The answer's `cannot_wait` says what reached them; at `today_only` no
+mail goes. Once it is over: `--withdraw '[{"class":"cannot_wait","request_id":"zendesk-465"}]'`.
+Every other ask waits its turn on Today: do not count on a mail for it, or promise one.
+An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `because`, `action`
+and the `page` where it is done, which gives it its button: one of the Business, of a tool you reported or of
+dash.cloudflare.com. For a sign-in at any other provider give `access` instead: they say when it is done. What has stopped
+until then goes in `stands_still`: `drafts`, `answers`, `bookings`, `billing`, `publishing`, `setup` or `work`. When a tool
+lost an account they connected in it, `page` is the tool's address and `action` "Connect Zendesk again".
+`--withdraw '[{"action":…}]'` takes it back. If the account is lost again after that, use a new `action`, or no mail goes.
 Each session, reread what still stands under your name on their Today, asks and notes alike. When an answer makes an older ask
 needless, take the older one back in the same session; when what a note waited for is done, replace or clear the note.
 In `open_asks`, `not_counted` says who acts next on a row the owner does not count. `put_away_at`: they pressed Not now. That
 is not a No and approves nothing: go on without it, and do not ask it again in other words. `said_done_at`: they say it is
-done. Check it now, then take the ask back or say what is missing.
+done. Check it now. If it is, take the ask back; if not, ask again with the same `action`, saying what is missing.
 A needless ask for a read key goes with `--withdraw '[{"class":"read_keys","request_id":"read-keys/<name>"}]'`, its `reference`
 there. A key they saved answers `not_open` and is untouched.
 

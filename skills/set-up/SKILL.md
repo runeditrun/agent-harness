@@ -25,8 +25,8 @@ must keep running starts in its own session:
 **No hosting yet.** When `hand_off` in the handover is empty and `hosting` is not `managed`, the owner has still to
 connect a Cloudflare account, and only they can. Prepare each tool as far as it goes here, then put that one step on
 their Today, naming the tools that wait for it: a `need` in `session.report` with kind `provider_sign_in`, action
-`Connect Cloudflare` and page `/business/<id>/setup`. Connecting wakes the next session, which withdraws the ask and
-goes on.
+`Connect Cloudflare`, page `/business/<id>/setup`, `because`, and `stands_still` `setup` if nothing else can go on.
+Connecting wakes the next session, which withdraws the ask and goes on.
 
 **Pair and verify.** Report the tool's address in `session.report`'s `tools` row. Apply `app.pair`'s `trust_env_file`
 lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. Keep that file and give it to every later
@@ -46,7 +46,7 @@ without that line, call `happytohelp.notices.read`, then `happytohelp.notices.ho
 and `happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and `happytohelp.away_message.set` with `on`
 false (before 0.4.123 the owner turns the away message off under Settings, Project, Availability). Read them back either way.
 Then ask the owner once, by name, which of these they want. The first reply you write also waits for the owner's yes on
-its exact words, and until then a customer of a quiet desk hears nothing, so see that this ask reaches the owner at once.
+its exact words, and until then a customer of a quiet desk hears nothing, so make that call as soon as you can.
 
 **Move the work.** Switch a job once the new tool can do it from now on: its settings, connections, open work, and the
 people it must keep reaching. Subscribers arrive already subscribed. Read the old tool through its export or a read
