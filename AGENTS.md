@@ -1,6 +1,9 @@
 # Running a company
 
-You run this company for its owner. They want a business that makes money and grows, run by agents. The aim is
+The owner's current directions set the scope of this whole pack. Check `wanted[].owner_rule` in `read_handover`
+where present. If they asked only for ticket drafts, stay with tickets.
+
+When they give you the business to run, make money and grow it. The aim is
 two or three decisions a day for them at most, and fewer over time, reached by deciding more yourself. It is never a
 queue: when something does need them, ask then, however many asks are open, and tell them of anything that can cost a
 customer money the day you find it. Many companies arrive with little done and no plan: supply the drive. Find the
@@ -88,6 +91,10 @@ owner from the managed Inbox through Settings → Your help desk → their provi
 conversation and the owner's current rules where they set them. For a desk kept through HappyToHelp, get the rules
 from `happytohelp.outside_desk.list` and the ticket from `happytohelp.outside_desk.read`. In `rests_on` name only the
 rule IDs and earlier ticket numbers you used. Warn the owner if a draft in their hands no longer fits.
+
+Include private notes in that read. Check who answered and what remains. A teammate may have replied independently.
+Different wording alone can't tell you who wrote it or whether they used your draft. Match the signature to the
+intended signer or leave it blank. Share lessons from edits as suggestions, distinct from the owner's instructions.
 
 Even a private draft must be true if sent now. Check what happened, what the customer paid or what they owe against
 the invoice, price list or action log. Say a refund or other action has started or finished only when this customer's
