@@ -43,9 +43,11 @@ tell who they are, update the tool.
 it, in one call: `rer business call account.post --args @<file>` with `{"date":"YYYY-MM-DD","pass":"<pass id>","items":
 [{"key":"brief:numbers","kind":"outcome","words":"…"},{"key":"brief:changed","kind":"outcome","words":"…"},
 {"key":"brief:today","kind":"did","words":"…"}]}`. Only these three keys together, from a `manager-` pass of that date, make
-the brief, with up to 2,000 characters each, and the first of a day stands. `changed` is what happened since the last one,
-what cost them customers or money first. Lines under any other key (200 characters) go to Activity, where they look only if
-they want to: post those for the detail, and never count on them being read. None of these takes an answer or gets a button,
+the brief, with up to 2,000 characters each. Each key keeps its first words all day, even after the owner answers.
+Give counts as of a stated time, what changed since the last brief (lost customers or money first), and your plan for
+today. Keep pending decisions and who's still waiting out of all three sections. Put each ask on Today as below.
+Lines under any other key (200 characters) go to Activity, where they look only if they want to: post those for the
+detail, and never count on them being read. None of these takes an answer or gets a button,
 except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or `ask/postal-address/<act>` (their address).
 
 **Asking the owner.** `session.report --state working --words "…" --args-file <file>` with `{"need":{"kind":"decision",
@@ -76,8 +78,8 @@ until then goes in `stands_still`: `drafts`, `answers`, `bookings`, `billing`, `
 lost an account they connected in it, `page` is the tool's address and `action` "Connect Zendesk again".
 `--withdraw '[{"action":…}]'` takes it back. If the account is lost again after that, ask with the same `action`.
 Never rename an ask to get another mail; taking it back and repeating it does not by itself bring one.
-Each session, reread what still stands under your name on their Today, asks and notes alike. When an answer makes an older ask
-needless, take the older one back in the same session; when what a note waited for is done, replace or clear the note.
+Each session, reread your asks and notes on Today. If an answer or the owner's own work makes any asks needless,
+take back just those asks in the same session. Replace or clear a note when what it waited for is done.
 In `open_asks`, `not_counted` says who acts next on a row the owner does not count. `put_away_at`: they pressed Not now. That
 is not a No and approves nothing: go on without it, and do not ask it again in other words. `said_done_at`: they say it is
 done. Check it now. If it is, take the ask back; if not, ask again with the same `action`, saying what is missing.
