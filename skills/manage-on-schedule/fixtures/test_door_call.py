@@ -113,15 +113,16 @@ class HeldCall(unittest.TestCase):
         self.assertNotIn("stands on the owner's Today", done.stderr)
 
     def test_a_batch_reports_only_what_the_tool_took(self):
-        lines = [{"name": "help.publish", "arguments": {"idempotency_key": "k"}}, {"name": "help.refuse", "arguments": {}},
-                 {"business": "session.report", "arguments": {"session": "manager-1", "state": "finished", "words": "Left it."}}]
-        for given, reported, code in ((lines[:1] + lines[2:], True, 3), (lines, False, 1)):
+        report = {"business": "session.report", "arguments": {"session": "manager-1", "state": "finished", "words": "Left it."}}
+        asked, unasked = ({"name": "help.publish", "arguments": {"idempotency_key": "k", **more}} for more in ({"ask_owner": "A refund."}, {}))
+        for given, reported, code in (([asked, report], True, 3), ([unasked, report], False, 3),
+                                      ([asked, {"name": "help.refuse", "arguments": {}}, report], False, 1)):
             (self.root / "log").unlink(missing_ok=True)
             done = subprocess.run([sys.executable, "-I", str(DOOR_CALL), "help", "batch"], input="\n".join(map(json.dumps, given)),
                                   capture_output=True, text=True, timeout=60, env={"PATH": f"{self.root}:{os.environ['PATH']}", "HOME": str(self.root)})
             self.assertEqual(done.returncode, code, done.stdout + done.stderr)
             said = [json.loads(line) for line in (self.root / "log").read_text().splitlines()]
-            self.assertEqual(["session.report", lines[2]["arguments"]] in said, reported)
+            self.assertEqual(["session.report", report["arguments"]] in said, reported)
 
 
 if __name__ == "__main__":

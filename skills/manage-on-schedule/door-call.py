@@ -9,8 +9,9 @@
 <tool> is the tool's catalogue listing (installations.list `listing`, agent-surface.json). Scopes are the ones the tool asks for.
 batch makes several calls in one command, in order: one JSON object a line, {"name": "...", "arguments": {...}}, on standard
 input or in FILE; {"forms": ["<call>", ...]} says how those calls are filled in, and {"business": "session.report",
-"arguments": {...}} calls the Business, only if nothing above it was refused. What an answer above already said in the same
-words is not said again. Neither is what is null. Without --scopes it asks for the calls' own names, which are HappyToHelp's scopes.
+"arguments": {...}} calls the Business, only if nothing above it was refused, or held where the call had no ask_owner. What an
+answer above already said in the same words is not said again. Neither is what is null. Without --scopes it asks for the calls'
+own names, which are HappyToHelp's scopes.
 Add --door ADDRESS to use an address you already hold: it must be the door the Business gives.
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
@@ -237,9 +238,14 @@ def main():
         refuse(f'--door is not the door the Business gives for {options.tool} ({door})')
     if not rows:
         return one(options, method, params, door, token)
-    ended, said = [], set()
+    ended, said, stop = [], set(), ''
     for row in rows:
-        ended.append(several(options, row, door, token, said) if 'business' not in row else to_business(row, 1 in ended))
+        ended.append(several(options, row, door, token, said) if 'business' not in row else to_business(row, stop))
+        # The report was written before the answers: it knows of a yes to wait for only where the call itself asked for one.
+        if ended[-1] == 1:
+            stop = 'a call above was refused'
+        elif ended[-1] == HELD and not (row.get('arguments') or {}).get('ask_owner'):
+            stop = stop or "a call above waits for the owner's yes, and it did not ask for one. Say so in your report"
     return next((code for code in (1, HELD) if code in ended), 0)
 
 
@@ -264,10 +270,10 @@ def say(name, value):
     print(f'## {name}\n{json.dumps(value, ensure_ascii=False)}', flush=True)
 
 
-def to_business(row, refused):
-    if refused:
-        print(f"## {row['business']}\nnot sent: a call above was refused", flush=True)
-        return 1
+def to_business(row, stop):
+    if stop:
+        print(f"## {row['business']}\nnot sent: {stop}", flush=True)
+        return 0
     try:
         given = row.get('arguments') or {}
         saved = business(row['business'], given)
