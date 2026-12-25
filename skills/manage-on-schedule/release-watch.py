@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find verified releases and holds that are due for the daily pass or an immediate-intake pass.
+"""Find verified releases and holds that are due for the weekly sitting or an immediate-intake pass.
 
 A release counts when the publisher's signed notice verifies against the company's or site's publisher keys with the paired
 rer, and every GitHub run that notice names as its proof is a completed success at the signed identity. A named run
@@ -273,7 +273,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check-config", action="store_true")
     mode.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
-    mode.add_argument("--daily-intake", action="store_true", help="list verified releases for the existing daily pass without dispatch")
+    mode.add_argument("--daily-intake", action="store_true", help="list verified releases for the weekly sitting without dispatch")
     mode.add_argument("--hold-release", nargs=4, metavar=("TOOL", "TAG", "COMMIT", "CLEAR_UTC"),
                       help="record a hold's recheck time, for evidence outside the company's reach")
     mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),

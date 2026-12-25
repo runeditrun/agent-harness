@@ -55,8 +55,8 @@ If it is not there yet, make the folder and run `git init` in it.
 - `asks.md`: your open asks to the owner.
 - `next-session`: when you want your next session, up to a week off when nothing is due.
 
-Rewrite a page to say what is true now and commit the paths you changed. New releases of the tools and rer, about once a
-week and not as they come out: `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; an outside service the company still
+Rewrite a page to say what is true now and commit the paths you changed. New releases of the tools and rer, in one weekly
+sitting: `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; an outside service the company still
 runs on, what one of its tools would have done instead, and the switch when the owner presses it:
 `pack/skills/switch-services/SKILL.md`, with `pack/skills/compare-replies/SKILL.md` for support replies and outbound
 messages (its `replay.py` does it for up to 90 days of support messages in HappyToHelp); a price, trial, offer or hire,

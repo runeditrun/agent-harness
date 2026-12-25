@@ -5,10 +5,10 @@ description: Take verified tool releases and launcher updates.
 
 # Releases
 
-Every update costs the company a part of its AI plan, and tools publish far more often than a company needs them. Taking
-them all, tools and rer, in one sitting about once a week is usually right; write the day in the record's `week.md`. That
-is advice, and you may leave it when the company is better served another way. Do not put a sitting off until the
-computer is quieter: it may be closed then. Between sittings take a release when
+Every update costs the company a part of its AI plan, and tools publish far more often than a company needs them. Take
+them all, tools and rer, in one weekly sitting: at the end of the first session on or after its day, which you write in
+the record's `week.md`. Start no session for it. Between sittings pass over what has been published, and take a release
+only when
 
 - it mends a fault this company has met (`fault_answers` in `read_handover` names the version), or
 - it gives something the work needs now, or
@@ -45,7 +45,7 @@ Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pa
 owner decisions before restoring the exact schedules and resuming work. Keep existing stops and holds.
 
 End each tool with `release-watch.py . --finish-release TOOL TAG COMMIT`. For a missing prerequisite, unsafe recovery
-or a failure to install or run, use `--hold-release TOOL TAG COMMIT <UTC recheck>` instead, naming the failure.
+or a failure to install or run, name the failure and use `--hold-release TOOL TAG COMMIT <next sitting, UTC>` instead.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between
