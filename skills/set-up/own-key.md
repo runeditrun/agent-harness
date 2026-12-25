@@ -33,6 +33,9 @@ HappyToHelp still lets it in. **Before it runs out,** make a new one the same wa
 - It is no wall against the agent on that computer: the pass guard refuses a command that names the file, and an agent that set out to
   could still read it. What the key opens, the rules in HappyToHelp and **Stop** are the real limits.
 - A Zendesk or Freshdesk they keep needs HappyToHelp 0.4.132 or newer, and a key made after that update.
+  Up to 0.4.138 a Freshdesk connects only with an administrator's key; from 0.4.139 a plain agent's key is enough.
+- Where HappyToHelp lets the Business only ask, take 0.4.139 or newer: before it, an answer held for the owner's yes is not sent after
+  that yes. One an older version already holds stays stuck: write it again in other words.
 - **Look and work** never sends to a customer, publishes or changes settings: the owner sends the draft. A call their rules hold waits for
   them in HappyToHelp under **Agents**.
 - **Look, work and ask** can also write an answer to a customer. It waits for the owner's yes, unless a rule they saved in HappyToHelp
