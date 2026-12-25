@@ -26,11 +26,16 @@ must keep running starts in its own session:
 `MAIL_*` go in the env file, and `rer business call mail.sender` provides the mail ones. Record any code change in
 `DIVERGENCE.md`.
 
-**No hosting yet.** When `hand_off` in the handover is empty and `hosting` is not `managed`, the owner has still to
-connect a Cloudflare account, and only they can. Prepare each tool as far as it goes here, then put that one step on
-their Today, naming the tools that wait for it: a `need` in `session.report` with kind `provider_sign_in`, action
-`Connect Cloudflare`, page `/business/<id>/setup`, `because`, and `stands_still` `setup` if nothing else can go on.
-Connecting wakes the next session, which withdraws the ask and goes on.
+**The owner keeps the Cloudflare key** when `read_handover` says `cloudflare.key` is `owner`. Follow "Install with the
+owner's own login" in the Business's agent guide: plain `rer deploy` without `rer business run --grant`, in the account
+the owner named. If `rer cloudflare` shows nobody signed in, only they can sign in (`rer cloudflare --login`): ask once.
+Never ask them to connect Cloudflare to the Business. Stop does not reach this login, so read the policy before a deploy.
+
+**No hosting yet.** When `hand_off` in the handover is empty, `hosting` is not `managed` and `cloudflare.key` is not
+`owner`, the owner has still to connect a Cloudflare account, and only they can. Prepare each tool as far as it goes
+here, then put that one step on their Today, naming the tools that wait for it: a `need` in `session.report` with kind
+`provider_sign_in`, action `Connect Cloudflare`, page `/business/<id>/setup`, `because`, and `stands_still` `setup` if
+nothing else can go on. Connecting wakes the next session, which withdraws the ask and goes on.
 
 **Pair and verify.** Report the tool's address in `session.report`'s `tools` row, its `name` the product's (Pantry), not the
 company's name you gave it as `APP_NAME`. Apply `app.pair`'s `trust_env_file`
