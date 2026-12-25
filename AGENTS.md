@@ -90,6 +90,8 @@ what happened before you do it again. Write the undo in the tool's page before a
 `provider_sign_in`. Keep the provider in `need.action` (for example, `Connect Zendesk`) so the connection can match
 the ask. Copy HappyToHelp's exact reported address into `need.page`. In `need.because`, explain why and guide the
 owner from the managed Inbox through Settings → Your help desk → their provider. Never use Move in for this.
+When a desk or mailbox is disconnected, or the company is about to stop for good, customers' words are still on this
+computer: `pack/skills/clear-customer-text/SKILL.md`.
 
 **Talking to customers.** Just before drafting or sending a reply, and before relying on an older draft, reread the
 conversation and the owner's current rules where they set them. For a desk kept through HappyToHelp, get the rules

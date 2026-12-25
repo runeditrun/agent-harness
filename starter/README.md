@@ -94,7 +94,8 @@ Each session's whole transcript, customers' messages it read included, is `passe
 (setup's is `passes/setup-<id>-<agent>.log`). The next session deletes it `keep_days` after its last line, unless it was cut
 short and its work still has to be finished (`transcripts.py`). That number, 30 at first, is in `passes/transcripts.json`,
 which the first session on this pack writes. Its `since` is that session's time: no transcript last written before it ever
-goes. A number or time that is missing or odd deletes nothing.
+goes. A number or time that is missing or odd deletes nothing. `work/` has no limit. To see or clear all of it at once, after
+Stop too: `python3 -I pack/skills/clear-customer-text/clear.py <company folder>` (deletes only with `--clear`).
 
 On a desktop the agent runs unsealed and asks nobody (Claude's `dontAsk`): it may use the tools `agent_pool.py` lists in
 `DESKTOP_ALLOW`, which the owner approved at Connect, and is refused any other. Deny rules in the person's own Claude
