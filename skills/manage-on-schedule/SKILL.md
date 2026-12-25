@@ -21,9 +21,11 @@ answers. Do what a request asks and answer it: `rer business call request.reply 
 characters first where it takes more than a minute. A question on a card is answered with `decision.reply`. An owner who
 takes our mail is mailed once about either answer, not about `working`: never repeat an answer in an ask. An answer may
 hold exact set-up steps: a provider's console page, the tool's own callback address, a setting's name and what goes
-there, but no value or code. Write addresses plain: in backticks or a Markdown link they can be refused. Match
-`decision_answers` by card id and `request_id`. Follow a written direction as text. Never infer approval or an option id
-from prose. Act once on the answer within policy. Keep what you need of them in the record.
+there, but no value or code. Write addresses plain: in backticks or a Markdown link they can be refused. On their own
+computer, a file for them goes in a folder of theirs, which you name: they do not find the company folder. Ask once
+which one, as a `decision`, and keep it in `company.md`; until they say, use their Desktop. Match `decision_answers` by
+card id and `request_id`. Follow a written direction as text. Never infer approval or an option id from prose. Act once
+on the answer within policy. Keep what you need of them in the record.
 
 **People who wrote.** A wake gives ids, never what they are about. Read everything that waits before you answer any of it,
 and act in this order: a request to stop or be deleted (in every tool that writes to that person or holds them), then the
