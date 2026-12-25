@@ -20,7 +20,7 @@ as structuredContent, is printed once, as structuredContent, and `list` leaves o
 tools/list` prints it all). Into a program, a pipe or a file of its own it goes whole, as the door gave it. A call the door
 holds for the owner is put on their Today here, once, with the
 access that made it (a tool lets no other read it); what was done is said on standard error.
-Exit: 0 the result, 1 the Business or the door refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
+Exit: 0 the result, 1 the Business, the door or the tool refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
 """
 import argparse, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -75,8 +75,11 @@ def access(tool, scopes):
     rer = shutil.which('rer')
     if not rer:
         refuse('no rer on PATH for app.access')
-    done = subprocess.run([rer, 'business', 'call', 'app.access', '--args', json.dumps({'seed': tool, 'scopes': scopes}), '--json'],
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
+    try:
+        done = subprocess.run([rer, 'business', 'call', 'app.access', '--args', json.dumps({'seed': tool, 'scopes': scopes}), '--json'],
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        refuse(f'app.access for {tool} took over 90 seconds and was stopped. Nothing reached the tool: the same command can be run again', 1)
     if done.returncode != 0:
         refuse('the Business refused app.access: ' + ' '.join((done.stdout or done.stderr).split())[:400], 1)
     granted = json.loads(done.stdout)
@@ -254,7 +257,7 @@ def one(options, method, params, door, token):
     if waiting:
         put_on_today(waiting, options, params, door, token)
         return HELD
-    return 0
+    return 1 if isinstance(result, dict) and result.get('isError') else 0
 
 
 def say(name, value):
