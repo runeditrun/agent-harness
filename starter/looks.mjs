@@ -50,9 +50,10 @@ function noted(row, value) {
 
 // An outage that wakes the manager by itself (alerts.mjs) is not counted here a second time.
 const isDown = ({ app, address }, alerts = []) => alerts.some(({ id, until }) => !until && (id === `door:${app}` || id.startsWith(new URL(address).origin + '/')));
+// Every start of a session or of the starter looks too, so the misses must also span that hour: many close together are one short fault.
 function missed(row, reason, now) {
- const fails = (row.fails ?? 0) + 1;
- return { ...row, fails, ...fails >= tries && { reason, after: now + seldomMs, found: !row.told } };
+ const fails = (row.fails ?? 0) + 1, failingSince = row.failingSince ?? now;
+ return { ...row, fails, failingSince, ...fails >= tries && now - failingSince >= (tries - 1) * everyMs && { reason, after: now + seldomMs, found: !row.told } };
 }
 
 // The tickets in the kept desk whose question from the agent stood at the last look and has an answer now. They wait as a customer's message does,
