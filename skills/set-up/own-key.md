@@ -12,6 +12,8 @@ Tell them these steps in your own words. Never ask for the key, and refuse one p
    `docs/keep-your-desk.md`, "With your own key", has a text to paste.
 2. Under **Your own agent**, make a key: a name, **Look and work**, and up to 90 days. It is shown once. Making one asks them to confirm
    who they are, with their password, a second step or an emailed link.
+   Where HappyToHelp lets the Business ask and also bring the words of a request, pick **Look, work and ask** if it is offered:
+   with **Look and work** such a request never reaches Today.
 3. On the computer where the agent runs, open Terminal. Type `cd ` with a space, drag the company folder onto the window and press Return. Then:
    `pack/own-key happytohelp`
 4. Paste HappyToHelp's address, then the key. The key does not show. The command tries it, saves it, and says what the agent can do with it.
@@ -33,4 +35,6 @@ HappyToHelp still lets it in. **Before it runs out,** make a new one the same wa
 - A Zendesk or Freshdesk they keep needs HappyToHelp 0.4.132 or newer, and a key made after that update.
 - **Look and work** never sends to a customer, publishes or changes settings: the owner sends the draft. A call their rules hold waits for
   them in HappyToHelp under **Agents**.
+- **Look, work and ask** can also write an answer to a customer. It waits for the owner's yes, unless a rule they saved in HappyToHelp
+  lets it go. Read those rules before the first one.
 - Stop in the Business ends the sessions on this computer. The key itself lives on until it is stopped in HappyToHelp.
