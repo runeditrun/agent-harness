@@ -19,8 +19,8 @@ proposals worth a yes.
   `agent-surface.json` describe it.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.
   Every run asks the Business for a new key. Group related work in one run, including the whole polling loop.
-  Where `read_handover` says `cloudflare.key` is `owner`, the owner keeps that key on their computer and there is no
-  Cloudflare grant: deploy with plain `rer` on their login (`rer cloudflare`).
+  Where `read_handover` says `cloudflare.key` is `owner`, the owner keeps that key and there is no Cloudflare grant:
+  deploy with plain `rer` on their login, which `rer cloudflare` shows.
 - **This computer**: its shell, the web, the company folder and helpers you can hand work to.
 - **Your own skills and tools** in the record's `skills/` folder, which you add to and every later session sees.
 

@@ -28,8 +28,10 @@ must keep running starts in its own session:
 
 **The owner keeps the Cloudflare key** when `read_handover` says `cloudflare.key` is `owner`. Follow "Install with the
 owner's own login" in the Business's agent guide: plain `rer deploy` without `rer business run --grant`, in the account
-the owner named. If `rer cloudflare` shows nobody signed in, only they can sign in (`rer cloudflare --login`): ask once.
-Never ask them to connect Cloudflare to the Business. Stop does not reach this login, so read the policy before a deploy.
+the owner named. If `rer cloudflare` shows nobody signed in, only they can sign in: ask once. Run `rer cloudflare --login`
+in a tool's checkout inside the company folder: it opens their browser, or with `--device` prints an address and a code
+to put before them. One login, kept in the company folder's own `.rer-home`, serves everyone who works there. Never ask
+them to connect Cloudflare to the Business. Stop does not reach this login, so read the policy before a deploy.
 
 **No hosting yet.** When `hand_off` in the handover is empty, `hosting` is not `managed` and `cloudflare.key` is not
 `owner`, the owner has still to connect a Cloudflare account, and only they can. Prepare each tool as far as it goes

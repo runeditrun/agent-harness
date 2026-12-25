@@ -23,6 +23,8 @@ class Guard(unittest.TestCase):
         (self.company / "creds/store.env").write_text("KEY=value\n")
         (self.company / "pass-policy.json").write_text("{}")
         (self.company / ".rer-home/business/credentials").mkdir(parents=True)
+        for company in (self.company, root / "login"):
+            (company / ".rer-home/config/.wrangler/config").mkdir(parents=True)
         # The guard reads company/excluded-sources.json from the pack it runs from (pack -> .rer/agent-harness live), so it
         # runs here from a pack inside the company with a company file of its own, the same at every site.
         self.guard = self.company / "pack/skills/manage-on-schedule/pass-guard.py"
@@ -72,7 +74,9 @@ class Guard(unittest.TestCase):
             # A relay key names a relay source, not the company's own work folder of that name.
             "ls work/oldhelp && grep -rnE 'work/oldhelp/|inbox' work/oldhelp/ | head",
             f"cat {self.company}/work/oldhelp/README.md",
-            "ls .rer-home/business; PATH=$PWD/.rer-home/bin:$PATH rer --version", "ssh -i ~/.ssh/deploy host.acme.example uptime",
+            "ls .rer-home/business; PATH=$PWD/.rer-home/bin:$PATH rer --version",
+            "cd work && rer cloudflare && rer deploy --environment production", "rer cloudflare --login --device",
+            "ssh -i ~/.ssh/deploy host.acme.example uptime",
         ):
             self.assertEqual(self.bash(command)[0], 0, command)
         self.assertEqual(self.run_guard("Read", {"file_path": str(Path.home() / ".claude/projects/x/tool-results/a.txt")})[0], 0)
@@ -83,7 +87,9 @@ class Guard(unittest.TestCase):
         for command in ("cat creds/store.env", "find creds -exec cat {} +", f"grep KEY {self.company}/creds/store.env",
                         "cat ~/.env", f"cat {self.company.parent}/other/handover.json",
                         f"cat {self.company.parent}/desktop/record/company.md",
-                        "cat .rer-home/business/credentials/*", "cp -r .rer-home/business work/", "cat ~/.ssh/deploy",
+                        "cat .rer-home/business/credentials/*", "cat .rer-home/config/.wrangler/config/default.toml",
+                        "cd .rer-home/config/.wrangler/config && cat default.toml",
+                        f"cat {self.company.parent}/login/.rer-home/config/.wrangler/config/default.toml", "cp -r .rer-home/business work/", "cat ~/.ssh/deploy",
                         "security find-generic-password -w -s acme"):
             code, words = self.bash(command)
             self.assertEqual(code, 2, command)

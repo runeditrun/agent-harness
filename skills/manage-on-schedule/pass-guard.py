@@ -33,6 +33,8 @@ RUNNER_FILES = ("pack", "pass-policy.json", "handover.json", "pass.env", "ENV.sh
 # to it: the guard follows only a plain `cd` and no variable, so its guess only refuses ordinary work there. An unsealed
 # company keeps the guard's rule.
 SEALED = ("pack", ".rer", "handover.json", "ENV.sh", "launch", "sandbox/rer")
+# What a company's own rer keeps: its credential and tokens for the Business, and the owner's Cloudflare login (`rer cloudflare`).
+RER_SECRETS = (".rer-home/business", ".rer-home/config/.wrangler")
 SECRET_ENV = ("ORCH_CREDS_STORE", "ORCH_CREDS_ROUTES", "RER_BUSINESS_CREDENTIAL_DIR")
 # This user's own private keys and sign-in files, under their home. ssh and ssh-add may name a key: they use it, never print it.
 HOME_SECRETS = (".env", ".orchestrator", ".ssh", ".aws/credentials", ".netrc", ".config/gh/hosts.yml",
@@ -368,8 +370,7 @@ class Guard:
         # The company's doors: the launcher's write hosts (pass-policy.json), where the signed policy is applied to a send.
         self.doors = fold(config.get("write_hosts"))
         self.work = (self.company / "work").resolve()
-        self.secrets = [self.company / "creds", self.company / "pass.env", self.company / "ENV.sh",
-                        self.company / ".rer-home/business"]  # where a desktop company's rer keeps its credential and tokens
+        self.secrets = [self.company / name for name in ("creds", "pass.env", "ENV.sh", *RER_SECRETS)]
         self.secrets += [Path(os.environ[k]) for k in SECRET_ENV if os.environ.get(k)]
         self.secrets = [p.resolve() for p in self.secrets]
         home = Path.home()
@@ -457,7 +458,7 @@ class Guard:
         parent = self.company.parent
         if inside(path, parent) and path != parent:
             sibling = parent / path.relative_to(parent).parts[0]
-            for name in ("handover.json", "pass-policy.json", ".rer-home/business"):
+            for name in ("handover.json", "pass-policy.json", *RER_SECRETS):
                 try:
                     (sibling / name).stat()
                 except (FileNotFoundError, NotADirectoryError):
