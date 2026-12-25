@@ -90,12 +90,24 @@ draft is seen only by the person it is saved under: where a colleague copies it 
 `open: true` once a customer can use the tool, and tell the owner in one sentence what they can now do.
 
 **Mail.** To send HappyToHelp's mail to customers, put `mail.mailbox`'s settings in the env file, never printed, and apply
-them with `rer deploy --set-secret`. To read a Gmail mailbox that stays in charge, with the owner's exact steps:
-`pack/skills/set-up/gmail-read-only.md`.
+them with `rer deploy --set-secret`.
 
-A reply you write that HappyToHelp mails carries two lines on top which the approval may not show (0.4.131 and older never
-do): the agent's name, and "This reply was written by an AI assistant." Before the first one goes out, show the owner both
-lines exactly as the customer will see them, and check that the name is one the owner chose.
+A reply you write that HappyToHelp mails carries two lines on top: the company's name, and "This reply was written by an
+AI assistant." The owner sees both in what they approve, and can change or drop each under Settings, Email. 0.4.132 and
+older put your agent's name there and may not show the lines: before the first reply goes out, show the owner both.
+
+**Gmail.** To read a Gmail mailbox that stays in charge, HappyToHelp's own page has every step, the owner's too:
+`docs/gmail-read-only.md` in its folder (0.4.133 or later), or
+https://github.com/just-every/run-happytohelp/blob/v0.4.133/docs/gmail-read-only.md. What it does not say:
+
+- Give the owner the steps with `request.reply`, addresses without backticks. It refuses one with a query such as
+  `?project=`: name the menus there. The step that waits for them is one ask on their Today, `provider_sign_in`. Say
+  too that HappyToHelp cannot see stars.
+- Its private env file is your `production.env`, and each deploy runs under `rer business run --grant <id> --`.
+- Make `work/google/` for the file from Google and tell them its full path. Copy the two values into `production.env` with a
+  script that prints neither, then delete the file.
+- For a colleague who copies drafts but must not send: Settings, Team, Invite Agent, role Collaborator. Leave them each
+  draft as a private note.
 
 **Before customers can write to HappyToHelp.** Start a new one quiet: `"AUTOMATIC_MESSAGES": "off"` in its first
 deploy's answers (0.4.124 or later; it counts only when the desk is created). Without it the desk answers
