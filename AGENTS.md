@@ -48,7 +48,8 @@ The record named in your prompt (`record/` in the company folder) is a private g
 If it is not there yet, make the folder and run `git init` in it.
 
 - `company.md`: what it sells, at what prices and terms, and in whose voice it answers; who pays, why they stay or leave,
-  where the next customer comes from, what it costs to run. A session for messages alone starts from this page.
+  where the next customer comes from, what it costs to run; on top, what customers ask and nobody has told you yet. A
+  session for messages alone starts from this page.
 - `week.md`: this week's bets, each with its number and check date.
 - `numbers.md` keeps each figure, source and date. For your own app or site, check Stop, policy and the existing
   readings. If `rer business tools --json` lists `numbers.report`, use `rer business call numbers.report --args-file
