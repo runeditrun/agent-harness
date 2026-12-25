@@ -20,19 +20,22 @@ session until set-up is done, then starts the company's general manager (`skills
   `starter-events.json` keeps all of these under `alerts`;
 - when a person outside wrote and nobody has answered: a customer's message in HappyToHelp, mail HappyToHelp holds aside
   because nothing proves its sender (as with mail forwarded from an old mailbox), or an inquiry from the website's form in
-  Pane. It starts once nobody has written for two minutes, and at the latest five minutes after the first message read, so
-  messages close together make one session (`people.mjs`). The lists are read every three minutes, every four
-  with two such tools and every twelve with six, since a call to any door reads some three thousand rows of the five million a
-  day the tools share on Cloudflare's free plan (and Pane's less often above a thousand inquiries), and again just before the
-  session starts. Each message wakes once. One that came during a session and is still unanswered when it ends
-  gets a session of its own. What waited at the very first read of a list wakes nobody, nor does spam, automatic or
+  Pane. It starts at once. Within five minutes of the last such session it waits until nobody has written for two minutes,
+  and at most for those five, so messages close together do not make a session each (`people.mjs`). HappyToHelp's own list
+  is read every minute: ten seconds after HappyToHelp's own look at a desk kept elsewhere, once a message has shown when
+  that is; at once when the handover says it reported a customer; and after a failure in one, two, four and then five
+  minutes. A day of these looks is about a quarter of the five million rows read and a third of the hundred thousand written
+  that the tools share on Cloudflare's free plan. The other lists, and HappyToHelp's where it does not offer
+  `outside.list` yet, are read every three minutes, every four with two such tools and every twelve with six (and Pane's
+  less often above a thousand inquiries). Each is read again just before the session starts, unless this turn did. Each
+  message wakes once. One that came during a session and is still unanswered when it ends gets a session of its own. What waited at the very first read of a list wakes nobody, nor does spam, automatic or
   imported mail. The wake says where each waits, by id, never a person's words, and so not whether it is a question or a
   request to stop: the session reads them all first. A session that only they woke keeps the time set for the next one
   unless it writes another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no
   tool receives wakes nobody: the manager reads it in its own sessions, where it has a way to;
 - when a person outside did something in any other tool that says so: the starter asks each installed tool, at its
-  start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the lists
-  above where it does. No tool is named for it here, and one without it is asked nothing else. One not paired yet is
+  start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the other
+  lists above where it does. No tool is named for it here, and one without it is asked nothing else. One not paired yet is
   asked less and less often, down to every two hours, until a session has ended well: each refusal is a line in the
   owner's Activity. One the owner has not added yet is asked every two hours, wakes nobody, and is asked at once when their
   choice changes. HappyToHelp and Pane move to it by themselves once they offer it, with the ids already known. The

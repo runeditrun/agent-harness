@@ -16,7 +16,7 @@ import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open
 import { askSignIn } from './sign-in.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
-import { pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
+import { customerFeed, nextLook, pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
 import { installedVersions, queueUrgent, readUrgent } from './urgent.mjs';
 
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000, urgentMs = 15 * 60_000;
@@ -150,6 +150,8 @@ async function run(file) {
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
  let worker, beside, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
  let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null, chosen;
+ // When customers are looked at next, how long the last failed look waits, and what the Business last said the help desk reported.
+ let customersAt = 0, customersWait = 0, reported;
  // The agents' last answer while the owner is asked to sign in, and whether it said a sign-in works with no session since to bear it out.
  let signIn, askSignInAt = 0, vouched = false;
  const stop = new AbortController();
@@ -317,6 +319,13 @@ async function run(file) {
   const noted = noteAlerts(events, doorLook(available));
   const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(noted, results, beside?.toolEvents));
   if (detected !== events) await saveEvents(detected);
+  const feed = sources.findIndex(customerFeed);
+  if (feed >= 0) {
+   const { key, readable, every } = results[feed];
+   customersWait = readable ? 0 : Math.min(retryMs, 2 * customersWait || toolPollMs);
+   if (!unpaired.has(key)) nextToolPoll.set(key, readable ? nextLook(every, events.customers?.seen) : Date.now() + customersWait);
+   customersAt = nextToolPoll.get(key);
+  }
   return new Set(results.filter(result => result.readable).map(({ tool }) => tool));
  };
  const noteRer = async () => {
@@ -336,7 +345,9 @@ async function run(file) {
  };
  try {
   if (immediateReleases) await noteRer();
-  for (let wait = 0; !stop.signal.aborted; wait = pollDelay) {
+  // A turn comes early where a look at the customers is due before it.
+  const nextTurn = () => customersAt > Date.now() ? Math.min(pollDelay, Math.max(1000, customersAt - Date.now())) : pollDelay;
+  for (let wait = 0; !stop.signal.aborted; wait = nextTurn()) {
    await delay(wait, undefined, { signal: stop.signal }).catch(error => { if (!stop.signal.aborted) throw error; });
    if (stop.signal.aborted) break;
    // Every turn first has its temp folder: a clean-up outside the seal may have removed it while the starter waited.
@@ -347,7 +358,7 @@ async function run(file) {
    }
    let readHandover = false;
    // A setup is judged only from a read begun after its whole process group ended: every report the agent saw answered is in it.
-   const setupEnded = worker?.kind === 'setup' && worker.done;
+   const setupEnded = worker?.kind === 'setup' && worker.done, working = [worker, beside].some(active => active && !active.done);
    try {
     const handover = await business('read_handover');
     if (typeof handover?.stopped !== 'boolean') throw Error('Business returned an invalid handover.');
@@ -400,8 +411,12 @@ async function run(file) {
     }
     if (stop.signal.aborted) break;
     const sources = toolSources(apps, offers);
+    // The help desk tells the Business of a customer's message, and this read of the handover already says so: look at once.
+    const heard = JSON.stringify((handover.number_reports ?? []).filter(({ type }) => type === 'product.ticket_opened' || type === 'product.customer_reply'));
+    if (reported !== undefined && heard !== reported) for (const source of sources) if (customerFeed(source) && !unpaired.has(source.key)) nextToolPoll.delete(source.key);
+    reported = heard;
     const dueSources = setup ? [] : sources.filter(({ key }) => Date.now() >= (nextToolPoll.get(key) ?? 0));
-    if (dueSources.length) await watch(dueSources);
+    const readNow = dueSources.length ? await watch(dueSources) : new Set();
     if (stop.signal.aborted) break;
     const nobodySignedIn = await noteSignIn(handover, [beside, worker]);
     if (stop.signal.aborted) break;
@@ -502,18 +517,19 @@ async function run(file) {
      if (!setup && leftCut(config, 'manager')) reasons.push(cutReason);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
      const [event] = pending;
-     // People outside wake the manager too, and ride on any session about to start. Look again first, in every tool they come to:
-     // who came since the last look rides along, and what the session that just ended or a person answered in the meantime wakes
-     // nobody. While a tool cannot be read, those waiting there alone start nothing.
+     // People outside wake the manager too, and ride on any session about to start. Look again first, in every tool they come to
+     // that this turn has not read since the last session ended: who came since the last look rides along, and what that session or
+     // a person answered in the meantime wakes nobody. While a tool cannot be read, those waiting there alone start nothing.
      const woken = Boolean(event || reasons.length);
      let people = [];
-     if (!setup && event?.reason !== 'release' && (woken || peopleDue(peopleWaiting(events), events.peopleAt) && Date.now() >= lookAt)) {
-      const outside = sources.filter(source => source.people && !unpaired.has(source.key)), looked = outside.length ? await watch(outside) : new Set();
+     if (!setup && event?.reason !== 'release' && (woken || peopleDue(peopleWaiting(events), events) && Date.now() >= lookAt)) {
+      const outside = sources.filter(source => source.people && !unpaired.has(source.key) && (working || !dueSources.includes(source)));
+      const looked = new Set([...working ? [] : readNow, ...outside.length ? await watch(outside) : []]);
       if (stop.signal.aborted) break;
       if (peopleWaiting(events).some(({ tool }) => !looked.has(tool))) lookAt = Date.now() + toolPollMs;
       const readable = peopleWaiting(events, looked);
       if (woken) people = peopleWaiting(events).filter(row => looked.has(row.tool) || row.tool !== 'happytohelp');
-      else if (peopleDue(readable, events.peopleAt)) people = readable;
+      else if (peopleDue(readable, events)) people = readable;
      }
      const kept = people.length && !woken ? { at: next.nextWakeAt, words: (await nextSession(config.folder)).words } : undefined;
      if (people.length) reasons.push(peopleReason(people, kept?.at));

@@ -1,7 +1,7 @@
 // People outside the company: who waits, when that starts a session, and what the session is told.
 
-// Events close together make one session: it starts once nothing came for two minutes, and at the latest five minutes after the
-// first one read. That is within about five minutes where one tool is read, and six with two (toolSources, tool-events.mjs).
+// Somebody who writes starts a session at once. After such a session, and for every other event, those close together make one: it
+// starts once nothing came for two minutes, and at the latest five minutes after the first one read or that session's start.
 const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
 // A person who wrote waits for an answer now. For a sign-up, a booking or a payment such a session starts at most once an hour,
 // the first at once, so an evening on which thirty people sign up is a few sessions. What needs nothing (`note`) starts none:
@@ -11,7 +11,7 @@ const pacedMs = 60 * 60_000, noteMs = 24 * 60 * 60_000;
 // margin before it is for a message on its way in, or a clock that differs.
 const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
 const speaks = new Set([undefined, 'wrote', 'asked_to_stop']);
-const paced = row => !row.note && !speaks.has(row.kind);
+const spoke = row => !row.note && speaks.has(row.kind), paced = row => !row.note && !speaks.has(row.kind);
 
 // events.customers, events.inquiries and events['outside:<tool>'], one for each tool: `since` the first read, `seen` every event by
 // id and time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer
@@ -54,17 +54,19 @@ const places = events => Object.keys(events).flatMap(people => own[people] ? [{ 
 // Everyone who waits, or only those in the tools named.
 export const peopleWaiting = (events, tools) => places(events).filter(({ tool }) => !tools || tools.has(tool))
  .flatMap(({ tool, people }) => events[people].waiting.filter(row => !row.unconfirmed).map(row => ({ ...row, tool, installation: events[people].installation })));
-// The events without the people a session took. `alone` is when it started, if only they woke it: the hour above counts from there.
+// The events without the people a session took. `alone` is when it started, if only they woke it: the hour and the five minutes
+// above count from there.
 export function peopleTaken(events, taken, alone) {
  if (!taken.length) return events;
  const handled = (row, tool, installation) => taken.some(item => item.tool === tool && item.installation === installation && item.id === row.id);
- return { ...events, ...alone && taken.some(paced) && { peopleAt: alone },
+ return { ...events, ...alone && taken.some(paced) && { peopleAt: alone }, ...alone && taken.some(spoke) && { spokeAt: alone },
   ...Object.fromEntries(places(events).map(({ tool, people }) => [people,
    { ...events[people], waiting: events[people].waiting.filter(row => !handled(row, tool, events[people].installation)) }])) };
 }
-export function peopleDue(waiting, peopleAt = 0) {
+export function peopleDue(waiting, { peopleAt = 0, spokeAt = 0 }) {
  const now = Date.now(), act = waiting.filter(row => !row.note && (!paced(row) || now >= peopleAt + pacedMs));
- return act.length > 0 && now >= Math.min(Math.max(...act.map(row => row.at)) + quietMs, Math.min(...act.map(row => row.from)) + longestMs)
+ return act.some(spoke) && now >= spokeAt + longestMs
+  || act.length > 0 && now >= Math.min(Math.max(...act.map(row => row.at)) + quietMs, Math.min(...act.map(row => row.from)) + longestMs)
   || waiting.some(row => row.note && now >= row.at + noteMs);
 }
 

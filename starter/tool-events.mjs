@@ -39,9 +39,10 @@ export function toolSources(apps, offers = new Map()) {
  });
  // Whatever it lists, one call to a tool's door reads some three thousand database rows (it searches the tool's schema three
  // times), and all of a company's tools share the five million a day of Cloudflare's free plan. So they share the looks too:
- // one tool is asked every three minutes, two every four, six every twelve.
+ // one tool is asked every three minutes, two every four, six every twelve. The help desk's own feed is cheap and is not among
+ // them: a look every minute reads about a million rows a day and writes thirty thousand of the plan's hundred thousand.
  const share = Math.max(1, sources.filter(source => source.people).length * 2 / 3);
- return sources.map(source => source.people ? { ...source, every: source.every * share, share } : source);
+ return sources.map(source => !source.people ? source : customerFeed(source) ? { ...source, share: 1 } : { ...source, every: source.every * share, share });
 }
 
 const ms = value => typeof value === 'string' ? Date.parse(value) : Number.isFinite(value) && value < 1e12 ? value * 1000 : value;
@@ -238,6 +239,15 @@ async function readTool(source, business, cache, signal, state) {
   rows.feed = source.read !== customerMessages;
  }
  return { installation_id, rows };
+}
+
+export const customerFeed = ({ people, read }) => people === 'customers' && read !== customerMessages;
+// HappyToHelp looks at a desk the company keeps elsewhere once a minute, and says a customer wrote at the time of that look. So the
+// next look here falls a few seconds after its next one, once a message has shown when that is.
+const afterMs = 10_000;
+export function nextLook(every, seen = {}, now = Date.now()) {
+ const beat = Math.max(0, ...Object.values(seen)) + afterMs;
+ return beat > afterMs && every === toolPollMs ? beat + Math.ceil((now + every / 2 - beat) / every) * every : now + every;
 }
 
 // Each settled result is { key, tool, readable, reason, code } plus the events it found.

@@ -71,13 +71,13 @@ test('any tool that offers the read about people outside wakes the manager once 
  await json('queue.json', queue);
  await start();
  await until(1);
- // Another sign-up within the hour waits for the hour. Somebody who writes does not, and takes it along.
+ // Another sign-up within the hour waits for the hour. Somebody who writes starts a session at once, and takes it along.
  queue.workshop.push(event('new-3', 'signed_up', minutes(3), true));
  await json('queue.json', queue);
  await start();
  await delay(1_000);
  assert.equal(await sessions(), 1);
- queue.workshop.push(event('said-1', 'wrote', minutes(2.5), true, { id: 'said-1' }));
+ queue.workshop.push(event('said-1', 'wrote', minutes(0), true, { id: 'said-1' }));
  await json('queue.json', queue);
  await start();
  await until(2);

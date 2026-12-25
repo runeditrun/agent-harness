@@ -3,7 +3,9 @@ import { openDoor } from './tool-events.mjs';
 // The one read any tool can offer about people outside the company: <tool>.outside.list, under events:read. Its contract is
 // "People outside" in rer's modules/agent-door/ADOPTING.md. No tool is named here: whichever installed tool lists the read is asked.
 const scope = 'events:read', offer = /^[a-z][a-z0-9-]*\.outside\.list$/;
-const againMs = 60 * 60_000, retryMs = 10 * 60_000, unpairedMs = 2 * 60 * 60_000, pollMs = 3 * 60_000, dayMs = 24 * 60 * 60_000;
+const againMs = 60 * 60_000, retryMs = 10 * 60_000, unpairedMs = 2 * 60 * 60_000, dayMs = 24 * 60 * 60_000;
+// A customer in the help desk waits for an answer, so its list is read every minute; every other tool's every three.
+const pollMs = people => people === 'customers' ? 60_000 : 3 * 60_000;
 const id = /^[\w.:-]{1,200}$/, kind = /^[a-z][a-z_]{0,31}$/, call = /^[a-z][a-z0-9-]*(\.[a-z0-9_]+)+$/, name = /^[a-z][a-zA-Z0-9_]{0,40}$/;
 
 // What a tool's door says to anybody (its scopes) comes first, so one that never offers events costs one public request an hour.
@@ -73,6 +75,6 @@ export const outsideReader = (tool, people) => async (ask, open, state) => {
  // A tool that lists more reads more for it, so a busy one is asked less often: past a hundred events, up to five times less.
  // An event more than a minute ahead of this clock waits for its time.
  return { wrote: [...found.values()].filter(({ at }) => at <= Date.now() + 60_000), reach: -Infinity,
-  every: pollMs * Math.min(5, Math.max(1, found.size / 100)) };
+  every: pollMs(people) * Math.min(5, Math.max(1, found.size / 100)) };
 };
-export const outsideDoor = (read, people) => ({ scope, every: pollMs, read: outsideReader(read, people), people });
+export const outsideDoor = (read, people) => ({ scope, every: pollMs(people), read: outsideReader(read, people), people });
