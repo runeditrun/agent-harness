@@ -1,9 +1,10 @@
 """Which effort each kind of session runs at, and what model it actually ran on.
 
-A scheduled manager session runs on its Claude connection's own model, at high effort. The company's launcher settings
-name that model outside the seal (launch/company.env CO_MODEL, written into each Claude connection of the starter
-settings, which the pool reads again for every session), so a company moves to another model between two passes without
-a new harness, and moves back the same way. A route never changes a connection's home, billing or provider. Claude always
+A scheduled manager session runs on its Claude connection's own model, at high effort, or medium for customers' messages
+alone. The company's launcher settings name that model outside the seal (launch/company.env CO_MODEL, written into each
+Claude connection of the starter settings, which the pool reads again for every session), so a company moves to another
+model between two passes without a new harness, and moves back the same way. A route never changes a connection's home,
+billing or provider. Claude always
 comes first: a Codex connection takes a session, scheduled or setup, when every Claude connection is at its limit, or at a
 company with none. passes/routes.log names the connection and the model the CLI itself reported for each session, so a
 move to Codex and a model the provider substituted are both seen.
@@ -13,8 +14,8 @@ import json
 # (model, effort): None for the model is the connection's own.
 ROUTES = {
     "manager": {"claude": (None, "high"), "codex": (None, "high")},
-    # Customers' messages alone (run-pass.sh --messages).
-    "messages": {"claude": (None, "high"), "codex": (None, "high")},
+    # Customers' messages alone (run-pass.sh --messages): judged blind, the answers were as good as at high.
+    "messages": {"claude": (None, "medium"), "codex": (None, "medium")},
 }
 
 
