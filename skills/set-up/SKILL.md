@@ -68,7 +68,9 @@ the command that takes it, so ask the owner about it first. If `rer cloudflare` 
 ask once. Run `rer cloudflare --login` in a tool's checkout inside the company folder: it opens their browser, or with
 `--device` prints an address and a code to put before them. One login, kept in the company folder's own `.rer-home`,
 serves everyone who works there. Never ask them to connect Cloudflare to the Business. Stop does not reach this login,
-so read the policy before a deploy.
+so read the policy before a deploy. An owner whose tools are already installed can move the key to this computer later:
+Settings › Hosting, **Start**. Update HappyToHelp to 0.4.131 or later first, or they can't finish. Follow "Move the key to
+this computer" in https://app.runeditrun.com/agents/business-tools.md, and tell them before they press what it says will end.
 
 **No hosting yet.** When `hand_off` in the handover is empty, `hosting` is not `managed` and `cloudflare.key` is not
 `owner`, the owner has still to connect a Cloudflare account, and only they can. Prepare each tool as far as it goes

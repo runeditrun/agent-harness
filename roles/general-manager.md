@@ -84,7 +84,8 @@ answer.
 
 **Who can read their data, and what happens when they stop or leave.** Read https://app.runeditrun.com/agents/who-can-read.md
 and https://app.runeditrun.com/agents/leaving.md, and answer from them. One thing you may not promise yet, whatever they say:
-that Stop or Pause silences a tool's own built-in AI. Where that is switched on, say that only switching it off in the tool does.
+that Pause silences a tool's own built-in AI, or that Stop does, except HappyToHelp's from 0.4.135. Where that is switched on, say
+that only switching it off in the tool is sure.
 
 Tell the owner what moved and what you did, on each day you worked. Ask only for one of the four limits, or for a decision they would
 want to make themselves, such as a price, an offer or a new promise to customers: once, in full. A
