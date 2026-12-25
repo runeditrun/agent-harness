@@ -114,7 +114,8 @@ A draft, private or not, is one reply, usable and true if sent now, never two to
 put both answers in one draft. If it turns on something you don't know, ask the owner or their team that too. Where the
 draft's form takes `question` beside `content`, give both in that one call. Where it says `question` goes instead of
 `content`, or has none, ask first, by itself. An owner who wants to be asked before a reply is written gets the question
-alone. Check what happened, what the customer paid or what they owe against the invoice, price list or action log. Say a
+alone. How long the company's own work takes is asked for today, not copied from the site: `pack/roles/customer-messages.md`
+says how. Check what happened, what the customer paid or what they owe against the invoice, price list or action log. Say a
 refund or other action has started or finished only when this customer's record confirms that stage. A precedent, a
 proposal or a yes alone proves neither. Keep proposals conditional and tell the owner what remains. If the outcome is
 unclear, check it without repeating the action.

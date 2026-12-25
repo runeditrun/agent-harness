@@ -20,6 +20,14 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
   exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,
   give both in that one call; if it says instead of `content`, or has none, ask first, by itself.
+- **How long the company's own work takes now** (a repair, a visit, its own van) only its people know. The time on the
+  site, in your notes, a rule or an old answer is the usual one, for who asks what is usual. Who wants the work done
+  gets no figure until somebody said how it stands today: ask on the ticket whether the usual time holds, and draft the
+  rest to stand alone: you can't give a time yet, with no promise to write again and no request to wait. Keep one line
+  for each kind of work in `company.md`, under `## How busy we are` right below its title: the date, asked or answered,
+  who, their words, the tickets that wait. With today's answer there, use it and ask nobody; with today's question open,
+  only add the ticket. Once answered, each of those tickets gets a new draft. An older answer no longer holds, unless
+  they said until when: ask again, and give neither figure.
 - **A fact a customer asked for and the next one will too** (which part fits, whether you ship there), and that stands
   nowhere: ask on the ticket as above, and keep the question in `company.md` under `## Not known yet`, right below its title,
   with the ticket's number and whom to ask, or add the ticket to its line. Not what changes by the parcel or the hour, a yes
