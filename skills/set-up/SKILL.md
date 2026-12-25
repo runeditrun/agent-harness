@@ -9,6 +9,10 @@ First give the company its memory if it has none: `record/` in the company folde
 (`git init`), with the pages `pack/AGENTS.md` names. Write what set-up teaches you there; the first manager session
 starts from it.
 
+Tell the owner once, in a report: each session's full transcript, customers' messages it read included, stays on this
+computer in the company folder's `passes/` and is deleted after 30 days. If they want another number of days, write it as
+`keep_days` in `passes/transcripts.json` and leave `since` as it is.
+
 Done means the tool is live under the company's name and doing its main job the first time the owner opens it.
 
 **Catalogue releases.** `rer clone <listing>` in the company folder clones the seed and prints its set-up fields. Keep

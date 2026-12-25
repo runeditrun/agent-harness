@@ -85,6 +85,11 @@ settings name the model (company.env `CO_MODEL`), so it moves between passes wit
 changes a home or billing. Claude always comes first: a Codex connection takes a session when every Claude one is at its
 limit, or at a company with none.
 `passes/routes.log` records each session's model and effort, the model the CLI reported it ran, and any substitution.
+Each session's whole transcript, customers' messages it read included, is `passes/<time>-<agent>.log` in the company folder
+(setup's is `passes/setup-<id>-<agent>.log`). The next session deletes it `keep_days` after its last line, unless it was cut
+short and its work still has to be finished (`transcripts.py`). That number, 30 at first, is in `passes/transcripts.json`,
+which the first session on this pack writes. Its `since` is that session's time: no transcript last written before it ever
+goes. A number or time that is missing or odd deletes nothing.
 
 On a desktop the agent runs unsealed and asks nobody (Claude's `dontAsk`): it may use the tools `agent_pool.py` lists in
 `DESKTOP_ALLOW`, which the owner approved at Connect, and is refused any other. Deny rules in the person's own Claude

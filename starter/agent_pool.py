@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_limits import no_work, signed_out, usage_refusal
 import routes
+import transcripts
 
 EXHAUSTED = 76
 SIGNED_OUT = 79
@@ -154,6 +155,7 @@ def note_route(folder, prefix, mode, kind, model, effort, note, ran=None):
 def run(settings, prefix, command):
     config = json.loads(settings.read_text())
     path = Path(config["folder"]) / "passes" / ".agent-limits.json"
+    transcripts.clear(path.parent)
     prompt = sys.stdin.buffer.read()
     mode = os.environ.pop("RER_SESSION_MODE", "")
     return invoke(config, path, prefix, command, prompt, mode)
