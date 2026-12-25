@@ -147,7 +147,7 @@ $skills"
 if [ "$trigger" = --beside ]; then
   prompt+=$'\n'"Tool events woke this session, beside any other session that is running: $starter_wake"
 else
-  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (the first line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves, so a look for them is never what is due: what else you would look at again goes on a line of its own under the time, look {\"name\":\"<call>\",\"arguments\":{…}} (Looking is not a session, in your role). Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers, or the approval id of the call a tool held for it, on a line under it, such as: answered 12 b3315d39-4d7b-4348-9306-3d11a5151ae5. An answer you do not name starts a session of its own."
+  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (the first line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves, so a look for them is never what is due: what else you would look at again goes on a line of its own under the time, look {\"name\":\"<call>\",\"arguments\":{…}} (Looking is not a session, in your role). Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers, or the approval id of the call a tool held for it, on a line under it, such as: answered 12 b3315d39-4d7b-4348-9306-3d11a5151ae5. An answer you do not name starts a session of its own, but a yes to a held call that its tool then carries out can start none. Where work of yours goes on only after such a yes, name that call as well: waiting b3315d39-4d7b-4348-9306-3d11a5151ae5. The line counts until the yes comes, whatever later sessions write."
 fi
 if [ -f launch/launch-brief.md ]; then
   prompt+=$'\n'"Read launch/launch-brief.md for the completion format."
@@ -159,7 +159,7 @@ This company is set to take every tool release as it publishes: a wake for a rel
 elif [ "$trigger" = --wake ]; then
   prompt+=$'\n'"What woke this session: $starter_wake."
   case $starter_wake in *owner_answer*)
-    prompt+=$'\n'"The owner answered: act on their new answers (decision_answers). New fault_answers say what was found in a fault this company reported and the version that fixes it." ;;
+    prompt+=$'\n'"The owner answered: act on their new answers (decision_answers, held_call_answers). New fault_answers say what was found in a fault this company reported and the version that fixes it." ;;
   esac
 fi
 if [ -n "$open_now" ]; then

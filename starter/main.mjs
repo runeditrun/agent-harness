@@ -10,7 +10,7 @@ import { acknowledgedAlerts, alertNotes, doorLook, doorOf, healthLook, isDoor, n
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
 import { acknowledge, harnessWatch, installReason, newInstall, readInstalls } from './install.mjs';
-import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWakes } from './wakes.mjs';
+import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersion, queueWaited, queueWakes } from './wakes.mjs';
 import { askAgain, findOffers } from './outside.mjs';
 import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
@@ -49,17 +49,19 @@ const unpairedMs = 2 * 3600_000;
 const nextMinMs = 15 * 60_000, nextDefaultMs = 24 * 3600_000, nextMaxMs = 7 * 24 * 3600_000;
 const recordOf = folder => join(folder, existsSync(join(folder, 'record')) ? 'record' : 'operations');
 // Under it, `answered 12 15` names the owner's answers it dealt with that came while it ran, a held call's by its approval id
-// (open-now.mjs), and each `look {…}` line a read that the starter makes for it until the answer changes (looks.mjs).
+// (open-now.mjs), `waiting <approval id>` a held call it goes on after (queueWaited), and each `look {…}` line a read that the starter
+// makes for it until the answer changes (looks.mjs).
 async function nextSession(folder) {
  const path = join(recordOf(folder), 'next-session');
  try {
   const info = await stat(path);
   if (info.isFile() && info.size < 4096) {
    const [words, ...lines] = (await readFile(path, 'utf8')).trim().split('\n').map(line => line.trim());
-   return { words, lines, writtenAt: info.mtimeMs, answered: lines.flatMap(line => /^answered\b(.*)$/.exec(line)?.[1].match(/[\w-]+/g) ?? []) };
+   const named = word => [words, ...lines].filter(line => new RegExp(`^${word}\\b`).test(line)).flatMap(line => line.slice(word.length).match(/[\w-]+/g) ?? []);
+   return { words, lines, writtenAt: info.mtimeMs, answered: named('answered'), waiting: named('waiting') };
   }
  } catch {}
- return { words: '', lines: [], writtenAt: 0, answered: [] };
+ return { words: '', lines: [], writtenAt: 0, answered: [], waiting: [] };
 }
 // A session that only people outside woke keeps the time already set (kept), unless it wrote another.
 async function chosenNext(folder, startedAt, kept, now = Date.now()) {
@@ -485,6 +487,10 @@ async function run(file) {
       worker = undefined;
      }
     } else if (worker?.kind === 'pass') observeAnswers(worker.seen, handover);
+    if (!worker) {
+     const waited = queueWaited(handover, events, await nextSession(config.folder));
+     if (waited !== events) await saveEvents(waited);
+    }
     if (resting) continue;
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();

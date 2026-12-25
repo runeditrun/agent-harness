@@ -101,7 +101,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.deepEqual(new Set((await readFile(calls, 'utf8')).trim().split('\n')), new Set(['read_handover', 'installations.list']));
 });
 
-test('an answer that comes during a session wakes another only where the session did not say it dealt with it', { timeout: 60_000 }, async t => {
+test('an answer wakes a session unless one that ran dealt with it, or its tool carried the call out and nobody waits for that', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-meanwhile-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
  const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
@@ -115,7 +115,7 @@ test('an answer that comes during a session wakes another only where the session
  await mkdir(join(folder, 'record'), { recursive: true });
  await mkdir(join(folder, 'passes'));
  await mkdir(bin);
- const held = ['b3315d39-4d7b-4348-9306-3d11a5151ae5', '0c52a7de-9e14-4f0b-8a66-71d2f3b4c5d6'];
+ const held = ['b3315d39-4d7b-4348-9306-3d11a5151ae5', '0c52a7de-9e14-4f0b-8a66-71d2f3b4c5d6'], more = ['3a64b0a8-bfaa-48e1-a6e1-bf58ff1130ae', '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', '5e0d9c1a-2b3c-4d5e-8f60-718293a4b5c6'];
  const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [],
   open_asks: held.map(id => ({ class: 'company_review', session: 'first', reference: `first/review in happytohelp ${id.replaceAll('-', ' ')}`, asked_at: new Date().toISOString() })) };
  await writeFile(handoverPath, JSON.stringify(baseline));
@@ -125,6 +125,7 @@ process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handove
 `);
  // While the first session runs the owner gives answer 7 and then a yes to the first call a tool held, and it says both. While the
  // second runs they answer 7 again, and while the third runs they answer the second held call: each only leaves the first one's line.
+ // The fifth goes on after a call that is still held.
  await writeFile(agent, String.raw`#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync('prompts', fs.readFileSync(0, 'utf8') + '\n\u0000\n');
@@ -139,7 +140,7 @@ const yes = () => change(now => ({ open_asks: now.open_asks.slice(1) }));
 if (session === 1) { answer('Answer 7'); setTimeout(yes, 800); }
 if (session === 2) answer('Answer 7 again');
 if (session === 3) yes();
-setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7 ${held[0]}\n'), 1800);
+setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7 ${held[0]}\n' + (session === 5 ? 'waiting ${more[2]}\n' : '')), 1800);
 `, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
@@ -162,6 +163,24 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  await settled(4);
  const [, second, third] = await prompts();
  assert.ok(second.includes('Answer 8') && !second.includes('Answer 7 again') && third.includes('Answer 7 again'));
+
+ // From here on the Business says what became of each held call, and moves a second time for all but those carried out.
+ let independent = JSON.parse(await readFile(handoverPath, 'utf8')).wake[0].at;
+ const became = async (id, outcome) => {
+  const now = JSON.parse(await readFile(handoverPath, 'utf8')), at = new Date().toISOString();
+  if (outcome !== 'executed') independent = at;
+  await writeFile(handoverPath + '.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], independent_owner_answer_at: independent,
+   held_call_answers: [{ approval_id: id, tool: 'happytohelp.conversations.reply', outcome, at }, ...now.held_call_answers ?? []] }));
+  await rename(handoverPath + '.new', handoverPath);
+ };
+ await became(more[0], 'executed');
+ await settled(4);
+ await became(more[1], 'rejected');
+ await settled(5);
+ await became(more[2], 'executed');
+ await settled(6);
+ const [, , , , fifth, sixth] = await prompts();
+ assert.ok(fifth.includes(`"approval_id":"${more[1]}","tool":"happytohelp.conversations.reply","outcome":"rejected"`) && sixth.includes(`"waited_for":"${more[2]}"`));
 });
 
 test('a session its plan’s limit cut off goes on by itself once the plan has room, though what woke it is over by then', { timeout: 60_000 }, async t => {

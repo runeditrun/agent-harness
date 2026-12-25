@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { ownerAnsweredAt } from './wakes.mjs';
 
 // What a manager session starts from, taken from the handover the starter just read, and which of the owner's answers a
 // finished session already dealt with.
@@ -20,6 +21,7 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
   decision_questions: handover.decision_questions,
   decision_answers: recent,
   older_decision_answers: answers.length - recent.length || undefined,
+  held_call_answers: list(handover.held_call_answers).filter(row => !(Date.parse(row.at) < now - recentMs)),
   fault_answers: handover.fault_answers,
   open_asks: handover.open_asks,
   stranded_needs: handover.stranded_needs,
@@ -41,14 +43,13 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
 // The Business sets its one owner_answer time for an answer, and also for a switch pressed, a connection made, a key saved and
 // more, a moment after it saved what it stands for. These fields move by themselves or are judged below; a change in any other,
 // one this pack does not know included, may be what a wake stands for.
-const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'sessions', 'requests', 'open_asks', 'stranded_needs',
+const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'independent_owner_answer_at', 'held_call_answers', 'sessions', 'requests', 'open_asks', 'stranded_needs',
  'decision_answers', 'decision_questions', 'number_reports', 'number_report_types', 'catalogue_receipt', 'instruction']);
-const ownerWake = handover => list(handover.wake).find(row => row?.reason === 'owner_answer')?.at;
 const answerKey = row => `${row.id} ${row.at}`;
 const askKey = (row, reference) => JSON.stringify([row.class, row.session, reference]);
 const asks = handover => new Map(list(handover.open_asks).map(row => [askKey(row, row.reference), row.asked_at]));
 // A call that a tool holds for the owner's yes is an ask under the tool's own approval id, the one door-call.py names. Answered at the
-// tool, it only leaves the list: no decision_answers row says so.
+// tool, it only leaves the list: no decision_answers row says so. A Business with held_call_answers lists it there in the same read.
 const heldId = key => {
  const [kind, , reference] = JSON.parse(key);
  return kind === 'company_review' ? /[0-9a-f]{8}(?:[ -][0-9a-f]{4}){3}[ -][0-9a-f]{12}$/.exec(reference)?.[0].replaceAll(' ', '-') : undefined;
@@ -60,7 +61,7 @@ const questions = handover => [...list(handover.decision_questions), ...list(han
 export function handoverSeen(handover) {
  const rest = Object.keys(handover).filter(key => !moving.has(key)).sort().map(key => [key, handover[key]]);
  return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set(questions(handover)),
-  asks: asks(handover), wake: ownerWake(handover), fresh: new Map(), late: [], rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
+  asks: asks(handover), wake: ownerAnsweredAt(handover), fresh: new Map(), late: [], rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
 }
 
 // Follow the open asks even between the first and last reads of a pass. A connection can remove an unpressed
@@ -70,7 +71,7 @@ export function observeAnswers(seen, handover) {
  const open = asks(handover), closed = new Set();
  for (const [key, asked] of seen.asks) if (!open.has(key) || open.get(key) !== asked) closed.add(key);
  seen.asks = open;
- const wake = ownerWake(handover), advanced = wake && wake !== seen.wake;
+ const wake = ownerAnsweredAt(handover), advanced = wake && wake !== seen.wake;
  seen.wake = wake;
  // The read that finds a held call answered can show the wake it sets only to the next read.
  for (const row of seen.late) if (advanced && Date.parse(wake) <= row.read + 5000) row.wakes.push(wake);
@@ -86,12 +87,14 @@ export function observeAnswers(seen, handover) {
   const explains = advanced && (row.at === wake || (matched && delay >= 0 && delay <= 5000));
   seen.fresh.set(key, { id: String(row.id), at, wakes: explains ? [wake] : [] });
  }
+ const held = handover.held_call_answers, done = new Set(list(held).filter(row => row?.outcome === 'executed').map(row => row.approval_id));
  for (const key of closed) {
   const id = heldId(key);
-  if (id && !open.has(key)) {
+  // One its tool carried out woke nobody, so there is nothing to name.
+  if (id && !open.has(key) && !done.has(id)) {
    const row = { id, read: Date.now(), wakes: advanced ? [wake] : [] };
    seen.fresh.set(key, row);
-   seen.late.push(row);
+   if (!held) seen.late.push(row);
   }
   if (id || JSON.parse(key)[0] === 'cannot_wait') closed.delete(key);
  }

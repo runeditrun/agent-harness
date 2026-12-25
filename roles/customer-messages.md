@@ -98,5 +98,7 @@ A draft, or such a note, is refused if anybody wrote since you read: read again.
 A draft you leave as a note stays beside an older one, so its first line says which it replaces.
 
 What else you change in the record is only what a later session needs: what it could not find in the desk, and any
-colleague's rule that `company.md` lacks: one line, their words and reason, the ticket's number. Commit it there. Then
-stop, with one line.
+colleague's rule that `company.md` lacks: one line, their words and reason, the ticket's number. Commit it there. A yes that
+lets a held reply go may start no session, and most need none: notes wait for the next one. Only if something must follow
+that yes at once, such as an alert to take back, add `waiting <approval id>` on a line of its own to the record's
+`next-session`. Then stop, with one line.

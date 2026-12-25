@@ -25,6 +25,13 @@ function queueWake(events, reason, at, cursor = reason) {
  return { ...events, seen: { ...events.seen, [cursor]: time }, pending };
 }
 
+// When the owner last answered something that a session must hear of. The owner_answer wake moves for every answer; a Business that has
+// independent_owner_answer_at moves that one for each of them but a held call its tool then carried out. Null: no such answer yet.
+export function ownerAnsweredAt(handover) {
+ const at = handover.independent_owner_answer_at;
+ return typeof at === 'string' || at === null ? at : list(handover.wake).find(row => row?.reason === 'owner_answer')?.at;
+}
+
 export function queueWakes(handover, events, immediateReleases = false) {
  const independent = Object.hasOwn(handover, 'independent_new_work_at');
  let updated = events;
@@ -35,13 +42,27 @@ export function queueWakes(handover, events, immediateReleases = false) {
  for (const row of list(handover.wake)) {
   if (!eventKinds.has(row?.reason) || (independent && row.reason === 'new_work')) continue;
   if (row.reason === 'release' && !immediateReleases) continue;
-  updated = queueWake(updated, row.reason, row.at);
+  updated = queueWake(updated, row.reason, row.reason === 'owner_answer' ? ownerAnsweredAt(handover) : row.at);
  }
  if (!independent) return updated;
  // An offline starter can still see pre-upgrade work, using the same checkpoint as an old handover.
  updated = queueWake(updated, 'new_work', handover.legacy_new_work_at);
  // The legacy checkpoint can be newer than an independent signal.
  return queueWake(updated, 'new_work', handover.independent_new_work_at, 'independent_new_work');
+}
+
+// A session that goes on once a held call is carried out names it in next-session, `waiting <approval id>`: that yes moves no time of its
+// own (ownerAnsweredAt). Read while no manager session runs, so one that came before the line was written counts too. events.waits keeps
+// each until its yes, whatever later sessions write there, and one that is over for as long as the line still stands.
+export function queueWaited({ held_call_answers }, events, { waiting, answered }) {
+ const before = events.waits ?? {}, waits = {}, pending = [...events.pending];
+ const done = new Map(list(held_call_answers).filter(row => row?.outcome === 'executed').map(row => [row.approval_id, row.at]));
+ for (const id of new Set([...Object.keys(before), ...waiting.filter(id => requestId.test(id))])) {
+  if (before[id] === 'over' && !waiting.includes(id)) continue;
+  waits[id] = before[id] === 'over' || answered.includes(id) || done.has(id) ? 'over' : 'open';
+  if (before[id] !== 'over' && !answered.includes(id) && done.has(id)) pending.push({ reason: 'owner_answer', at: done.get(id), waited_for: id });
+ }
+ return JSON.stringify(waits) === JSON.stringify(before) ? events : { ...events, waits, pending };
 }
 
 // Each open request the Business lists queues one pass, once, by its id: a repeated handover, a second wake or a restart

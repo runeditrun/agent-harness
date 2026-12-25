@@ -9,7 +9,11 @@ session until set-up is done, then starts the company's general manager (`skills
   taken as that bound. Every time is the starter's own clock, so a test's driven clock reads it the same way;
 - when something changed: the owner's answer, request or standing direction, new Business work, access or choices, a
   release answer or an rer update. An unchanged input never wakes it twice, and every queued change rides on the one
-  session about to start;
+  session about to start. A yes to a call that a tool held, which the tool then carried out, starts none: a Business that
+  keeps `independent_owner_answer_at` moves that time for every other answer, and the starter goes by it (without it, by
+  the `owner_answer` wake, which every answer moves). A session with more to do after such a yes writes
+  `waiting <approval id>` in `next-session`. `starter-events.json` keeps the id under `waits` until the yes, which then
+  starts a session;
 - when a tool's address does not answer (looked at every five minutes) or its agent door is closed, and it is still so at
   a second look at least a minute later, just before the session would start (`alerts.mjs`). What was over by then, and
   every recovery, starts none: the wake line of the next session names it, with its times. If this computer cannot find a
