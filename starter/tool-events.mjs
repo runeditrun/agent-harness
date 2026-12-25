@@ -99,6 +99,8 @@ async function spoolIssues(call) {
  const { items: projects } = await call('spool.projects.list', {});
  const rows = [];
  for (const project of projects) {
+  // One being erased refuses to list its issues until that is done.
+  if (project.erasing_since != null) continue;
   const { items } = await call('spool.issues.list', { project: project.id });
   for (const issue of items) {
    if (issue.state !== 'open') continue;
