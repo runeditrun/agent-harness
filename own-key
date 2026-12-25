@@ -1,0 +1,107 @@
+#!/usr/bin/env -S python3 -I
+"""Keep the key you made for your agent, in one of your own tools, on this computer. Run it yourself, in your own terminal, in the company folder:
+
+    pack/own-key happytohelp           save a key: it asks for the tool's address and the key, and does not show the key
+    pack/own-key happytohelp --remove  take it off this computer
+    pack/own-key                       which tools have one here
+
+The steps are in pack/skills/set-up/own-key.md. The key goes to that tool's own address and nowhere else, and is never printed.
+"""
+import argparse, getpass, os, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'skills' / 'manage-on-schedule'))
+sys.dont_write_bytecode = True
+from tool_door import KEY, TOOL, Refused, keys_folder, origin_of, own_key, post
+
+# What an agent does in a help desk, by the calls that show it: the desk's own first, then a desk the owner keeps elsewhere.
+WORK = {'see who waits': 'outside.list', 'read a conversation': 'conversations.read', 'save a draft': 'conversations.draft',
+        'save a private note': 'conversations.note'}
+KEPT = {'read tickets of a Zendesk or Freshdesk you keep': 'outside_desk.read', 'leave a draft there as a note': 'outside_desk.draft'}
+
+
+def leave(words, code=1):
+    print(words, file=sys.stderr)
+    sys.exit(code)
+
+
+def ask(address, key, method, params):
+    return post(address + '/mcp', key, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
+
+
+def offered(address, key):
+    return {tool['name'] for tool in (ask(address, key, 'tools/list', {}).get('result') or {}).get('tools', [])}
+
+
+def opens(address, key, call):
+    """A tool lists calls this key does not open. Made with nothing filled in, a call does nothing and shows whether it does."""
+    try:
+        ask(address, key, 'tools/call', {'name': call, 'arguments': {}})
+    except Refused as error:
+        if error.status == '403':
+            return False
+        raise
+    return True
+
+
+def save(folder, tool, address, key):
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    staged = folder / f'.{tool}.{os.getpid()}'
+    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w') as out:
+        out.write(f'{address}\n{key}\n')
+    os.replace(staged, folder / tool)
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Keep the key you made for your agent in one of your tools.")
+    parser.add_argument('tool', nargs='?')
+    parser.add_argument('--remove', action='store_true')
+    options = parser.parse_args()
+    folder, tool = keys_folder(), options.tool
+    if not folder or not folder.parents[1].is_dir() or not (folder.parents[1] / 'pack').exists():
+        leave('Run it in the company folder, as pack/own-key.')
+    if not tool:
+        for name in sorted(path.name for path in folder.glob('[a-z]*')) if folder.is_dir() else []:
+            try:
+                print(f'{name}: {own_key(name)[0]}')
+            except Refused as error:
+                print(f'{name}: {error}')
+        return
+    if not TOOL.fullmatch(tool):
+        leave("Name the tool as its listing, for example: pack/own-key happytohelp", 2)
+    if not sys.stdin.isatty():
+        leave('The owner runs this themselves, in a terminal of their own. A key is never given to an agent or put in a chat.')
+    if options.remove:
+        (folder / tool).unlink(missing_ok=True)
+        print(f'It is off this computer. The key itself works until you press Stop beside it in {tool}: Agents, Your own agent.')
+        return
+    address = origin_of(input(f'Address of {tool}, as your browser shows it when it is open: '))
+    if not address:
+        leave('That is not an address that starts with https://. Nothing was saved.')
+    key = getpass.getpass('The key (it does not show here): ').strip()
+    if not KEY.fullmatch(key):
+        leave('That does not look like a key. Copy the whole key and nothing else. Nothing was saved.')
+    try:
+        calls = offered(address, key)
+    except Refused as error:
+        leave(f'{address} does not take this key. Nothing was saved.' if error.status == '401' else f'{address}: {error}. Nothing was saved.')
+    except ValueError:
+        leave(f'{address} did not answer as an agent door. Nothing was saved.')
+    save(folder, tool, address, key)
+    print(f'Saved. Your agent goes into {tool} with this key from now on, and by no other road.')
+    if not calls:
+        print(f'It can do nothing there yet: set the rules for your agent at {address}/agents.')
+    elif tool == 'happytohelp':
+        can = [words for words, name in {**WORK, **KEPT}.items() if f'{tool}.{name}' in calls and opens(address, key, f'{tool}.{name}')]
+        print('It can: ' + (', '.join(can) or 'none of what this pack does there') + '.')
+        if lacks := [words for words in WORK if words not in can]:
+            print('It cannot: ' + ', '.join(lacks) + f'. For that, make a key with Look and work at {address}/agents/keys and run this again.')
+        elif not set(KEPT) <= set(can):
+            print('It cannot work in a Zendesk or Freshdesk you keep. If you keep one, update HappyToHelp and make a new key.')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        leave('\nNothing was changed.')

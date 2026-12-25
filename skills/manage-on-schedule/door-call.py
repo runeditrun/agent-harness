@@ -14,7 +14,8 @@ answer above already said in the same words is not said again. Neither is what i
 own names, which are HappyToHelp's scopes.
 Add --door ADDRESS to use an address you already hold: it must be the door the Business gives.
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
-tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
+tool's door. Where the owner keeps a key of their own for the tool on this computer (pack/own-key), it uses that one and never
+the Business's. It sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
 never printed) and prints the answer's result. The door applies the company's signed policy itself: its classes, caps
 and the owner's approval for a customer send. Where a session reads the answer itself, one a door gives twice, as text and
 as structuredContent, is printed once, as structuredContent, and `list` leaves out what a caller does not need (`rpc
@@ -23,18 +24,20 @@ holds for the owner is put on their Today here, once, with the
 access that made it (a tool lets no other read it); what was done is said on standard error.
 Exit: 0 the result, 1 the Business, the door or the tool refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
 """
-import argparse, json, os, shutil, subprocess, sys, tempfile
+import argparse, json, os, shutil, subprocess, sys
+from collections import namedtuple
 from pathlib import Path
 
-PROTOCOL = '2025-11-25'
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+from tool_door import Refused, own_key, post
+
 HELD = 3
+# Where a tool's calls go and what opens it. `own`: the key is the owner's, not the Business's short access.
+Door = namedtuple('Door', 'tool address token own')
 # What native_approval.reference takes from a tool's native_approval.read answer under the same name.
 REFERENCE = ('business', 'owner', 'installation', 'native_owner', 'actor', 'tool', 'rule', 'decision', 'summary_sha256',
              'effect', 'policy', 'summary')
-
-
-class Refused(Exception):
-    """The Business or a door did not take a call; the message is its own words."""
 
 
 def refuse(words, code=2):
@@ -73,6 +76,12 @@ def batch(options):
 
 
 def access(tool, scopes):
+    try:
+        own = own_key(tool)
+    except Refused as error:
+        refuse(str(error), 1)
+    if own:
+        return Door(tool, own[0] + '/mcp', own[1], True)
     rer = shutil.which('rer')
     if not rer:
         refuse('no rer on PATH for app.access')
@@ -86,32 +95,24 @@ def access(tool, scopes):
     granted = json.loads(done.stdout)
     if not isinstance(granted.get('access_token'), str) or not isinstance(granted.get('resource'), str):
         refuse('app.access gave no access_token and resource', 1)
-    return granted['access_token'], granted['resource']
+    return Door(tool, granted['resource'], granted['access_token'], False)
 
 
-def answer(text, kind):
-    if 'text/event-stream' in kind:
-        events = [line[5:].strip() for line in text.splitlines() if line.startswith('data:')]
-        text = events[-1] if events else ''
-    return json.loads(text)
-
-
-def post(door, token, body):
-    with tempfile.NamedTemporaryFile('w', prefix='door-call-', suffix='.json', delete=False) as staged:
-        staged.write(json.dumps(body))
+def send(door, body):
+    """One request. What only the owner can mend is said in words they can act on."""
     try:
-        done = subprocess.run(['curl', '-q', '-sS', '--max-time', '90', '-H', '@-', '-H', 'Content-Type: application/json',
-                               '-H', 'Accept: application/json, text/event-stream', '-H', f'MCP-Protocol-Version: {PROTOCOL}',
-                               '--data-binary', '@' + staged.name, '-w', '\n%{http_code}\n%{content_type}', door],
-                              input=f'Authorization: Bearer {token}\n', capture_output=True, text=True, timeout=120)
-    finally:
-        os.unlink(staged.name)
-    if done.returncode != 0:
-        raise Refused(f'curl exit {done.returncode}: {done.stderr.strip()[-300:]}')
-    text, status, kind = done.stdout.rsplit('\n', 2)
-    if not status.isdigit() or int(status) >= 400:
-        raise Refused(f'the door answered HTTP {status}: {" ".join(text.split())[:400]}')
-    return answer(text, kind)
+        return post(door.address, door.token, body)
+    except Refused as error:
+        starter = 'Where a starter runs, it tells them when customers wait for it, so do not ask as well'
+        if door.own and error.status == '401':
+            words = f'The key the owner made for you ended or was stopped, and only they can make another. {starter}'
+        elif door.own and error.status == '403':
+            words = 'The key the owner made for you does not open this. If the work needs it, ask them once for a key that does'
+        elif error.code == 'business_may_only_ask':
+            words = f'Its owner lets the Business ask there, not enter, so you need a key they make themselves. {starter}'
+        else:
+            raise
+        raise Refused(f'{error}\n{words}: pack/skills/set-up/own-key.md. Take no other road into {door.tool}')
 
 
 def business(tool, arguments):
@@ -156,15 +157,15 @@ def held(result):
     return error if waits else None
 
 
-def ask(waiting, params, door, token):
+def ask(waiting, params, door):
     """What native_approval.reference takes for this approval: the tool's own business_request, else what its read says."""
     given = waiting.get('business_request')
     if not given:
         key = (params.get('arguments') or {}).get('idempotency_key')
         if not key:
             raise Refused('the call had no idempotency_key to read the approval by')
-        reply = post(door, token, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
-                                   'params': {'name': 'native_approval.read', 'arguments': {'idempotency_key': key}}})
+        reply = send(door, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+                             'params': {'name': 'native_approval.read', 'arguments': {'idempotency_key': key}}})
         read = (reply.get('result') or {}).get('structuredContent')
         if not read:
             raise Refused('native_approval.read: ' + json.dumps(reply)[:400])
@@ -176,14 +177,18 @@ def ask(waiting, params, door, token):
     return given['arguments']
 
 
-def put_on_today(waiting, options, params, door, token):
+def put_on_today(waiting, options, params, door):
     """Goes on from a held call with the same access, and never makes that call again."""
     approval = waiting['approval']
     print(f"door-call: HELD, not refused. This call waits for a yes (approval {approval['id']}). Do not make it again.",
           file=sys.stderr)
+    if door.own:
+        # Only the owner's own sign-in in the tool answers this one: the Business cannot read what their own agent asked.
+        print(f"door-call: it waits for the owner in the tool, at {approval['url']}. Say in your report that it waits there.", file=sys.stderr)
+        return
     asked = need = None
     try:
-        asked = ask(waiting, params, door, token)
+        asked = ask(waiting, params, door)
         found = business('native_approval.reference', asked)
         need = found['need']
         session = options.session or os.environ.get('RER_SESSION') or next(
@@ -233,14 +238,14 @@ def main():
         refuse('--scopes is needed')
     asked = options.scopes.split(',') if options.scopes else [row['name'] for row in rows if 'name' in row]
     method, params = request(options) if not rows else (None, None)
-    token, door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
-    if options.door and door_of(options.door) != door:
-        refuse(f'--door is not the door the Business gives for {options.tool} ({door})')
+    door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
+    if options.door and door_of(options.door) != door.address:
+        refuse(f'--door is not the door this company has for {options.tool} ({door.address})')
     if not rows:
-        return one(options, method, params, door, token)
+        return one(options, method, params, door)
     ended, said, stop = [], set(), ''
     for row in rows:
-        ended.append(several(options, row, door, token, said) if 'business' not in row else to_business(row, stop))
+        ended.append(several(options, row, door, said) if 'business' not in row else to_business(row, stop))
         # The report was written before the answers: it knows of a yes to wait for only where the call itself asked for one.
         if ended[-1] == 1:
             stop = 'a call above was refused'
@@ -249,9 +254,9 @@ def main():
     return next((code for code in (1, HELD) if code in ended), 0)
 
 
-def one(options, method, params, door, token):
+def one(options, method, params, door):
     try:
-        reply = post(door, token, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
+        reply = send(door, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
     except Refused as error:
         refuse(str(error), 1)
     if 'error' in reply:
@@ -261,7 +266,7 @@ def one(options, method, params, door, token):
     print(json.dumps(result, indent=1) if read_by_program() else json.dumps(once(result, options.action == 'list'), ensure_ascii=False))
     waiting = held(result)
     if waiting:
-        put_on_today(waiting, options, params, door, token)
+        put_on_today(waiting, options, params, door)
         return HELD
     return 1 if isinstance(result, dict) and result.get('isError') else 0
 
@@ -306,11 +311,11 @@ def new_only(value, said):
     return rows
 
 
-def several(options, row, door, token, said):
+def several(options, row, door, said):
     """One line of a batch, answered under its name: its structured content where it has one."""
     method, params = ('tools/list', {}) if 'forms' in row else ('tools/call', {'name': row['name'], 'arguments': row.get('arguments') or {}})
     try:
-        reply = post(door, token, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
+        reply = send(door, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
     except Refused as error:
         print(f"## {row.get('name', 'forms')}\ndoor-call: {error}", flush=True)
         return 1
@@ -327,7 +332,7 @@ def several(options, row, door, token, said):
     plain = not waiting and not result.get('isError') and 'structuredContent' in result
     say(row['name'], new_only(result['structuredContent'], said) if plain else once(result))
     if waiting:
-        put_on_today(waiting, options, params, door, token)
+        put_on_today(waiting, options, params, door)
         return HELD
     return 1 if result.get('isError') else 0
 
