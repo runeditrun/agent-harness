@@ -191,8 +191,8 @@ function startGroup(config, bin, args, { stdio = 'ignore', input, extraEnv = {},
 // The group's leader (agent_pool.py) keeps the setup lock's owner file as fd 3 until it ends; its agent does not inherit it.
 export function startSetup(config, session, reasons, lock, earlier = '') {
  const brief = `You are this company's general manager, setting it up, working from the current company folder. Read the pinned harness at ${JSON.stringify(config.harness)}:
-AGENTS.md, company/README.md, roles/general-manager.md and skills/set-up/SKILL.md. This computer is paired under the owner’s Connect consent.
-The Business guide is at ${config.origin}/agents/business.md. Start with rer business call read_handover --json, using the installed rer on PATH.
+AGENTS.md, company/README.md and skills/set-up/SKILL.md. This computer is paired under the owner’s Connect consent.
+Start with rer business call read_handover --json, using the installed rer on PATH. For a question these leave open, the Business guide is at ${config.origin}/agents/business.md.
 Reason for this session: ${JSON.stringify(reasons)}.
 Set up every chosen tool, with helpers as you see fit, and move the work from the old tools. See each tool's first real company work saved and read back through the paired tool.
 The starter reported session ${session} started. Use that name for session.report updates and end it with finished or stopped.

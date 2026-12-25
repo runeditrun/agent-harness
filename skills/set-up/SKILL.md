@@ -5,26 +5,58 @@ description: Set up a chosen tool, move the company's work onto it, and see its 
 
 # Set up a tool
 
+For a catalogue release this page, the handover and what `rer clone` prints are enough. Open the tool's source or docs,
+the Business's guides or a call's form only for a question they leave open: reading ahead is most of what a set-up costs.
+
 First give the company its memory if it has none: `record/` in the company folder, a private git repository
-(`git init`), with the pages `pack/AGENTS.md` names. Write what set-up teaches you there; the first manager session
-starts from it.
+(`git init`), with the pages `pack/AGENTS.md` names. What it sells, at what prices and terms, stands on its own
+site: read that once. Write what set-up teaches you there; the first manager session starts from it. Of an earlier attempt, read its record and what is in `work/`, not its log.
 
 Tell the owner once, in a report: each session's full transcript, customers' messages it read included, stays on this
 computer in the company folder's `passes/` and is deleted after 30 days. If they want another number of days, write it as
-`keep_days` in `passes/transcripts.json` and leave `since` as it is.
+`keep_days` in `passes/transcripts.json` and leave `since` as it is. A `working` report's `words` hold 2,000 characters,
+the closing one's 200. Name no customer in them.
 
 Done means the tool is live under the company's name and doing its main job the first time the owner opens it.
 
 **Catalogue releases.** `rer clone <listing>` in the company folder clones the seed and prints its set-up fields. Keep
-your files in `work/<tool>/`. Write a private answers file from the handover
-with `rer-setup.json`'s field names, a `company` object and the owner's mailbox in the seed's owner field. Deploy with
-`rer business run --grant <id> -- rer deploy --environment <env> --answers <file> --env-file <file>`; `hand_off` gives
-the environment. A first deploy can outlast a shell call, so run it in the background with its output in `work/<tool>/`
-and check on it before the session ends: what you start with `&` or nohup ends with the session. A service that
-must keep running starts in its own session:
-`python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' CMD ARGS > LOG 2>&1 &`. Settings such as
-`MAIL_*` go in the env file, and `rer business call mail.sender` provides the mail ones. Record any code change in
-`DIVERGENCE.md`.
+your files in `work/<tool>/`, mode 0600. The answers file has those fields' names, a `company` object and the owner's
+mailbox in the seed's owner field. For HappyToHelp, `work/happytohelp/answers.json`:
+
+```json
+{"WORKSPACE_NAME": "…", "WIDGET_ORIGIN": "https://<their site>", "OWNER_EMAIL": "…", "AUTOMATIC_MESSAGES": "off",
+ "MAIL_MODE": "off", "AI_PROVIDER": "later", "company": {"name": "…", "timeZone": "Asia/Tokyo", "about": "…",
+ "email": "…", "phone": "…", "address": "…", "website": "…"}}
+```
+
+Leave out what the company has not published; `--allow-seed-defaults` deploys without it. Then deploy, pair and verify in
+one go: write this as `work/<tool>/install.sh`, with the grant's id from the handover and the environment `hand_off`
+gives (else `production`), run it from the company folder with bash in the background, its output in `work/<tool>/`, and
+write the record meanwhile. See it end before the session does: what you start in the background ends with the session.
+
+```sh
+set -euo pipefail; umask 077
+T=happytohelp NAME=HappyToHelp SESSION=<session> GRANT=<id> W=$PWD/work/$T E=$PWD/work/$T/production.env
+cloud() { rer business run --grant "$GRANT" -- "$@"; }  # where the owner keeps the key: cloud() { "$@"; }
+touch "$E"; cd "$T"
+cloud rer deploy --environment production --answers "$W/answers.json" --allow-seed-defaults --env-file "$E" | tee "$W/deploy.log"
+A=$(sed -n 's/^Your application is live.* at \(https:[^ ]*\)\.$/\1/p' "$W/deploy.log")
+rer business call session.report --session "$SESSION" --state working --words "$NAME is live. Connecting it now." \
+  --tools "[{\"name\":\"$NAME\",\"product\":\"$NAME\",\"address\":\"$A\",\"open\":false}]"
+rer business call app.pair --app "$T" --json > "$W/pair.json"
+{ grep -v '^RER_' "$E" || :; python3 -I -c 'import json,sys; print(json.load(sys.stdin)["trust_env_file"]["content"])' < "$W/pair.json"; } > "$E.new"
+mv "$E.new" "$E"
+cloud rer deploy --environment production --pair --env-file "$E"
+rer business call app.verify_owner --app "$T" --json
+for page in /health /help; do curl -sS -o /dev/null -w "$page %{http_code}\n" "$A$page"; done
+```
+
+If it stops, mend that step and go on from it. `Local lifecycle failed (Error)` in a Cloudflare account that never had a
+Worker means it has no workers.dev name yet: under `cloud`, `PUT {"subdomain":"<company>"}` to
+`https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain` with `$CLOUDFLARE_API_TOKEN`
+gives it one. HappyToHelp is made for Cloudflare's Workers Paid plan, from US$5 a month for the whole account, and
+untried on the free one: that is the owner's to buy, so tell them once. Record any code change in `DIVERGENCE.md`. A service that must keep running starts in its own session:
+`python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' CMD ARGS > LOG 2>&1 &`.
 
 **The owner keeps the Cloudflare key** when `read_handover` says `cloudflare.key` is `owner`. Follow "Install with the
 owner's own login" in the Business's agent guide: plain `rer deploy` without `rer business run --grant`, in the account
@@ -39,24 +71,29 @@ here, then put that one step on their Today, naming the tools that wait for it: 
 `provider_sign_in`, action `Connect Cloudflare`, page `/business/<id>/setup`, `because`, and `stands_still` `setup` if
 nothing else can go on. Connecting wakes the next session, which withdraws the ask and goes on.
 
-**Pair and verify.** Report the tool's address in `session.report`'s `tools` row, its `name` the product's (Pantry), not the
-company's name you gave it as `APP_NAME`. Apply `app.pair`'s `trust_env_file`
-lines with `rer deploy --pair --env-file <file>`, then run `app.verify_owner`. Keep that file and give it to every later
-`rer deploy` of the tool: without it the tool leaves the Business, although the deploy says it is complete. `--pair`
-does not change whether the tool takes imports. If the Business refuses an import for want of `RER_IMPORT_DOOR=on`, run
-the full `rer deploy` once with the lines of `app.pair`'s `env_file`, which has it, and verify again. Leave mail
-settings out of that deploy: the tool keeps those it has. Read the health endpoint and the customer page signed out, and
-save and read back the tool's first real work through its door. For HappyToHelp, put `mail.mailbox`'s settings in the
-env file, written to a file and never printed, and apply them with `rer deploy --set-secret`. Report `open: true` once a
-customer can use it, and tell the owner in one sentence what they can now do.
+**Pair and verify.** In the `tools` row `name` is the product's (Pantry), not the company's name you gave it as
+`APP_NAME`. Keep the env file and give it to every later `rer deploy` of the tool: without it the tool leaves the
+Business, although the deploy says it is complete. `--pair` does not change whether the tool takes imports. If the
+Business refuses an import for want of `RER_IMPORT_DOOR=on`, run the full `rer deploy` once with the lines of
+`app.pair`'s `env_file`, which has it, and verify again. Leave mail settings out of that deploy: the tool keeps those it
+has.
 
-**Before customers can write to HappyToHelp.** Start a new one quiet: put `"AUTOMATIC_MESSAGES": "off"` in the answers
-file of its first deploy (0.4.124 or later; it counts only when the desk is created). Without it the desk answers
+Then save the tool's first real work through its door and read it back. In HappyToHelp that is an answer to a message
+that waits: one door-call batch reads it (`happytohelp.conversations.list` with `needs_reply`, then
+`happytohelp.conversations.read`), a second saves and reads back; `pack/roles/customer-messages.md` has the forms. A
+draft is seen only by the person it is saved under: where a colleague copies it out, put it in a private note. Report
+`open: true` once a customer can use the tool, and tell the owner in one sentence what they can now do.
+
+**Mail.** To send HappyToHelp's mail to customers, put `mail.mailbox`'s settings in the env file, never printed, and apply
+them with `rer deploy --set-secret`. To read a Gmail mailbox that stays in charge, with the owner's exact steps:
+`pack/skills/set-up/gmail-read-only.md`.
+
+**Before customers can write to HappyToHelp.** Start a new one quiet: `"AUTOMATIC_MESSAGES": "off"` in its first
+deploy's answers (0.4.124 or later; it counts only when the desk is created). Without it the desk answers
 customers by itself: an away message in the chat, AI replies where an AI key is installed, mails for "received" and
-"solved", and a rating request, whatever the company's rule on messages says. On an earlier version, or a desk created
-without that line, call `happytohelp.notices.read`, then `happytohelp.notices.hold`, `happytohelp.notices.workflow.hold`
-and `happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and `happytohelp.away_message.set` with `on`
-false (before 0.4.123 the owner turns the away message off under Settings, Project, Availability). Read them back either way.
+"solved", and a rating request, whatever the company's rule on messages says. For a desk
+created without that line: `happytohelp.notices.read`, then `happytohelp.notices.hold`, `happytohelp.notices.workflow.hold`,
+`happytohelp.notices.survey.hold`, `happytohelp.ai_replies.draft`, and `happytohelp.away_message.set` with `on` false.
 Then ask the owner once, by name, which of these they want. The first reply you write also waits for the owner's yes on
 its exact words, and until then a customer of a quiet desk hears nothing, so make that call as soon as you can.
 
