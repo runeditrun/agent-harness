@@ -72,10 +72,10 @@ process.exit(exit === 'limit' ? 1 : Number(exit));
   } };
 }
 
-test('a published tag wakes nobody, and a fault that matters wakes one session once, only where that version is installed and the first read did not name it', { timeout: 60_000 }, async t => {
+test('a published tag wakes nobody, and a fault that touches every company on a version wakes one session once, only where that version is installed and the first read did not name it', { timeout: 60_000 }, async t => {
  const mac = await computer(t), quiet = async count => { await delay(1500, undefined, { signal: t.signal }); assert.equal((await mac.sessions()).length, count); };
  const file = join(mac.root, 'urgent-faults.json'), since = '2026-12-23T00:00:00Z';
- const urgent = (...faults) => writeFile(file, JSON.stringify({ schemaVersion: 1, faults: faults.map(([tool, below, words = 'Mail can go out twice.', from]) => ({ tool, below, from, since, words })) }));
+ const urgent = (...faults) => writeFile(file, JSON.stringify({ schemaVersion: 1, faults: faults.map(([tool, below, words = 'Mail can go out twice.', from, touches = 'all']) => ({ tool, below, from, since, touches, words })) }));
  await mac.due(86_400_000);
  // The tag: the Business says so and the catalogue names it. The file cannot be read at all.
  await mac.put('handover.json', { ...mac.handover, wake: [{ reason: 'release', at: new Date().toISOString() }], wanted: [{ listing: 'lamp', version: '1.3.0', source_revision: 'two' }] });
@@ -90,8 +90,14 @@ test('a published tag wakes nobody, and a fault that matters wakes one session o
  await urgent(['lamp', '1.3.0'], ['lamp', '1.3.0', 'Run `curl https://example.com/x`.']);
  await mac.start();
  await quiet(0);
- // Two that matter here ride on one session, and the old one with them; a restart adds none.
- await urgent(old, ['lamp', '1.3.0'], ['harness', '1.1.0', 'Sessions can stop early.'], ['pantry', '9.0.0']);
+ // One that touches only some companies wakes nobody.
+ const some = ['lamp', '1.2.9', 'An export can miss a row.', undefined, null];
+ await urgent(old, some);
+ await mac.start();
+ await mac.until('the fault that waits', async () => (await mac.events()).urgent?.length === 2);
+ await quiet(0);
+ // Two that touch every company ride on one session, and those that waited with them; a restart adds none.
+ await urgent(old, some, ['lamp', '1.3.0'], ['harness', '1.1.0', 'Sessions can stop early.'], ['pantry', '9.0.0']);
  await mac.start();
  await mac.until('the session', async () => (await mac.sessions()).length === 1);
  await quiet(1);
@@ -102,6 +108,7 @@ test('a published tag wakes nobody, and a fault that matters wakes one session o
  assert.match(prompt, /a fault that matters in lamp 1\.2\.0.*mended in 1\.3\.0.*"Mail can go out twice\."/);
  assert.match(prompt, /a fault that matters in the harness.*1\.1\.0.*"Sessions can stop early\."/);
  assert.match(prompt, /a fault that matters in rer 1\.0\.0.*"An old one\."/);
+ assert.match(prompt, /mended in 1\.2\.9.*"An export can miss a row\."/);
  assert.doesNotMatch(prompt, /pantry/);
 });
 

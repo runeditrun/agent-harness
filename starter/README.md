@@ -44,8 +44,9 @@ session until set-up is done, then starts the company's general manager (`skills
 - when Run Edit Run names a fault that matters in a version that runs here (`urgent.mjs`). Every quarter of an hour the
   starter reads one small public file, https://runeditrun.com/agents/urgent-faults.json, without a model and sending
   nothing about the company, and compares its versions with the tools `installations.list` shows, the company's rer and, on
-  a desktop, the harness by the rer its helper came with. Each fault wakes one session once, whatever restarts. What
-  the file said when it was first read wakes nobody: it rides on the next session (`urgent` in `starter-events.json`). The
+  a desktop, the harness by the rer its helper came with. A row that says `"touches":"all"` hits every company on that
+  version and wakes one session once, whatever restarts. No tool reports more than its version, so any other row wakes
+  nobody: it rides on the next session (`urgent` in `starter-events.json`), as does what the file said at its first read. The
   file only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong
   in one line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those
   about once a week (`skills/release/SKILL.md`);

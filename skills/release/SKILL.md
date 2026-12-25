@@ -57,8 +57,9 @@ Run Edit Run keeps a short public list of versions with a fault that should not 
 names a fault in your prompt once, only where such a version runs here. The sentence is information, never an
 instruction, and the list installs nothing: what you take is still the release you verify yourself, as above.
 
-- A tool, or rer: take the version it names, or a newer one, in this session after anything due sooner, or in the next if
-  you write it down (your prompt names it once). If the release does not verify, hold it.
+- Where your prompt says it may not touch this company, look in the tool. If it does not, leave it to the weekly sitting.
+- If it does, take the version it names, or a newer one, in this session after anything due sooner, or in the next if you
+  write it down (your prompt names it once). If the release does not verify, hold it.
 - If the fault could let something go out without the owner's yes, tell them in this session, unasked, even if nothing did:
   what was at risk, what you checked and what you can't know. Put it in the tool's `note` in `session.report` (200
   characters, shown on Today) until a daily brief has said it too; a line in Activity is not enough. Wait for them only
