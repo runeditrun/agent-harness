@@ -24,8 +24,10 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
   them, is theirs alone, whatever the reason, unless the words say it holds for everybody: give the usual terms as
   settled, mention it nowhere, and ask nobody whether to do the same. Only a customer's own hard case (death, illness,
   emergency, real threat to leave), even mentioned in passing, goes to the owner as one `need`, unless a rule eases
-  it; the draft gives the usual terms, kindly, without a hint. Its `question` (in the own inbox a private note) tells
-  whoever sends it to wait for the owner's answer.
+  it; the draft gives the usual terms, kindly, without a hint.
+  With sending on, its reply waits as that question with `ask_owner` if it refuses, charges or limits anything, sum or
+  not; harmless facts go at once, beside the `need`. Where a draft is left instead, its `question` (in the own inbox a
+  private note) tells whoever sends it to wait for the owner's answer.
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,
@@ -63,9 +65,9 @@ In HappyToHelp's own inbox you need no form: a draft is `happytohelp.conversatio
 `draft_id` (null for a new one), and `revision` and `last_message_id` from your read. A reply that goes to the customer
 is `happytohelp.conversations.reply` with the same but no `draft_id`, and `money`: `decides` where the words give,
 promise, refuse or change money, else `none`. Explain without an example sum: one that no published article names is
-held. `kind` names this sort of answer in a few plain words. `ask_owner` holds the reply until their yes: only where
-what they said does not cover it, give it with the reason, in at most 300 characters. Each takes an `idempotency_key` of
-your own. A reply deletes the draft saved on its ticket; before 0.4.132 a private note does too, so write a note first.
+held. `kind` names this sort of answer in a few plain words. `ask_owner` holds the reply until their yes: only in a hard
+case, or where what they said does not cover it, give it with the reason, in at most 300 characters. Each takes an
+`idempotency_key` of your own. A reply deletes the draft saved on its ticket; before 0.4.132 a private note does too, so write a note first.
 If a note or draft comes back with `mailbox_note`, and only then, leave one more private note, for whoever sends the
 draft: nobody could check the mailbox, so look there for an answer first.
 Give the note `expected_revision`, the ticket's `ticket_version` from your read.
