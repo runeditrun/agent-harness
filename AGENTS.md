@@ -94,7 +94,8 @@ owner from the managed Inbox through Settings → Your help desk → their provi
 **Talking to customers.** Just before drafting or sending a reply, and before relying on an older draft, reread the
 conversation and the owner's current rules where they set them. For a desk kept through HappyToHelp, get the rules
 from `happytohelp.outside_desk.list` and the ticket from `happytohelp.outside_desk.read`. In `rests_on` name only the
-rule IDs and earlier ticket numbers you used. Warn the owner if a draft in their hands no longer fits.
+rules and earlier tickets your words use. Fill in each call as its form asks today: releases differ, and your notes may be
+older. Warn the owner if a draft in their hands no longer fits.
 
 Include private notes in that read. Check who answered and what remains. A teammate may have replied independently.
 Different wording alone can't tell you who wrote it or whether they used your draft. Match the signature to the
