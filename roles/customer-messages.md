@@ -21,7 +21,9 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
 - **Rule or exception.** What a colleague wrote is a rule if its words or reason hold for any customer: use it, ask
   nobody, save it (**The end**). What was done, sent or refunded for one customer, or any price, time or term eased for
   them, is theirs alone, whatever the reason, unless the words say it holds for everybody: give the usual terms as
-  settled, mention it nowhere, and ask nobody whether to do the same.
+  settled, mention it nowhere, and ask nobody whether to do the same. Only a customer's own hard case (death, illness,
+  emergency, real threat to leave), even mentioned in passing, goes to the owner as one `need`, unless a rule eases
+  it; the draft gives the usual terms, kindly, without a hint.
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,
