@@ -147,7 +147,7 @@ $skills"
 if [ "$trigger" = --beside ]; then
   prompt+=$'\n'"Tool events woke this session, beside any other session that is running: $starter_wake"
 else
-  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (one line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves. Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers on a second line, such as: answered 12. An answer you do not name starts a session of its own."
+  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (the first line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves, so a look for them is never what is due: what else you would look at again goes on a line of its own under the time, look {\"name\":\"<call>\",\"arguments\":{…}} (Looking is not a session, in your role). Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers on a line under it, such as: answered 12. An answer you do not name starts a session of its own."
 fi
 if [ -f launch/launch-brief.md ]; then
   prompt+=$'\n'"Read launch/launch-brief.md for the completion format."
@@ -171,7 +171,7 @@ if [ "$trigger" = --messages ]; then
   mkdir -p "work/$pass_id"
   printf '%s\n' "$starter_wake" > "work/$pass_id/waiting"
   company_page=$(cat "$here/../../company/README.md")  # a session that cannot read what this company forbids does not start
-  prompt="Customers wrote. This session's pass id is $pass_id, and it starts in $company. Keep any file you make in work/$pass_id/.
+  prompt="Customers wrote, or the team answered a question you left on a ticket. This session's pass id is $pass_id, and it starts in $company. Keep any file you make in work/$pass_id/.
 Read what waits: python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp batch --args-file work/$pass_id/waiting
 What is open with the owner: ${open_now:-read it with rer business call read_handover --json}
 Your own skills and tools, in $record/skills/:

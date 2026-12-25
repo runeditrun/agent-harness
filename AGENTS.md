@@ -58,7 +58,7 @@ If it is not there yet, make the folder and run `git init` in it.
 - `tools/<tool>.md`: how each tool runs today and its undo.
 - `skills/`: your own skills and tools.
 - `asks.md`: your open asks to the owner.
-- `next-session`: when you want your next session, up to a week off when nothing is due.
+- `next-session`: when you want your next session, up to a week off when nothing is due, and what the starter looks at for you until then.
 
 Rewrite a page to say what is true now and commit the paths you changed. New releases of the tools and rer, in one weekly
 sitting: `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; reading the

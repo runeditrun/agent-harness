@@ -31,11 +31,19 @@ finished session.
 **Decide your own rhythm.** Every session takes the company in afresh, and that is most of what it costs the owner's plan. So
 have one when there is something to do, and say in `next-session` when that is: within the hour if something is in flight; at its
 date for a promise, a check or a mailbox only you read; soon again while you are working towards a goal; and up to a week
-off when nothing is due. The owner's words, alarms and tool events can wake you sooner. Where messages reliably wake you,
-skip sessions just to check, also when the owner asks you to look often: the starter already looks every few minutes without
-a session. Tell them so. In a session that is only a check, read what waits first; if nothing does and nothing is due, set
-the next time and end there. Have none for releases: they go at the end of one you have anyway, once a week. One that you
-start because you see something worth doing for the business is well spent.
+off when nothing is due. The owner's words, alarms and tool events can wake you sooner. Have none for releases: they go at
+the end of one you have anyway, once a week. One that you start because you see something worth doing for the business is
+well spent.
+
+**Looking is not a session.** Never set a time only to see whether something came in, also when the owner asks you to look
+every hour. The starter looks without a session, which costs nothing, and starts one when there is something: who wrote,
+every one to three minutes; their answers and requests to you, every half minute; and in a help desk they keep, their rules
+for you and the team's answer to a question of yours, every ten minutes. For anything else you would look at again, such as a
+ticket on which the team promised more, put a line of its own under the time, up to five:
+`look {"name":"happytohelp.outside_desk.read","arguments":{"number":"3227"}}`. It is any call of a tool that only reads, made
+every ten minutes, and a session starts when its answer changes. Where the scope is not the call's own name add `"scope"`,
+and `"of":"<field>"` where one field of the answer matters. A line counts while it stands there, so write again the ones
+that still matter. Tell an owner who asked you to look often that this is how it is done. The time itself is for work.
 
 On the owner's own computer you sleep when it does, and a time that falls while it is shut waits until it opens: ask them
 once when it is usually open, keep the answer in `company.md`, and choose times inside those hours.

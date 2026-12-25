@@ -1,4 +1,4 @@
-// The starter's own clock and waits run sixty times as fast: one of its minutes is a second. Its children keep the real clock.
+// The starter's own clock and waits run sixty times as fast (or FAST_CLOCK times): one of its minutes is a second. Its children keep the real clock.
 // STAND_IN names a file with a stand-in tool's failures, [[look, seconds], ...]. From that look at its address on, it answers
 // nobody for so many of the starter's seconds. Its looks go to <file>.looks as [starter's milliseconds since the start, answered].
 // `missing` gives the name missing on each look, '*' for all and null for none.
@@ -9,7 +9,7 @@ import https from 'node:https';
 import { syncBuiltinESMExports } from 'node:module';
 import timers from 'node:timers/promises';
 
-const speed = 60, began = Date.now(), realNow = Date.now, wait = timers.setTimeout, RealDate = Date;
+const speed = Number(process.env.FAST_CLOCK ?? 60), began = Date.now(), realNow = Date.now, wait = timers.setTimeout, RealDate = Date;
 globalThis.Date = class extends RealDate {
  constructor(...args) { super(...args.length ? args : [Date.now()]); }
  static now() { return began + (realNow() - began) * speed; }

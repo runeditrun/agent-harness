@@ -53,6 +53,16 @@ session until set-up is done, then starts the company's general manager (`skills
   file only wakes and tells: a release is still taken by its signed notice. A file that is missing, unreadable or wrong
   in one line changes nothing. A tool's ordinary release wakes nobody (see `releaseIntake`): the manager takes those
   about once a week (`skills/release/SKILL.md`);
+- when something the manager would look at again has changed (`looks.mjs`), so that a look which finds nothing costs no
+  session. The manager names a read under the time in `next-session`, `look {"name":"<call>","arguments":{…}}`, up to five.
+  In a help desk the owner keeps through HappyToHelp, their rules for the agent are looked at unnamed, and so is the team's
+  answer to a question the agent left on a ticket that still waits, which starts the short session that a customer's message
+  does. Each is made every ten minutes and before any session, and wakes when two reads two minutes apart show the same new
+  answer; only a call that the tool marks as reading is made. The starter keeps a fingerprint of the answer (`looks` in
+  `starter-events.json`), never its words. After a manager's session a named look starts afresh, because its own work changes
+  what it sees: what changes between its last read and that look, most often within a minute, wakes nobody. A look that cannot be made six times in a
+  row, about an hour, starts one session that says so, since that is not the same as nothing new. So does the kept help desk when
+  its tool answers and cannot read it, and an answer that differs at every read;
 - beside any other session, under its own lock, for a tool event: an Uptime check down, an Oncall alert or incident, or a
   new or regressed Spool issue (`tool-events.mjs`). Each wakes once, after a second look as above. One that is over by
   then, or an open incident whose source recovered, waits for the manager's next session. One still open wakes up to seven days after it
