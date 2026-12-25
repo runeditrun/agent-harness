@@ -10,7 +10,7 @@
 batch makes several calls in one command, in order: one JSON object a line, {"name": "...", "arguments": {...}}, on standard
 input or in FILE; {"forms": ["<call>", ...]} says how those calls are filled in, and {"business": "session.report",
 "arguments": {...}} calls the Business, only if nothing above it was refused. What an answer above already said in the same
-words is not said again. Without --scopes it asks for the calls' own names, which are HappyToHelp's scopes.
+words is not said again. Neither is what is null. Without --scopes it asks for the calls' own names, which are HappyToHelp's scopes.
 Add --door ADDRESS to use an address you already hold: it must be the door the Business gives.
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
@@ -279,9 +279,10 @@ def to_business(row, refused):
 
 
 def new_only(value, said):
-    """The value without what an answer above already gave: a longer listed thing keeps its number or id, a longer text says so."""
+    """The value without what an answer above already gave: a longer listed thing keeps its number or id, a longer text says so.
+    What is null is left out, and so is a time in milliseconds that stands beside itself in words (at, at_iso)."""
     if isinstance(value, dict):
-        return {key: new_only(item, said) for key, item in value.items()}
+        return {key: new_only(item, said) for key, item in value.items() if item is not None and not value.get(f'{key}_iso')}
     if isinstance(value, str):
         if len(value) <= 60 or value not in said:
             said.add(value)
