@@ -13,6 +13,8 @@ import json
 # (model, effort): None for the model is the connection's own.
 ROUTES = {
     "manager": {"claude": (None, "high"), "codex": (None, "high")},
+    # Customers' messages alone (run-pass.sh --messages).
+    "messages": {"claude": (None, "high"), "codex": (None, "high")},
 }
 
 

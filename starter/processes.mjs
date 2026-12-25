@@ -228,6 +228,13 @@ export function runPass(config, reasons, event, also = [], open = '') {
  });
 }
 
+// The manager's session for customers' messages alone: the calls that read them, one a line, and what is open (messages.mjs).
+export function runMessages(config, calls, open) {
+ return startGroup(config, '/bin/bash', [join(skill(config), 'run-pass.sh'), config.folder, primaryAgent(config).kind, '--user', '--messages'], {
+  input: calls + (open && `\n\n${open}`),
+ });
+}
+
 // A manager session for tool events, or to go on with one that was cut (no events), beside any other session under its own lock.
 export function runBeside(config, events) {
  const payload = events.map(({ seat, tool, kind, id, subject, at }) => ({ seat, tool, kind, id, subject, at }));

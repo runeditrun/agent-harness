@@ -1,7 +1,7 @@
 #!/bin/bash
-# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--wake | --beside | --release <tool> <repo> <tag> <commit> <run-url>]
-# One session of the company's general manager. --wake reads what woke it on stdin and takes the pass lock; --beside reads
-# tool events on stdin and runs beside any other session under its own lock; --release is the release watcher's; with no
+# Usage: run-pass.sh <company folder> [claude|codex] [--user] [--wake | --messages | --beside | --release <tool> <repo> <tag> <commit> <run-url>]
+# One session of the company's general manager. --wake reads what woke it on stdin and takes the pass lock; --messages is
+# the same for customers' messages alone, with the calls that read them on stdin (starter/messages.mjs); --beside reads tool events on stdin and runs beside any other session under its own lock; --release is the release watcher's; with no
 # trigger it is a session started by hand. The prompt reaches the agent on stdin, never in argv, which every process of this
 # user can read.
 set -euo pipefail
@@ -15,12 +15,12 @@ trigger=${4:-}
 case "$trigger" in
   '') ;;
   --release) [ "$#" -eq 9 ] || refuse "give the full release wake" ;;
-  --wake|--beside) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
+  --wake|--messages|--beside) [ "$#" -eq 4 ] || refuse "give the starter wake on stdin" ;;
   *) refuse "unknown starter wake" ;;
 esac
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 starter_wake= open_now=
-if [ "$trigger" = --wake ] || [ "$trigger" = --beside ]; then
+if [ "$trigger" = --wake ] || [ "$trigger" = --messages ] || [ "$trigger" = --beside ]; then
   starter_wake=$(cat)
   # After an empty line comes what is open at the Business, for the prompt alone (starter/open-now.mjs).
   case $starter_wake in *$'\n\n'*) open_now=${starter_wake#*$'\n\n'}; starter_wake=${starter_wake%%$'\n\n'*} ;; esac
@@ -168,10 +168,24 @@ Use this to start. After a long wait, check read_handover again before a consequ
 read_handover also has the grants, connections and the tools the owner wants, for work that needs them."
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
+if [ "$trigger" = --messages ]; then
+  mkdir -p "work/$pass_id"
+  printf '%s\n' "$starter_wake" > "work/$pass_id/waiting"
+  prompt="Customers wrote. This session's pass id is $pass_id, and it starts in $company.
+Read what waits: python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp batch --args-file work/$pass_id/waiting
+What is open with the owner: ${open_now:-read it with rer business call read_handover --json}
+Your own skills and tools, in $record/skills/:
+$skills
+Your other notes are in $record/. This is company.md, its first 12,000 characters if it is longer:
+
+$(head -c 12000 "$record/company.md" 2>/dev/null || echo 'not written yet')"
+  export RER_AGENT_PAGE="$here/../../roles/customer-messages.md"
+  mode=messages
+fi
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
 status=0
 if [ -n "$starter_settings" ]; then
-  printf '%s' "$prompt" | RER_SESSION_MODE=manager RER_SESSION_SEAT=$seat python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
+  printf '%s' "$prompt" | RER_SESSION_MODE=${mode:-manager} RER_SESSION_SEAT=$seat python3 -I "$here/../../starter/agent_pool.py" "$starter_settings" "$company/passes/$stamp" -- "${attempt[@]}" --pool || status=$?
 else
   printf '%s' "$prompt" | RER_AGENT_KIND="$agent" RER_AGENT_BIN="$agent" RER_AGENT_MODEL='' RER_AGENT_EFFORT='' \
     "${attempt[@]}" > "passes/$stamp-$agent.log" 2>&1 || status=$?

@@ -5,7 +5,7 @@ import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, releaseEndedSetup, runBeside, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
+import { call, linkPack, releaseEndedSetup, runBeside, runMessages, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
 import { acknowledgedAlerts, alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLookMs, standing, toldBefore } from './alerts.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
@@ -14,6 +14,7 @@ import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersio
 import { askAgain, findOffers } from './outside.mjs';
 import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
+import { messageCalls, onlyMessages } from './messages.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
 import { customerFeed, nextLook, pollToolEvents, queueToolEvents, toolPollMs, toolSources } from './tool-events.mjs';
@@ -532,11 +533,13 @@ async function run(file) {
       else if (peopleDue(readable, events)) people = readable;
      }
      const kept = people.length && !woken ? { at: next.nextWakeAt, words: (await nextSession(config.folder)).words } : undefined;
+     // Messages alone get a session of their own kind. What else a session is told waits for the next ordinary one.
+     const messages = Boolean(kept) && onlyMessages(people);
      if (people.length) reasons.push(peopleReason(people, kept?.at));
      // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
-     if (!setup && !firstManagement && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
+     if (!setup && !firstManagement && !messages && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
      // Whatever starts it, a session is told everything that failed since the last one that worked.
-     if (event || reasons.length) {
+     if (!messages && (event || reasons.length)) {
       next.alerts = acknowledgedAlerts(events.alerts ?? [], previous?.alerts);
       reasons.push(...alertNotes(next.alerts, previous?.alerts));
      }
@@ -561,10 +564,11 @@ async function run(file) {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases, listed: next.listed } });
      } else if (event || reasons.length) {
+      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered }, open = openNow(handover);
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
-      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered };
-      worker = begin('pass', runPass(config, reasons, event, also, openNow(handover)), { event, also, people, kept, next, installed: installed.id, seen });
+      worker = messages ? begin('pass', runMessages(config, messageCalls(people), open), { people, kept, next, seen })
+       : begin('pass', runPass(config, reasons, event, also, open), { event, also, people, kept, next, installed: installed.id, seen });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && await launcherReady()) {

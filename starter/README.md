@@ -74,6 +74,12 @@ passwords, new keys) are left to them; what `company/excluded-sources.json` keep
 to people go through the company's tools, never straight to a sender's API. Each refusal says what to do instead.
 Everything else goes through the Business and the tools' doors, which apply the company's signed policy to every act.
 
+Where customers' messages in the help desk the owner keeps are all that woke it (`messages.mjs`), the manager starts small:
+`roles/customer-messages.md` stands in for the CLI's own prompt, a shell for its tools, and the prompt has the owner's current
+words, `company.md` and one command that reads every waiting message. It goes on as the full manager where a message
+needs more than an answer. Anything else that wakes the company at the same time makes it an ordinary session, and what an
+ordinary session is told (what failed, a new installation) waits for the next one.
+
 Every scheduled session runs on its Claude connection's own model at high effort (`routes.py`): the company's launcher
 settings name the model (company.env `CO_MODEL`), so it moves between passes without a new harness. A route never
 changes a home or billing. Claude always comes first: a Codex connection takes a session when every Claude one is at its

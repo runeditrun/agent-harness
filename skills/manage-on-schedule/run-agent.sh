@@ -15,6 +15,9 @@ model=$RER_AGENT_MODEL
 effort=${RER_AGENT_EFFORT:-}
 # The selected kind follows this attempt into its rer Business replies. A desktop session brings settings of its own (agent_pool.py).
 more=${RER_AGENT_SETTINGS:-}
+# A session for customers' messages alone has one page and a shell in place of the CLI's own prompt and tools (run-pass.sh).
+page=${RER_AGENT_PAGE:-}
+unset RER_AGENT_PAGE
 unset RER_AGENT_BIN RER_AGENT_MODEL RER_AGENT_EFFORT RER_AGENT_SETTINGS
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # One protected marker per invocation, independent of wall time, concurrent seats and guard.log.
@@ -45,12 +48,14 @@ case $kind in
     if [ "${RER_DESKTOP_AGENT:-}" = 1 ]; then permission=dontAsk; sources=(); fi
     effort_option=()
     [ -z "$effort" ] || effort_option=(--effort "$effort")
+    told=(--append-system-prompt-file "$here/SKILL.md")
+    [ -z "$page" ] || told=(--system-prompt-file "$page" --tools Bash)
     # tool-life: what the session's Bash tool shells leave behind ends with it. A TERM waits for it, then exits.
     trap 'exit 143' TERM
     "$here/tool-life" "$company" \
     "$binary" -p --model "${model:-opus}" ${effort_option[@]+"${effort_option[@]}"} --permission-mode "$permission" \
       --output-format stream-json --verbose ${sources[@]+"${sources[@]}"} --strict-mcp-config --no-session-persistence \
-      --append-system-prompt-file "$here/SKILL.md" --settings "$settings"
+      "${told[@]}" --settings "$settings"
     ;;
   codex)
     args=(exec --disable apps --skip-git-repo-check -C "$company" --ephemeral -c "$settings")
@@ -61,7 +66,7 @@ case $kind in
       args+=(--model "${model:-gpt-6.3-astra}" --sandbox danger-full-access -c approval_policy=never -c "model_reasoning_effort=${effort:-high}" --ignore-user-config --dangerously-bypass-hook-trust)
     fi
     if [ "${4:-}" = --pool ]; then args+=(--json); fi
-    policy=$(cat "$here/SKILL.md")
+    policy=$(cat "${page:-$here/SKILL.md}")
     { printf '%s\n\n' "$policy"; cat; } | "$binary" "${args[@]}" -
     ;;
   *) echo "run-agent.sh: unknown agent kind" >&2; exit 3 ;;

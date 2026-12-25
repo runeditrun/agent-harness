@@ -56,6 +56,13 @@ DESKTOP_SETTINGS = {"permissions": {"allow": DESKTOP_ALLOW, "deny": OTHER_SESSIO
                     "promptCacheTtl": "5m", "disableBundledSkills": True}
 
 
+def session_settings(config, mode):
+    if config.get("desktop") is True:
+        return DESKTOP_SETTINGS
+    # A session for messages is over within minutes: the hour's cache would never pay.
+    return {"promptCacheTtl": "5m"} if mode == "messages" else {}
+
+
 def connections(config, mode=""):
     agents = config["agent"]
     legacy = isinstance(agents, dict)
@@ -209,7 +216,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
         for index, (use_model, effort, note) in enumerate(candidates):
             if command:
                 env.update(RER_AGENT_BIN=binary, RER_AGENT_MODEL=use_model or "", RER_AGENT_EFFORT=effort or "",
-                           RER_AGENT_SETTINGS=json.dumps(DESKTOP_SETTINGS) if config.get("desktop") is True else "")
+                           RER_AGENT_SETTINGS=json.dumps(session_settings(config, mode)))
                 note_route(folder, prefix, mode, kind, use_model, effort, note)
             else:
                 for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_SETTINGS"):
