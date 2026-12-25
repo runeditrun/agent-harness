@@ -164,8 +164,7 @@ elif [ "$trigger" = --wake ]; then
 fi
 if [ -n "$open_now" ]; then
   prompt+=$'\n'"What was open at the Business when this session started: $open_now
-Use this to start. After a long wait, check read_handover again before a consequential change.
-read_handover also has the grants, connections and the tools the owner wants, for work that needs them."
+Use this in place of read_handover to start. After a long wait, check read_handover again before a consequential change."
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 if [ "$trigger" = --messages ]; then

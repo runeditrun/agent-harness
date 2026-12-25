@@ -571,7 +571,7 @@ async function run(file) {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases, listed: next.listed } });
      } else if (event || reasons.length) {
-      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered }, open = openNow(handover);
+      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered }, open = openNow(handover, { work: !messages });
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
       worker = messages ? begin('pass', runMessages(config, messageCalls(people), open), { people, kept, next, seen })

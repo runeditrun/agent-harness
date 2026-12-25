@@ -8,7 +8,8 @@ const filled = value => value != null && value !== false && !(Array.isArray(valu
 
 // The owner's words and what is still open, so that a session need not read the whole handover to find them. The prompt goes in
 // on stdin and nothing here is kept in a file. '' where the handover holds nothing open, or too much: the session reads it then.
-export function openNow(handover, now = Date.now()) {
+// With `work`, also what a session needs to act on it: the grants to run under, and each tool the owner wants with their rule on it.
+export function openNow(handover, { work = false, now = Date.now() } = {}) {
  const answers = list(handover.decision_answers), recent = answers.filter(row => !(Date.parse(row.at) < now - recentMs));
  const mail = handover.company_mail;
  const open = {
@@ -24,8 +25,15 @@ export function openNow(handover, now = Date.now()) {
   switches: handover.switches,
   company_mail: mail?.whose === 'manager' ? mail : undefined,
  };
- const text = JSON.stringify(Object.fromEntries(Object.entries(open).filter(([, value]) => filled(value))));
- return text === '{}' || text.length > mostLength ? '' : text;
+ const some = Object.entries(open).filter(([, value]) => filled(value));
+ if (!some.length) return '';
+ if (work) some.push(...Object.entries({
+  grants: list(handover.grants).filter(row => row.state === 'approved').map(({ id, name, account_id }) => ({ id, name, account_id })),
+  cloudflare: handover.cloudflare,
+  wanted: list(handover.wanted).map(({ listing, name, words, beside, owner_rule, owner_workflow }) => ({ listing, name, words, beside, owner_rule, owner_workflow })),
+ }).filter(([, value]) => filled(value)));
+ const text = JSON.stringify(Object.fromEntries(some));
+ return text.length > mostLength ? '' : text;
 }
 
 // The Business sets its one owner_answer time for an answer, and also for a switch pressed, a connection made, a key saved and
