@@ -33,8 +33,20 @@ sys.dont_write_bytecode = True
 from tool_door import Refused, own_key, post
 
 HELD = 3
-# Where a tool's calls go and what opens it. `own`: the key is the owner's, not the Business's short access.
-Door = namedtuple('Door', 'tool address token own')
+
+
+class Door(namedtuple('Door', 'token address')):
+    """What opens a tool and where its calls go. Managers' own scripts take it as `token, door = access(tool, scopes)` and give both to
+    post(door, token, body), so it stays that pair. `own`: the key is the owner's, not the Business's short access."""
+    tool, own = '', False
+
+
+def door_to(tool, token, address, own):
+    door = Door(token, address)
+    door.tool, door.own = tool, own
+    return door
+
+
 # What native_approval.reference takes from a tool's native_approval.read answer under the same name.
 REFERENCE = ('business', 'owner', 'installation', 'native_owner', 'actor', 'tool', 'rule', 'decision', 'summary_sha256',
              'effect', 'policy', 'summary')
@@ -81,7 +93,7 @@ def access(tool, scopes):
     except Refused as error:
         refuse(str(error), 1)
     if own:
-        return Door(tool, own[0] + '/mcp', own[1], True)
+        return door_to(tool, own[1], own[0] + '/mcp', True)
     rer = shutil.which('rer')
     if not rer:
         refuse('no rer on PATH for app.access')
@@ -95,7 +107,7 @@ def access(tool, scopes):
     granted = json.loads(done.stdout)
     if not isinstance(granted.get('access_token'), str) or not isinstance(granted.get('resource'), str):
         refuse('app.access gave no access_token and resource', 1)
-    return Door(tool, granted['resource'], granted['access_token'], False)
+    return door_to(tool, granted['access_token'], granted['resource'], False)
 
 
 def send(door, body):

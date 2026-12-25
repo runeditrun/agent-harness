@@ -83,10 +83,11 @@ class Door:
 
     def call(self, name, args, *scopes):
         try:
-            token, door = self.access(scopes)
-            answer = self.how.post(door, token, {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}})
+            answer = self.how.send(self.access(scopes), {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}})
         except SystemExit as ended:  # door-call has printed the reason
             raise Refused(f'door-call ended with {ended.code}, its reason is above') from ended
+        except self.how.Refused as error:
+            raise Refused(str(error)) from error
         result = answer.get('result') or {}
         if 'error' in answer or result.get('isError'):
             told = answer.get('error') or (result.get('_meta') or {}).get('com.runeditrun/error') or result.get('content')
