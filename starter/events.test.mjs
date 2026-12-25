@@ -115,25 +115,31 @@ test('an answer that comes during a session wakes another only where the session
  await mkdir(join(folder, 'record'), { recursive: true });
  await mkdir(join(folder, 'passes'));
  await mkdir(bin);
- const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [] };
+ const held = ['b3315d39-4d7b-4348-9306-3d11a5151ae5', '0c52a7de-9e14-4f0b-8a66-71d2f3b4c5d6'];
+ const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [],
+  open_asks: held.map(id => ({ class: 'company_review', session: 'first', reference: `first/review in happytohelp ${id.replaceAll('-', ' ')}`, asked_at: new Date().toISOString() })) };
  await writeFile(handoverPath, JSON.stringify(baseline));
  await writeFile(join(root, 'starter-wakes.json'), JSON.stringify({ ...running(nextWork(baseline, {}, null).next), nextWakeAt: new Date(Date.now() - 1000).toISOString() }));
  await writeFile(rer, `import { readFileSync } from 'node:fs';
 process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
 `);
- // While the first session runs the owner gives answer 7, and it says so. While the second runs they answer that again, and it
- // only leaves the first one's line in place.
+ // While the first session runs the owner gives answer 7 and then a yes to the first call a tool held, and it says both. While the
+ // second runs they answer 7 again, and while the third runs they answer the second held call: each only leaves the first one's line.
  await writeFile(agent, String.raw`#!/usr/bin/env node
 const fs = require('node:fs');
 fs.appendFileSync('prompts', fs.readFileSync(0, 'utf8') + '\n\u0000\n');
 const session = fs.readFileSync('prompts', 'utf8').split('\n\u0000\n').length - 1;
-const words = { 1: 'Answer 7', 2: 'Answer 7 again' }[session], at = new Date().toISOString();
-if (words) {
- const now = JSON.parse(fs.readFileSync('handover.json', 'utf8'));
- fs.writeFileSync('handover.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers.filter(({ id }) => id !== 7), { id: 7, at, words }] }));
+const change = to => {
+ const at = new Date().toISOString(), now = JSON.parse(fs.readFileSync('handover.json', 'utf8'));
+ fs.writeFileSync('handover.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], ...to(now, at) }));
  fs.renameSync('handover.new', 'handover.json');
-}
-setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7\n'), 1000);
+};
+const answer = words => change((now, at) => ({ decision_answers: [...now.decision_answers.filter(({ id }) => id !== 7), { id: 7, at, words }] }));
+const yes = () => change(now => ({ open_asks: now.open_asks.slice(1) }));
+if (session === 1) { answer('Answer 7'); setTimeout(yes, 800); }
+if (session === 2) answer('Answer 7 again');
+if (session === 3) yes();
+setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7 ${held[0]}\n'), 1800);
 `, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
@@ -153,7 +159,7 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  const now = JSON.parse(await readFile(handoverPath, 'utf8')), at = new Date().toISOString();
  await writeFile(handoverPath + '.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers, { id: 8, at, words: 'Answer 8' }] }));
  await rename(handoverPath + '.new', handoverPath);
- await settled(3);
+ await settled(4);
  const [, second, third] = await prompts();
  assert.ok(second.includes('Answer 8') && !second.includes('Answer 7 again') && third.includes('Answer 7 again'));
 });

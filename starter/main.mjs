@@ -48,15 +48,15 @@ const unpairedMs = 2 * 3600_000;
 // requests and tool events wake it sooner. Every time is the starter's own clock, never a file's.
 const nextMinMs = 15 * 60_000, nextDefaultMs = 24 * 3600_000, nextMaxMs = 7 * 24 * 3600_000;
 const recordOf = folder => join(folder, existsSync(join(folder, 'record')) ? 'record' : 'operations');
-// Under it, `answered 12 15` names the owner's answers it dealt with that came while it ran (open-now.mjs), and each `look {…}` line a
-// read that the starter makes for it until the answer changes (looks.mjs).
+// Under it, `answered 12 15` names the owner's answers it dealt with that came while it ran, a held call's by its approval id
+// (open-now.mjs), and each `look {…}` line a read that the starter makes for it until the answer changes (looks.mjs).
 async function nextSession(folder) {
  const path = join(recordOf(folder), 'next-session');
  try {
   const info = await stat(path);
   if (info.isFile() && info.size < 4096) {
    const [words, ...lines] = (await readFile(path, 'utf8')).trim().split('\n').map(line => line.trim());
-   return { words, lines, writtenAt: info.mtimeMs, answered: lines.flatMap(line => /^answered\b(.*)$/.exec(line)?.[1].match(/\d+/g) ?? []) };
+   return { words, lines, writtenAt: info.mtimeMs, answered: lines.flatMap(line => /^answered\b(.*)$/.exec(line)?.[1].match(/[\w-]+/g) ?? []) };
   }
  } catch {}
  return { words: '', lines: [], writtenAt: 0, answered: [] };
