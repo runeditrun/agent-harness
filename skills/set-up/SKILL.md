@@ -89,6 +89,10 @@ draft is seen only by the person it is saved under: where a colleague copies it 
 them with `rer deploy --set-secret`. To read a Gmail mailbox that stays in charge, with the owner's exact steps:
 `pack/skills/set-up/gmail-read-only.md`.
 
+A reply you write that HappyToHelp mails carries two lines on top which the approval may not show (0.4.131 and older never
+do): the agent's name, and "This reply was written by an AI assistant." Before the first one goes out, show the owner both
+lines exactly as the customer will see them, and check that the name is one the owner chose.
+
 **Before customers can write to HappyToHelp.** Start a new one quiet: `"AUTOMATIC_MESSAGES": "off"` in its first
 deploy's answers (0.4.124 or later; it counts only when the desk is created). Without it the desk answers
 customers by itself: an away message in the chat, AI replies where an AI key is installed, mails for "received" and
