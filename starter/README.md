@@ -85,7 +85,7 @@ It goes on as the full manager where a message needs more than an answer. Anythi
 same time makes it an ordinary session, and what an ordinary session is told (what failed, a new installation) waits for
 the next one.
 
-Every scheduled session runs on its Claude connection's own model at high effort, or medium for messages alone (`routes.py`): the company's launcher
+Every scheduled session runs on its Claude connection's own model at high effort, or medium for messages alone and for setup (`routes.py`): the company's launcher
 settings name the model (company.env `CO_MODEL`), so it moves between passes without a new harness. A route never
 changes a home or billing. Claude always comes first: a Codex connection takes a session when every Claude one is at its
 limit, or at a company with none.

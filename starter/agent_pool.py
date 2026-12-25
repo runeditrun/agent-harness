@@ -108,8 +108,10 @@ def save_limit(path, key, reset, now):
                 Path(out.name).unlink(missing_ok=True)
 
 
-def setup_command(kind, binary, model, folder, desktop=False):
+def setup_command(kind, binary, model, folder, desktop=False, effort=None):
     option = ["--model", model] if model else []
+    if effort and kind == "claude":
+        option += ["--effort", effort]
     # A Claude setup session runs under the same lifeline as a scheduled one: what its Bash tool shells leave behind
     # ends with it.
     life = [str(TOOL_LIFE), str(folder)]
@@ -165,7 +167,7 @@ def tries(mode, kind, model, command):
     """The route for this session on this connection, then the connection's own model if the route is refused before
     work. Setup keeps the connection's own model."""
     if not command:
-        return [(model, None, None)]
+        return [(model, routes.choose("setup", kind)[1], None)]
     wanted, effort = routes.choose(mode, kind)
     wanted = wanted or model
     return [(wanted, effort, None)] if wanted == model else [(wanted, effort, None), (model, effort, None)]
@@ -224,7 +226,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                 for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_SETTINGS"):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
-                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True)
+                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True, effort)
                 result = subprocess.run(run, input=prompt + note_cut, stdout=log, stderr=subprocess.STDOUT, env=env)
                 if command:
                     note_route(folder, prefix, mode, kind, use_model, effort, f"exit {result.returncode}",
