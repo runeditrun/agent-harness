@@ -99,7 +99,9 @@ from `happytohelp.outside_desk.list` and the ticket from `happytohelp.outside_de
 rules and earlier tickets your words use. Fill in each call as its form asks today: releases differ, and your notes may be
 older. Warn the owner if a draft in their hands no longer fits.
 
-Include private notes in that read. Check who answered and what remains. A teammate may have replied independently.
+Include private notes in that read. Check who answered and what remains. A teammate may have replied independently: then
+save no draft. The call that saves a reply checks this once more; a private note does only with `expected_revision` (the
+ticket's `ticket_version`). A new draft takes the older one's place, or says in its first line that it does.
 Different wording alone can't tell you who wrote it or whether they used your draft. Match the signature to the
 intended signer or leave it blank. Share lessons from edits as suggestions, distinct from the owner's instructions.
 

@@ -34,6 +34,7 @@ promise, refuse or change money, else `none`. Explain without an example sum: on
 held. `kind` names this sort of answer in a few plain words. `ask_owner` holds the reply until their yes: only where
 what they said does not cover it, give it with the reason, in at most 300 characters. Each takes an `idempotency_key` of
 your own. A private note or a reply deletes the draft saved on its ticket, so write a note first and the draft after it.
+Give the note `expected_revision`, the ticket's `ticket_version` from your read.
 For any other call, `{"forms":["<call>"]}` in a batch shows it.
 
 **When a message needs more than an answer** (a deletion, a cancellation you must carry out, a complaint, a fault,
@@ -53,5 +54,8 @@ them of, goes in its own report before that one, state `working`, with
 was paid twice."}`: `action` is what their Yes does, `default` the same with your reason, `class` a word of your own,
 and `because` and `default` have at most 240 characters.
 
-A draft is refused if anybody wrote since you read, so it needs no second look. Change the record only where a later
-session needs something it could not find in the desk, and commit it there. Then stop, with one line.
+A draft, or such a note, is refused if anybody wrote since you read: read again, and where a teammate answered leave none.
+A draft you leave as a note stays beside an older one, so its first line says which it replaces.
+
+Change the record only where a later session needs something it could not find in the desk, and commit it there. Then
+stop, with one line.
