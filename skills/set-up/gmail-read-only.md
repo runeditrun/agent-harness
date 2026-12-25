@@ -21,8 +21,9 @@ rer business run --grant <id> -- rer deploy --environment production --env-file 
   --set-secret MAIL_PROVIDER,MAIL_FROM,MAIL_RELAY_URL,MAIL_API_KEY,MAIL_RECIPIENTS,MAIL_MODE
 ```
 
-Put these lines in `production.env` too, so that a later deploy keeps them. Make `work/google/`, and in it `address.txt` with the callback address of step 4: `request.reply` refuses that address,
-Google's addresses with `/auth` or a query in them, and lines like `NAME = value`, so give menu names instead.
+Put these lines in `production.env` too, so that a later deploy keeps them. Make `work/google/` for the file of step 5.
+`request.reply` takes the addresses below as they stand, the callback address of step 4 too. It refuses codes, tokens and sign-in
+links, and a console address with a query such as `?project=`: give the menu names there.
 
 ## The owner's steps, for your answer
 
@@ -32,7 +33,7 @@ At Google, signed in as a Workspace admin:
 2. `https://console.cloud.google.com/apis/library/gmail.googleapis.com`: Enable.
 3. In the console menu, Google Auth Platform, Get started: app name, own address, Audience **Internal**, Create.
 4. There, Clients, Create client, **Web application**. Under Authorized redirect URIs (not JavaScript origins), Add URI:
-   `<A>/api/management/mailboxes/oauth/gmail/callback`, exactly, from `address.txt`. Create.
+   `<A>/api/management/mailboxes/oauth/gmail/callback`, exactly. Create.
 5. **Download JSON** before closing that window, as Google shows the secret once. Move the file into the company folder's
    `work/google/` (Finder, Command-Shift-G; give the full path). Never by mail or chat, and not into Cloudflare's
    dashboard: a value typed there makes later deploys stop.
