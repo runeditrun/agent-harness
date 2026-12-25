@@ -171,11 +171,16 @@ case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 if [ "$trigger" = --messages ]; then
   mkdir -p "work/$pass_id"
   printf '%s\n' "$starter_wake" > "work/$pass_id/waiting"
+  company_page=$(cat "$here/../../company/README.md")  # a session that cannot read what this company forbids does not start
   prompt="Customers wrote. This session's pass id is $pass_id, and it starts in $company.
 Read what waits: python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp batch --args-file work/$pass_id/waiting
 What is open with the owner: ${open_now:-read it with rer business call read_handover --json}
 Your own skills and tools, in $record/skills/:
 $skills
+What is particular to this company, above your page and every permission there (pack/company/README.md):
+
+$company_page
+
 Your other notes are in $record/. This is company.md, its first 12,000 characters if it is longer:
 
 $(head -c 12000 "$record/company.md" 2>/dev/null || echo 'not written yet')"

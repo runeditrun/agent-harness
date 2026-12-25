@@ -43,6 +43,7 @@ async function wokenWith(t, requests) {
 
 test('customers’ messages alone start one small session that reads them all', { timeout: 30_000 }, async t => {
  const { prompt, args, waiting } = await wokenWith(t, []);
+ assert.ok(prompt.includes(await readFile(new URL('../company/README.md', import.meta.url), 'utf8')), 'the company’s own page comes with it');
  assert.match(args, /--system-prompt-file \S+customer-messages\.md --tools Bash /);
  assert.match(prompt, /Drafts only\./);
  for (const ticket of ['ticket-a', 'ticket-b']) assert.ok(waiting.includes(`{"name":"happytohelp.outside_desk.read","arguments":{"id":"${ticket}"}}`), waiting);
