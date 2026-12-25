@@ -27,8 +27,12 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
   it; the draft gives the usual terms, kindly, without a hint, and never a second version for a yes, even where the form
   asks for one.
   With sending on, its reply waits as that question with `ask_owner` if it refuses, charges or limits anything, sum or
-  not; harmless facts go at once, beside the `need`. Where a draft is left instead, its `question` (a private note of its
-  own where the form has none, and in the own inbox) tells whoever sends it to wait for the owner's answer.
+  not; harmless facts go at once, beside the `need`. If its term ends today, raise the alert (`need` of kind
+  `cannot_wait`, `about` `deadline`, `because` what is lost tonight) and at once send a short note: you passed it to the
+  person who decides (no hint, here); until they hear otherwise the usual term and its hour stand; how to be safe. No
+  yes, no, chance or answer time. Read the ticket again, and only now hold the full reply. Where a draft is left
+  instead, its `question` (a private note of its own where the form has none, and in the own inbox) tells whoever sends
+  it to wait for the owner's answer.
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,
