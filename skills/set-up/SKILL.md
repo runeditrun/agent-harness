@@ -12,9 +12,10 @@ First give the company its memory if it has none: `record/` in the company folde
 (`git init`), with the pages `pack/AGENTS.md` names. What it sells, at what prices and terms, stands on its own
 site: read that once. Write what set-up teaches you there; the first manager session starts from it. Of an earlier attempt, read its record and what is in `work/`, not its log.
 
-Tell the owner once, in a report: each session's full transcript, customers' messages it read included, stays on this
-computer in the company folder's `passes/` and is deleted after 30 days. If they want another number of days, write it as
-`keep_days` in `passes/transcripts.json` and leave `since` as it is. A `working` report's `words` hold 2,000 characters,
+Tell the owner once, in a report: each session's full transcript (`passes/`) and its own files (`work/<pass id>/`),
+customers' messages in them included, stay on this computer in the company folder and are deleted after 30 days, or later
+where unfinished work needs them. If they want another number of days, write it as `keep_days` in
+`passes/transcripts.json` and leave the rest as it is. A `working` report's `words` hold 2,000 characters,
 the closing one's 200. Name no customer in them.
 
 Done means the tool is live under the company's name and doing its main job the first time the owner opens it.

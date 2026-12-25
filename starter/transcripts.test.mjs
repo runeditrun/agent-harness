@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { lutimes, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-test('a company’s first session deletes no old transcript, a later one only those written since and past the owner’s number of days', async t => {
+test('a company’s first session deletes nothing old, a later one only transcripts and their sessions’ own folders from since then and past the owner’s number of days', async t => {
  const folder = await mkdtemp(join(tmpdir(), 'transcripts-')), passes = join(folder, 'passes'), rule = join(passes, 'transcripts.json');
  t.after(() => rm(folder, { recursive: true, force: true }));
  await mkdir(passes);
@@ -35,4 +35,53 @@ test('a company’s first session deletes no old transcript, a later one only th
  await writeFile(rule, JSON.stringify({ keep_days: 30, since: at(50) }));
  session();
  assert.deepEqual(await left(), [all[0], all[2], all[3]]);
+
+ // A session's own folder goes with its transcript, on the same terms, counted from the first session that knew of folders.
+ const work = join(folder, 'work'), stamp = days => ago(days).toISOString().replace(/[-:]|\.\d+/g, ''), kept = [];
+ const own = async (days, stays, { file = 'read.json', touched = days, log = days } = {}) => {
+  const name = `manager-${stamp(days)}`, path = join(work, name);
+  await mkdir(join(path, file, '..'), { recursive: true });
+  await writeFile(join(path, file), 'Hi, this is Wren Example.');
+  for (const part of [join(path, file), join(path, file, '..'), path]) await utimes(part, ago(touched), ago(touched));
+  if (log) await old(`${stamp(days)}-claude.log`, log);
+  if (stays) kept.push(name);
+  return name;
+ };
+ const folders = async () => (await readdir(work)).sort();
+ await own(60, true);
+ const done = await own(41, false), gone = await own(42, false, { log: 0 });
+ await own(43, true, { touched: 5 });
+ await own(44, true, { log: 5 });
+ await own(45, true, { file: 'clone/.git/HEAD' });
+ await own(46, true, { touched: 55 });
+ const noted = await own(47, true), cut = await own(48, true), linked = `manager-${stamp(49)}`;
+ await mkdir(join(work, 'deploy'));
+ await mkdir(join(folder, 'elsewhere'));
+ await writeFile(join(folder, 'elsewhere', 'kept'), '');
+ await symlink(join(folder, 'elsewhere'), join(work, linked));
+ await symlink(join(folder, 'elsewhere'), join(work, done, 'out'));
+ for (const path of [join(work, linked), join(work, done, 'out'), join(work, done)]) await lutimes(path, ago(41), ago(41));
+ kept.push(linked, 'deploy');
+ await writeFile(join(passes, '.cut-manager.json'), JSON.stringify({ at: at(48), logs: [join(passes, `${cut.slice(8)}-claude.log`)] }));
+ const everything = await folders();
+ // A rule from before folders counted: this session only starts the count.
+ await writeFile(rule, JSON.stringify({ keep_days: 30, since: at(70) }));
+ session();
+ assert.deepEqual(await folders(), everything);
+ const counted = JSON.parse(await readFile(rule, 'utf8'));
+ assert.equal(counted.keep_days, 30);
+ assert.ok(Math.abs(Date.parse(counted.work_since) - Date.now()) < 60_000);
+ // No record to read, then a rule that is odd: nothing goes.
+ await writeFile(rule, JSON.stringify({ keep_days: 30, since: at(70), work_since: at(50) }));
+ session();
+ assert.deepEqual(await folders(), everything);
+ await mkdir(join(folder, 'record'));
+ await writeFile(join(folder, 'record', 'week.md'), `Half done: work/${noted}/read.json. Pass ${done} went well.`);
+ await writeFile(rule, JSON.stringify({ keep_days: 30, since: at(70), work_since: 'then' }));
+ session();
+ assert.deepEqual(await folders(), everything);
+ await writeFile(rule, JSON.stringify({ keep_days: 30, since: at(70), work_since: at(50) }));
+ session();
+ assert.deepEqual(await folders(), kept.sort(), gone);
+ assert.deepEqual(await readdir(join(folder, 'elsewhere')), ['kept']);
 });

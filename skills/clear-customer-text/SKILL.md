@@ -6,7 +6,8 @@ description: Once a mailbox or desk is disconnected, or before the company stops
 # Customers' words left on this computer
 
 Disconnecting ends the reading. What sessions read before stays in the company folder: each session's transcript in
-`passes/`, deleted 30 days after its last line, and its files in `work/`, which nothing deletes.
+`passes/` and its own files in `work/<pass id>/`, which go together 30 days after their last line, and everything else in
+`work/`, which nothing deletes. A session folder stays too while the record names it or a repository lies in it.
 
 1. `python3 -I pack/skills/clear-customer-text/clear.py` counts them, says what has to stay and why, and deletes nothing.
 2. Tell the owner the same day and ask once, as a `decision`: "The mailbox is disconnected. 14 session transcripts and 9

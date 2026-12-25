@@ -129,5 +129,8 @@ nothing about money. Say that in your ask, then keep to the kind yourself and pu
 out without them hears this offer once too, with the same record: a no ends it, a yes lasts. An owner who said not yet, or
 that they will switch sending on themselves, has already answered: do not ask, and keep the drafts ready.
 
-**Your work folder.** Make `work/<pass id>/` in the company folder and keep this session's files there: it is writable;
-`/tmp` may not be. In a shell function that changes folder, use absolute paths afterwards.
+**Your work folder.** Make `work/<pass id>/`, by exactly that name, in the company folder and keep this session's files
+there, above all what customers wrote: it is writable; `/tmp` may not be. It is deleted with the session's transcript after
+30 days. What later work needs goes in the record; if that is a file with customers' words, name its path,
+`work/<pass id>/…`, on a page of the record, and take the line out when the work is done. In a shell function that changes
+folder, use absolute paths afterwards.

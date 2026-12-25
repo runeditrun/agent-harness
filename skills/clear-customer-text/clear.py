@@ -18,18 +18,9 @@ import sys
 
 sys.dont_write_bytecode = True  # the pack is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "starter"))
-from transcripts import NAME  # noqa: E402
+from transcripts import NAME, look, named  # noqa: E402
 
 COMPARISONS = {"comparisons", "replay"}
-
-
-def newest(path):
-    """When anything in it was last written. A link counts as itself."""
-    times = [path.lstat().st_mtime]
-    if path.is_dir() and not path.is_symlink():
-        for folder, folders, files in os.walk(path):
-            times += [os.lstat(os.path.join(folder, name)).st_mtime for name in folders + files]
-    return max(times)
 
 
 def size(path):
@@ -45,26 +36,23 @@ def sort(company):
     began = min(locks, default=None)
     cuts = {cut.name: cut.read_text(errors="replace") for cut in passes.glob(".cut-*.json")}
     unfinished, cut_setup = "".join(cuts.values()), ".cut-setup.json" in cuts
-    record = next((company / name for name in ("record", "operations") if (company / name).is_dir()), None)
-    named = set()
-    for folder, folders, files in os.walk(record) if record else ():
-        folders[:] = [name for name in folders if name != ".git"]
-        for name in files:
-            path = Path(folder, name)
-            if path.is_file() and not path.is_symlink() and path.stat().st_size < 2_000_000:
-                named |= {found.rstrip(".") for found in re.findall(r"\bwork/([\w.:@+-]+)", path.read_text(errors="replace"))}
+    noted = named(company)
 
     def why(path):
-        if began is not None and newest(path) >= began - 1:
+        try:
+            _, last, repository = look(path)
+        except OSError:
+            return "it cannot be read"
+        if began is not None and last >= began - 1:
             return "a session at work uses it"
         stamp = re.search(r"\d{8}T\d{6}Z", path.name)
         if path.name in unfinished or (stamp and stamp[0] in unfinished) or (cut_setup and path.parent == work and not stamp):
             return "a session cut in the middle goes on from it"
         if path.parent == work and path.name in COMPARISONS:
             return "a comparison may still need it"
-        if path.parent == work and not path.is_symlink() and os.path.lexists(path / ".git"):
-            return "it is a repository"
-        if path.parent == work and path.name in named:
+        if path.parent == work and repository:
+            return "it holds a repository"
+        if path.parent == work and path.name in noted:
             return "the record names it"
         return None
 
@@ -83,7 +71,10 @@ def main():
     if not os.path.lexists(company / "pack") or not (company / "passes").is_dir() or any(
             (company / name).is_symlink() for name in ("passes", "work")):
         parser.error(f"{company} is not a company folder with its own passes/ and work/")
-    rows = sort(company)
+    try:
+        rows = sort(company)
+    except OSError as error:
+        parser.error(f"nothing is deleted: {error.filename} cannot be read")
     stays = {f"work/{path.name}": reason for path, reason in rows if reason and path.parent.name == "work"}
     for name in options.also:
         if name not in stays or stays[name].startswith("a session"):

@@ -141,7 +141,7 @@ PY
 )
 [ -n "$skills" ] || skills="none yet"
 prompt="Run one scheduled manager pass for $company: a session of its general manager. Read pack/AGENTS.md, pack/company/README.md and pack/roles/general-manager.md.
-The company record is $record. Use pass id $pass_id.
+The company record is $record. Use pass id $pass_id. Keep this session's files in work/$pass_id/.
 Your own skills and tools, in $record/skills/:
 $skills"
 if [ "$trigger" = --beside ]; then
@@ -171,7 +171,7 @@ if [ "$trigger" = --messages ]; then
   mkdir -p "work/$pass_id"
   printf '%s\n' "$starter_wake" > "work/$pass_id/waiting"
   company_page=$(cat "$here/../../company/README.md")  # a session that cannot read what this company forbids does not start
-  prompt="Customers wrote. This session's pass id is $pass_id, and it starts in $company.
+  prompt="Customers wrote. This session's pass id is $pass_id, and it starts in $company. Keep any file you make in work/$pass_id/.
 Read what waits: python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp batch --args-file work/$pass_id/waiting
 What is open with the owner: ${open_now:-read it with rer business call read_handover --json}
 Your own skills and tools, in $record/skills/:
