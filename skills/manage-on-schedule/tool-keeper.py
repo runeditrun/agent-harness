@@ -11,6 +11,7 @@ until every writer of LIFE/open has closed: tool-life hands the only writer to t
 ended, by a normal close, Stop or a crash. Then: TERM to its own group, up to GRACE seconds, SIGKILL to its own group.
 It exits without signalling as soon as nothing else is left in its group. Each keeper holds a shared lock on
 LIFE/keepers while it lives; `tool-keeper.py --wait LIFE` (tool-life, after the CLI) waits for every keeper to end.
+RER_TOOL_LOG names the log (passes/tool-keeper.log): one line for each group ended and each lifeline refused.
 """
 import fcntl
 import os
@@ -54,19 +55,17 @@ def others():
     return len(pids) > 1
 
 
-def log(life, **row):
-    """One line beside the session's LIFE folder (passes/tool-keeper.log): each group ended, each lifeline refused."""
+def log(**row):
     row.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), pgid=os.getpgrp())
     try:
-        path = os.path.join(os.path.dirname(os.path.abspath(life)), "tool-keeper.log")
-        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fd = os.open(os.environ["RER_TOOL_LOG"], os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as f:
             f.write(" ".join("%s=%s" % kv for kv in row.items()) + "\n")
-    except OSError:
+    except (KeyError, OSError):
         pass
 
 
-def end_group(life):
+def end_group():
     """TERM, then SIGKILL, to this process's own group: the shell's leftovers and this keeper."""
     if others() is False:
         return
@@ -74,10 +73,10 @@ def end_group(life):
     deadline = time.monotonic() + GRACE
     while time.monotonic() < deadline:
         if others() is False:
-            log(life, ended="TERM")
+            log(ended="TERM")
             return
         time.sleep(0.05)
-    log(life, ended="SIGKILL")
+    log(ended="SIGKILL")
     os.kill(0, signal.SIGKILL)
 
 
@@ -94,7 +93,7 @@ def keep(life, shell):
         if not stat.S_ISFIFO(os.fstat(line).st_mode):
             raise OSError("LIFE/open is not a FIFO")
     except OSError as error:
-        log(life, armed="no", error=type(error).__name__)
+        log(armed="no", error=type(error).__name__)
         return 0
     while True:
         # select can miss a FIFO's end when several keepers wait on it (seen on macOS), so each second the
@@ -106,7 +105,7 @@ def keep(life, shell):
         except BlockingIOError:
             if others() is False:
                 return 0
-    end_group(life)
+    end_group()
     return 0
 
 
@@ -123,7 +122,7 @@ def wait(life):
             return 0
         except BlockingIOError:
             if time.monotonic() > deadline:
-                log(life, wait="deadline")
+                log(wait="deadline")
                 return 0
             time.sleep(0.05)
 

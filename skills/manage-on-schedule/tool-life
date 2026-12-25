@@ -8,10 +8,18 @@
 # Callers also name tool-bash in the CLI's --settings env, which outranks a CLAUDE_CODE_SHELL in its settings files.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-life=$(mktemp -d "$1/passes/.tool-life.XXXXXXXX")
+passes=$(cd -- "$1/passes" && pwd -P)
 shift
-trap 'python3 -I -B "$here/tool-keeper.py" --wait "$life"; rm -rf "$life"' EXIT
+export RER_TOOL_LOG="$passes/tool-keeper.log"
+# What an earlier version left in passes/ when the computer went down.
+find "$passes" -maxdepth 1 -name '.tool-life.*' -mtime +1 -exec rm -rf {} + || :
+# $life is in the session's own temp folder: a search of the company folder (grep -r) would wait on the open pipe.
+temp=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2> /dev/null || echo /tmp)}
+life=
+# A Stop that comes while a session ends must not cut this short: it would leave the folder behind.
+trap 'trap "" TERM; python3 -I -B "$here/tool-keeper.py" --wait "$life"; rm -rf "$life"' EXIT
 trap 'exit 143' TERM
+life=$(mktemp -d "${temp%/}/rer-tool-life.XXXXXXXX")
 mkfifo "$life/open"
 : > "$life/keepers"
 CLAUDE_CODE_SHELL="$here/tool-bash" RER_TOOL_LIFE="$life" "$@" 9<> "$life/open"
