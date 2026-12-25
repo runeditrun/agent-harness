@@ -27,12 +27,17 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
   it; the draft gives the usual terms, kindly, without a hint, and never a second version for a yes, even where the form
   asks for one.
   With sending on, its reply waits as that question with `ask_owner` if it refuses, charges or limits anything, sum or
-  not; harmless facts go at once, beside the `need`. If its term ends today, raise the alert (`need` of kind
-  `cannot_wait`, `about` `deadline`, `because` what is lost tonight) and at once send a short note: you passed it to the
-  person who decides (no hint, here); until they hear otherwise the usual term and its hour stand; how to be safe. No
-  yes, no, chance or answer time. Read the ticket again, and only now hold the full reply. Where a draft is left
-  instead, its `question` (a private note of its own where the form has none, and in the own inbox) tells whoever sends
-  it to wait for the owner's answer.
+  not; harmless facts go at once, beside the `need`. If its term ends today, the owner must hear it now, and once.
+  With sending on, see first if the form of the call that holds the reply lists `runs_out_at`
+  (`{"forms":["happytohelp.conversations.reply"]}`, in a kept desk `happytohelp.outside_desk.answer`). If it does, give
+  that beside `ask_owner`: when the term ends, with the UTC offset (`2026-03-09T23:59:00+01:00`). It tells them, so raise
+  no alert for the same matter. If it does not (HappyToHelp before 0.4.140 drops the field without a word), if the reply
+  ends up not held, or where a draft is left, raise the alert (`need` of kind `cannot_wait`, `about` `deadline`,
+  `because` what is lost tonight). Either way send a short note at once: you passed it to the person who decides (no
+  hint, here); until they hear otherwise the usual term and its hour stand; how to be safe. No yes, no, chance or answer
+  time. Read the ticket again, and only now hold the full reply. Where a draft is left instead, its `question` (a
+  private note of its own where the form has none, and in the own inbox) tells whoever sends it to wait for the owner's
+  answer.
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,

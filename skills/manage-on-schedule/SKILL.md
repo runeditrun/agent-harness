@@ -113,6 +113,8 @@ or `deadline`; `because` is what stops or is lost if it waits. Judge by that, no
 button: file a yes you need as its own `decision` first. The answer's `cannot_wait` says what reached them; at `today_only` no
 mail goes. Once it is over: `--withdraw '[{"class":"cannot_wait","request_id":"zendesk-465"}]'`.
 
+A reply that HappyToHelp holds with `runs_out_at` (0.4.140 or newer) needs no such alert beside it: that hour tells them.
+
 An ordinary ask waits on Today unless the owner put it away or it is settled. Check `open_asks` before waiting for an answer.
 `owner_mail.means` in the answer to `session.report` says whether a mail goes. Without it, check for an answer to the ask,
 `need_dropped` or `unfinished`. Never promise a mail or say the owner received or read one.
