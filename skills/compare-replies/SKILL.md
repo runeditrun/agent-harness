@@ -223,7 +223,7 @@ included). Do not upload the files or serve them over loopback.
 `python3 -I pack/skills/compare-replies/compare.py drafts work/comparisons/evidence.json` writes your drafts alone
 (every `reply`, `send`, `do`, `pass` and `hold` with words, with what each would have done, to whom by kind and
 number, when, and your `why`) as `drafts-1.txt`, `drafts-2.txt`, … in a new 0700 folder, each one answer of at most
-2,000 UTF-16 units; a long draft runs on into the next. It leaves out every mail address as `[address]`; each turn's
+16,000 UTF-16 units; a long draft runs on into the next. It leaves out every mail address as `[address]`; each turn's
 `from` and `mine.to`, the capitalised words of a sender's name or of a recipient given with an address, any name a
 line greets ("Hi Dana,") and each text in `keep_local` as `[customer]`; and a customer's own sentence quoted from
 that turn as `[customer's words]`. It writes each link's `://` as `[://]`, because the Business refuses an answer in
@@ -235,7 +235,7 @@ unchanged, as `words` (in an `--args @file` JSON) is the answer. A request takes
 files the last line asks for a new request, and each next request gets the next file. The owner reads it under Your
 requests on their Overview, phone or computer, as plain text with its line breaks, below their request with your name
 and the time; links are not tappable. Activity shows the same words on one line. Any member with the owner role can see
-it, and the Platform stores it. The Business refuses an answer over 2,000 UTF-16 units, with a carriage return or other
+it, and the Platform stores it. The Business refuses an answer over 16,000 UTF-16 units, with a carriage return or other
 control character, or with what looks like a key: read the refusal and fix the file. Where they have not asked, one
 `account.post` line (200 units, no links) can tell them the words of your drafts are ready when they ask. Totals from
 `counts.json` can go in any answer.

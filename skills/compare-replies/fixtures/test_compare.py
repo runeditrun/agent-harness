@@ -192,7 +192,7 @@ class OneSitting(unittest.TestCase):
     def test_the_owners_answers_carry_every_draft_word_and_none_of_the_customers(self):
         # Fictional: a newsletter long enough to need several answers, with a link and a question after it, and a
         # reply that greets, quotes and gives the address of the customer who wrote in.
-        letter = "\r\n\r\n".join(f"Para{n} the kite flies well in light wind." * 9 for n in range(12))
+        letter = "\r\n\r\n".join(f"Para{n} the kite flies well in light wind." * 90 for n in range(12))
         letter += " See https://kites.example/winter then? Ask us."
         reply = ("Hi Ivo,\nYou wrote: \"The string snapped on my first flight.\" We will mail ivo.r@post.example a "
                  "new line; Ivo Ranta's order ships today.\nMaya")
@@ -210,14 +210,14 @@ class OneSitting(unittest.TestCase):
         self.assertGreater(len(answers), 2)
         self.assertEqual({stat.S_IMODE(f.stat().st_mode) for f in files}, {0o600})
         for number, text in enumerate(answers, 1):
-            # request.reply's limit and characters: the Business refuses more than 2,000 UTF-16 units, a control
+            # request.reply's limit and characters: the Business refuses more than 16,000 UTF-16 units, a control
             # character other than tab and line feed, and a link followed anywhere by ? or #.
-            self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 2000)
+            self.assertLessEqual(len(text.encode("utf-16-le")) // 2, 16000)
             self.assertNotRegex(text, r"[\x00-\x08\x0b-\x1f\x7f]|https?://")
             self.assertTrue(text.startswith(f"Part {number} of {len(answers)}."))
         joined = "\n".join(answers)
         for n in range(12):
-            self.assertEqual(joined.count(f"Para{n} the kite"), 9)
+            self.assertEqual(joined.count(f"Para{n} the kite"), 90)
         for kept in ("https[://]kites.example/winter then? Ask us.", "a script mailed them", "1 of 2 · Held · to 300 "
                      "subscribers", "Hi [customer],", "[customer's words]", "[address]", "[customer]'s order", "Maya"):
             self.assertIn(kept, joined)

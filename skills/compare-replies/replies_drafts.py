@@ -1,8 +1,8 @@
 """The manager's own drafts alone, as plain-text answers the owner can read in their Business: each one request.reply's
-2,000 UTF-16 units at most, with the names, addresses and words of customers and prospects left out."""
+16,000 UTF-16 units at most, with the names, addresses and words of customers and prospects left out."""
 import re
 
-LIMIT = 2000  # request.reply state done or declined: the Business refuses more
+LIMIT = 16000  # request.reply state done or declined: the Business refuses more
 DRAFTED = {"reply": "Would have replied", "send": "Would have sent", "do": "Would have done",
            "pass": "Would have passed to you", "hold": "Held"}
 CUSTOMER, ADDRESS, QUOTED = "[customer]", "[address]", "[customer's words]"
