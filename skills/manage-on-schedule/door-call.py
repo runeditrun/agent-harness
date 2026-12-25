@@ -250,6 +250,8 @@ def main():
         refuse('--scopes is needed')
     asked = options.scopes.split(',') if options.scopes else [row['name'] for row in rows if 'name' in row]
     method, params = request(options) if not rows else (None, None)
+    if rows and all('business' in row for row in rows):  # a report sent again by itself enters no tool
+        return max([to_business(row, '') for row in rows])
     door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
     if options.door and door_of(options.door) != door.address:
         refuse(f'--door is not the door this company has for {options.tool} ({door.address})')

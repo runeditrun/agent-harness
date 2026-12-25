@@ -32,7 +32,9 @@ finished session.
 have one when there is something to do, and say in `next-session` when that is: within the hour if something is in flight; at its
 date for a promise, a check or a mailbox only you read; soon again while you are working towards a goal; and up to a week
 off when nothing is due. The owner's words, alarms and tool events can wake you sooner. Where messages reliably wake you,
-skip sessions just to check. Have none for releases: they go at the end of one you have anyway, once a week. One that you
+skip sessions just to check, also when the owner asks you to look often: the starter already looks every few minutes without
+a session. Tell them so. In a session that is only a check, read what waits first; if nothing does and nothing is due, set
+the next time and end there. Have none for releases: they go at the end of one you have anyway, once a week. One that you
 start because you see something worth doing for the business is well spent.
 
 On the owner's own computer you sleep when it does, and a time that falls while it is shut waits until it opens: ask them
