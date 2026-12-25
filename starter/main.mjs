@@ -14,6 +14,7 @@ import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersio
 import { askAgain, findOffers } from './outside.mjs';
 import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
+import { noteOwnKeys, ownKeyReports, ownKeysNow, withOwnKeys } from './own-key.mjs';
 import { ownerState } from './pause.mjs';
 import { messageCalls, onlyMessages } from './messages.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
@@ -162,6 +163,9 @@ async function run(file) {
  process.on('SIGINT', finish);
  process.on('SIGTERM', finish);
  const business = (tool, args, signal = stop.signal) => call(config, tool, args, signal);
+ // Every look at a tool goes by the owner's own key where they keep one here, and by the Business's access where not.
+ const looks = withOwnKeys(config, business, seed => apps?.find(({ app }) => app === seed)?.installation_id);
+ let ownKeys = await ownKeysNow(config);
  const report = (session, state, words, ...more) => business('session.report', ['--session', session, '--state', state, '--words', words, ...more]);
  // Every setup start is marked, so the Business keeps one attempt: it names the newest unfinished setup session of a fresh handover
  // or, with none, is the first start (''). There is no unguarded fallback and no resend. Any refusal or
@@ -279,6 +283,29 @@ async function run(file) {
   for (const [key, row] of unpaired) if (row.owner === owner) { unpaired.delete(key); nextToolPoll.delete(key); }
   askAgain(offers, owner);
  };
+ // A key the owner saved or took away counts at once, for every tool.
+ const noteKeyFiles = async () => {
+  const now = await ownKeysNow(config);
+  if (now === ownKeys) return;
+  ownKeys = now;
+  access.clear(); unpaired.clear(); nextToolPoll.clear(); offers.clear();
+  console.log(`${new Date().toISOString()} The owner's own keys on this computer changed: ${now ? `kept for ${now.replace(/ [^,]*/g, '')}` : 'none is kept'}.`);
+ };
+ // What is wrong with the owner's own key, or that one is needed, is told once, and once more when it is over.
+ const tellOwnKeys = async () => {
+  for (const { app, row, args } of ownKeyReports(events, apps ?? [])) {
+   const { [app]: before, ...others } = events.ownKeys;
+   const kept = next => saveEvents({ ...events, ownKeys: { ...others, ...next && { [app]: next } } });
+   try { await business('session.report', args); } catch (error) {
+    if (error.ended || stop.signal.aborted) throw error;
+    console.error(`${new Date().toISOString()} The Business starter (${process.pid}) could not tell the owner about their key for ${app} (${failure(error)}).`);
+    await kept({ ...before, after: Date.now() + retryMs });
+    continue;
+   }
+   await kept(row);
+   console.log(`${new Date().toISOString()} The owner was told about their key for ${app} (${row ? row.code : 'it works'}).`);
+  }
+ };
  const settle = async (active, handover) => {
   const { kind, code, event } = active;
   if (code === 0 && kind !== 'release') askTools(false);
@@ -297,7 +324,7 @@ async function run(file) {
  // the tools it could read.
  const watch = async sources => {
   for (const { key, every = toolPollMs } of sources) nextToolPoll.set(key, Date.now() + every);
-  const results = await pollToolEvents(sources, business, access, stop.signal, events);
+  const results = await pollToolEvents(sources, looks, access, stop.signal, events);
   if (stop.signal.aborted) return new Set();
   const at = new Date().toISOString();
   for (const result of results) {
@@ -319,7 +346,7 @@ async function run(file) {
    available.set(key, state);
   }
   await save(watchFile, receipt).catch(() => console.error('The Business starter could not save its tool watch receipt.'));
-  const noted = noteAlerts(events, doorLook(available));
+  const noted = noteOwnKeys(noteAlerts(events, doorLook(available)), results);
   const detected = results.filter(result => result.people).reduce(queuePeople, queueToolEvents(noted, results, beside?.toolEvents));
   if (detected !== events) await saveEvents(detected);
   const feed = sources.findIndex(customerFeed);
@@ -413,7 +440,10 @@ async function run(file) {
     if (stop.signal.aborted) break;
     const picked = JSON.stringify((handover.wanted ?? []).filter(row => row.owner_chosen).map(row => row.listing));
     if (picked !== chosen) { chosen = picked; askTools(true); }
-    if (!setup && await findOffers(apps, offers, unpaired, business, access, stop.signal)) {
+    await noteKeyFiles();
+    if (!setup && await findOffers(apps, offers, unpaired, looks, access, stop.signal)) {
+     // A tool that showed the owner's key nothing until they set rules is read the right way at once.
+     for (const app of Object.keys(events.ownKeys ?? {})) if (offers.get(app)?.read) nextToolPoll.delete(app);
      receipt.offers = Object.fromEntries([...offers].map(([app, { read, reason }]) => [app, reason ? { read, reason } : { read }]));
     }
     if (stop.signal.aborted) break;
@@ -425,6 +455,7 @@ async function run(file) {
     const dueSources = setup ? [] : sources.filter(({ key }) => Date.now() >= (nextToolPoll.get(key) ?? 0));
     const readNow = dueSources.length ? await watch(dueSources) : new Set();
     if (stop.signal.aborted) break;
+    await tellOwnKeys();
     const nobodySignedIn = await noteSignIn(handover, [beside, worker]);
     if (stop.signal.aborted) break;
     if (beside?.done) {

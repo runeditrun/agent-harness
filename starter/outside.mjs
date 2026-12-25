@@ -3,7 +3,7 @@ import { openDoor } from './tool-events.mjs';
 // The one read any tool can offer about people outside the company: <tool>.outside.list, under events:read. Its contract is
 // "People outside" in rer's modules/agent-door/ADOPTING.md. No tool is named here: whichever installed tool lists the read is asked.
 const scope = 'events:read', offer = /^[a-z][a-z0-9-]*\.outside\.list$/;
-const againMs = 60 * 60_000, retryMs = 10 * 60_000, unpairedMs = 2 * 60 * 60_000, dayMs = 24 * 60 * 60_000;
+const againMs = 60 * 60_000, emptyMs = 60_000, retryMs = 10 * 60_000, unpairedMs = 2 * 60 * 60_000, dayMs = 24 * 60 * 60_000;
 // A customer in the help desk waits for an answer, so its list is read every minute; every other tool's every three.
 const pollMs = people => people === 'customers' ? 60_000 : 3 * 60_000;
 const id = /^[\w.:-]{1,200}$/, kind = /^[a-z][a-z_]{0,31}$/, call = /^[a-z][a-z0-9-]*(\.[a-z0-9_]+)+$/, name = /^[a-z][a-zA-Z0-9_]{0,40}$/;
@@ -15,8 +15,10 @@ async function offered(source, business, cache, signal) {
  if (response.status >= 500) throw Object.assign(Error('The tool did not answer.'), { reason: `offer:http-${response.status}` });
  const { scopes_supported: scopes } = response.ok && await response.json().catch(() => null) || {};
  if (!Array.isArray(scopes) || !scopes.includes(scope)) return null;
- const { rpc } = await openDoor({ app: source.app, scope }, business, cache, signal);
+ const { rpc, own } = await openDoor({ app: source.app, scope }, business, cache, signal);
  const { tools } = await rpc('tools/list', {});
+ // The owner has no rules for their agent there yet, so the tool shows a key of theirs nothing. That says nothing of what it offers.
+ if (own && !tools.length) throw Object.assign(Error('The tool showed nothing.'), { reason: 'offer:empty' });
  return tools.find(tool => offer.test(tool.name))?.name ?? null;
 }
 
@@ -36,7 +38,7 @@ export async function findOffers(apps, offers, unpaired, business, cache, signal
    if (error.ended) throw error;
    const known = offers.get(source.app), owner = error.code === 'tool_not_chosen';
    const wait = owner ? unpairedMs : error.code === 'seed_token_unavailable' ? Math.min(unpairedMs, 2 * (known?.wait ?? retryMs / 2)) : undefined;
-   offers.set(source.app, { read: known?.read ?? null, next: Date.now() + (wait ?? retryMs), reason: error.reason ?? 'offer:network', wait, owner });
+   offers.set(source.app, { read: known?.read ?? null, next: Date.now() + (wait ?? (error.reason === 'offer:empty' ? emptyMs : retryMs)), reason: error.reason ?? 'offer:network', wait, owner });
   }
  }));
  return due.length > 0;

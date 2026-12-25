@@ -59,6 +59,12 @@ session until set-up is done, then starts the company's general manager (`skills
   began, so a computer that was shut over a long weekend still hears of it; what was already open more than a day before
   the very first look wakes nobody.
 
+Where the owner keeps a key of their own for a tool (`pack/own-key`, `skills/set-up/own-key.md`), every look at it and every
+`door-call.py` goes by that key and never by the Business's access (`own-key.mjs`). A key that ended, opens too little or finds
+no rules starts no session, and neither does a tool that lets the Business only ask while no key is kept. At the second look
+that finds it the owner gets one step on Today, in a `waiting` session `own-key-<tool>-<time>`. It ends when the tool can be
+read again.
+
 A company new to this harness (a first connection, a finished set-up or a snapshot from an earlier pack line) has a
 session due at once. A newly installed pack rides on the next session about to start and starts none by itself.
 

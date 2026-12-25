@@ -3,6 +3,7 @@ import { constants, lstat, mkdir, open, readlink, rmdir, symlink, unlink } from 
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { ownKeysFolder } from './own-key.mjs';
 import { urgentReason } from './urgent.mjs';
 import { catalogueRelease, cutReason } from './wakes.mjs';
 
@@ -136,7 +137,7 @@ export async function releaseEndedSetup(config) {
 function startGroup(config, bin, args, { stdio = 'ignore', input, extraEnv = {}, fds = [] } = {}) {
  const primary = primaryAgent(config);
  // Every child gets the paired node and rer: the watcher verifies a signed release notice with them, and so can a pass that checks a release itself.
- const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer, ...extraEnv, ...(config.desktop ? { RER_DESKTOP_AGENT: '1' } : {}) };
+ const env = { ...childEnv(config), RER_STARTER_SETTINGS: config.settingsFile, RER_STARTER_NODE: config.node, RER_STARTER_RER: config.rer, RER_OWN_KEYS: ownKeysFolder(config), ...extraEnv, ...(config.desktop ? { RER_DESKTOP_AGENT: '1' } : {}) };
  // The desktop installer puts the company's selected launcher first on PATH.
  if (config.desktop !== true && !sealed.PATH && primary.bin) env.PATH = `${dirname(primary.bin)}:${env.PATH}`;
  const child = spawn(bin, args, { cwd: config.folder, env, stdio: input === undefined ? stdio : ['pipe', 'ignore', 'ignore', ...fds], detached: true });

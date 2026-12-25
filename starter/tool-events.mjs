@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { outsideDoor } from './outside.mjs';
+import { ownKeyCode } from './own-key.mjs';
 
 export const toolPollMs = 60_000;
 // Longer than a long weekend: an outage that began while the owner's laptop was shut still wakes the manager when it opens.
@@ -169,14 +170,14 @@ async function access(source, business, cache, signal) {
  if (kept && kept.until > Date.now()) return Object.assign(kept, { kept: true });
  cache.delete(key);
  const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: scopesOf(source) })], signal)
-  .catch(error => { throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error); });
+  .catch(error => { throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error, ownKeyCode(false, 0, error.code) ?? error.code); });
  let resource;
  try { resource = new URL(granted?.resource); } catch { throw failed('access:invalid'); }
  if (granted.seed !== source.app || resource.protocol !== 'https:' || resource.port || resource.pathname !== '/mcp' ||
      !nativeId.test(granted.installation_id ?? '') || !granted.access_token) throw failed('access:invalid');
  // Keep a bearer for its life (a day where the tool admits it) less a poll, so a door is not asked for one every minute.
  const life = Number.isSafeInteger(granted.expires_in) ? granted.expires_in * 1000 : 0;
- const entry = { url: resource.href, origin: resource.origin, installation_id: granted.installation_id, token: granted.access_token,
+ const entry = { url: resource.href, origin: resource.origin, installation_id: granted.installation_id, token: granted.access_token, own: granted.own,
   until: Date.now() + life - toolPollMs };
  if (life > toolPollMs) cache.set(key, entry);
  return entry;
@@ -214,20 +215,25 @@ export async function openDoor(source, business, cache, signal) {
   if (response.ok) door.kept = true;
   else {
    cache.delete(held(source));
-   // A paired door that turns the company's own bearer away (no company policy has reached it yet) is the manager's to fix.
-   throw failed(`${name}:http-${response.status}`, undefined, response.status === 401 ? 'door_refused' : undefined,
+   const said = /"code"\s*:\s*"([a-z_]+)"/.exec(await response.text().catch(() => ''))?.[1];
+   // A paired door that turns the company's own bearer away (no company policy has reached it yet) is the manager's to fix. What
+   // is wrong with the owner's own key is theirs.
+   throw failed(`${name}:http-${response.status}`, undefined, ownKeyCode(door.own, response.status, said) ?? (response.status === 401 ? 'door_refused' : undefined),
     [401, 403].includes(response.status) ? 'access denied' : undefined);
   }
-  const { result } = await response.json().catch(() => { throw failed(`${name}:not-json`); });
-  if (!result) { cache.delete(held(source)); throw failed(`${name}:refused`); }
+  const { result, error } = await response.json().catch(() => { throw failed(`${name}:not-json`); });
+  if (!result) { cache.delete(held(source)); throw failed(`${name}:refused`, undefined, ownKeyCode(door.own, 200, error?.data?.code)); }
   return result;
  };
  const call = async (name, args) => {
   const result = await rpc('tools/call', { name, arguments: args }, name);
-  if (!result.structuredContent || result.isError) { cache.delete(held(source)); throw failed(`${name}:refused`); }
+  if (!result.structuredContent || result.isError) {
+   cache.delete(held(source));
+   throw failed(`${name}:refused`, undefined, ownKeyCode(door.own, 200, result._meta?.['com.runeditrun/error']?.code));
+  }
   return result.structuredContent;
  };
- return { installation_id: door.installation_id, url: door.url, rpc, call };
+ return { installation_id: door.installation_id, url: door.url, own: door.own, rpc, call };
 }
 
 async function readTool(source, business, cache, signal, state) {
@@ -266,10 +272,10 @@ export async function pollToolEvents(sources, business, cache, signal, events) {
   });
  }));
  return results.map((result, index) => {
-  const { key, tool, people, share } = sources[index];
+  const { key, app, tool, people, share } = sources[index];
   return result.status === 'fulfilled'
-   ? { key, tool, readable: true, ...people ? { people, ...result.value, every: (result.value.every ?? 0) * share, events: [] } : { events: result.value } }
-   : { key, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
+   ? { key, app, tool, readable: true, ...people ? { people, ...result.value, every: (result.value.every ?? 0) * share, events: [] } : { events: result.value } }
+   : { key, app, tool, readable: false, reason: result.reason?.reason ?? 'unknown', code: result.reason?.code, ended: result.reason?.ended, events: [] };
  });
 }
 
