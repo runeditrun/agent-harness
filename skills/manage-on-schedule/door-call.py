@@ -4,8 +4,13 @@
     python3 -I pack/skills/manage-on-schedule/door-call.py <tool> list --scopes <scope,...>
     python3 -I pack/skills/manage-on-schedule/door-call.py <tool> call <name> --scopes <scope,...> [--args JSON | --args-file FILE]
     python3 -I pack/skills/manage-on-schedule/door-call.py <tool> rpc <method> --scopes <scope,...> [--params JSON | --params-file FILE]
+    python3 -I pack/skills/manage-on-schedule/door-call.py <tool> batch [--scopes <scope,...>] [--args-file FILE]
 
 <tool> is the tool's catalogue listing (installations.list `listing`, agent-surface.json). Scopes are the ones the tool asks for.
+batch makes several calls in one command, in order: one JSON object a line, {"name": "...", "arguments": {...}}, on standard
+input or in FILE; {"forms": ["<call>", ...]} says how those calls are filled in, and {"business": "session.report",
+"arguments": {...}} calls the Business, only if nothing above it was refused. What an answer above already said in the same
+words is not said again. Without --scopes it asks for the calls' own names, which are HappyToHelp's scopes.
 Add --door ADDRESS to use an address you already hold: it must be the door the Business gives.
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door, sends one JSON-RPC request with the bearer given to curl on its standard input (never on a command line,
@@ -53,6 +58,17 @@ def request(options):
         refuse('rpc needs the JSON-RPC method')
     params = json.loads(Path(options.params_file).read_text()) if options.params_file else json.loads(options.params or '{}')
     return options.name, params
+
+
+def batch(options):
+    try:
+        text = Path(options.args_file).read_text() if options.args_file else sys.stdin.read()
+        rows = [json.loads(line) for line in text.splitlines() if line.strip()]
+        if not rows or not all(isinstance(row.get('name') or row.get('business'), str) or isinstance(row.get('forms'), list) for row in rows):
+            raise ValueError('give {"name", "arguments"}, {"forms"} or {"business", "arguments"}')
+        return rows
+    except (OSError, ValueError, AttributeError) as error:
+        refuse(f'batch reads one JSON object a line: {error}')
 
 
 def access(tool, scopes):
@@ -197,9 +213,9 @@ def put_on_today(waiting, options, params, door, token):
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description="Call one of this company's tools through its door.")
     parser.add_argument('tool')
-    parser.add_argument('action', choices=('list', 'call', 'rpc'))
+    parser.add_argument('action', choices=('list', 'call', 'rpc', 'batch'))
     parser.add_argument('name', nargs='?')
-    parser.add_argument('--scopes', required=True, help='comma-separated scopes the tool asks for')
+    parser.add_argument('--scopes', help='comma-separated scopes the tool asks for')
     parser.add_argument('--session', help="your session's name at the Business, for a held call; the runner's own is known")
     parser.add_argument('--door', help='an address you hold for this tool; it must be the door the Business gives')
     given = parser.add_mutually_exclusive_group()
@@ -208,10 +224,23 @@ def main():
     given.add_argument('--params')
     given.add_argument('--params-file')
     options = parser.parse_args()
-    method, params = request(options)
-    token, door = access(options.tool, [s.strip() for s in options.scopes.split(',') if s.strip()])
+    rows = batch(options) if options.action == 'batch' else None
+    if not options.scopes and not rows:
+        refuse('--scopes is needed')
+    asked = options.scopes.split(',') if options.scopes else [row['name'] for row in rows if 'name' in row]
+    method, params = request(options) if not rows else (None, None)
+    token, door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
     if options.door and door_of(options.door) != door:
         refuse(f'--door is not the door the Business gives for {options.tool} ({door})')
+    if not rows:
+        return one(options, method, params, door, token)
+    ended, said = [], set()
+    for row in rows:
+        ended.append(several(options, row, door, token, said) if 'business' not in row else to_business(row, 1 in ended))
+    return next((code for code in (1, HELD) if code in ended), 0)
+
+
+def one(options, method, params, door, token):
     try:
         reply = post(door, token, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
     except Refused as error:
@@ -226,6 +255,71 @@ def main():
         put_on_today(waiting, options, params, door, token)
         return HELD
     return 0
+
+
+def say(name, value):
+    print(f'## {name}\n{json.dumps(value, ensure_ascii=False)}', flush=True)
+
+
+def to_business(row, refused):
+    if refused:
+        print(f"## {row['business']}\nnot sent: a call above was refused", flush=True)
+        return 1
+    try:
+        given = row.get('arguments') or {}
+        saved = business(row['business'], given)
+        say(row['business'], {key: value for key, value in saved.items() if key not in given or given[key] != value})
+        return 0
+    except (Refused, ValueError) as error:
+        print(f"## {row['business']}\ndoor-call: {error}", flush=True)
+        return 1
+
+
+def new_only(value, said):
+    """The value without what an answer above already gave: a longer listed thing keeps its number or id, a longer text says so."""
+    if isinstance(value, dict):
+        return {key: new_only(item, said) for key, item in value.items()}
+    if isinstance(value, str):
+        if len(value) <= 60 or value not in said:
+            said.add(value)
+            return value
+        return '(as above)'
+    if not isinstance(value, list):
+        return value
+    rows = []
+    for item in value:
+        name = next((key for key in ('number', 'id') if isinstance(item, dict) and key in item), None)
+        words = json.dumps(item, sort_keys=True) if name else ''
+        rows.append({name: item[name], 'as_above': True} if words in said else new_only(item, said))
+        if len(words) > 120:
+            said.add(words)
+    return rows
+
+
+def several(options, row, door, token, said):
+    """One line of a batch, answered under its name: its structured content where it has one."""
+    method, params = ('tools/list', {}) if 'forms' in row else ('tools/call', {'name': row['name'], 'arguments': row.get('arguments') or {}})
+    try:
+        reply = post(door, token, {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})
+    except Refused as error:
+        print(f"## {row.get('name', 'forms')}\ndoor-call: {error}", flush=True)
+        return 1
+    result = reply.get('result')
+    if not isinstance(result, dict):
+        say(row.get('name', 'forms'), reply.get('error'))
+        return 1
+    if 'forms' in row:
+        for tool in result.get('tools', []):
+            if tool['name'] in row['forms']:
+                say(tool['name'] + ', its form', {'does': tool.get('description'), 'takes': tool.get('inputSchema')})
+        return 0
+    waiting = held(result)
+    plain = not waiting and not result.get('isError') and 'structuredContent' in result
+    say(row['name'], new_only(result['structuredContent'], said) if plain else once(result))
+    if waiting:
+        put_on_today(waiting, options, params, door, token)
+        return HELD
+    return 1 if result.get('isError') else 0
 
 
 if __name__ == '__main__':

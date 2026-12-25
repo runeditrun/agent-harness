@@ -39,7 +39,7 @@ each call's form; keep the calls that worked, with their scopes, in the tool's p
 you read of an answer is said once, as `structuredContent`; a script, a pipe or a file gets it whole. A call the door holds
 for the owner's yes is not refused: door-call.py puts it on their Today and exits 3, or says what is left for you to do. Do
 not make that call again. Today opens the tool for them: never make or send a sign-in link for it. If they say a tool cannot
-tell who they are, update the tool.
+tell who they are, update the tool. `door <tool> batch` makes several calls in one command, one JSON object a line.
 
 **Telling the owner.** Your first manager session each day posts one brief on Today. Use the pass’s UTC start date,
 even after midnight. Before every brief, including the first, send `session.report` as above with `working` and your

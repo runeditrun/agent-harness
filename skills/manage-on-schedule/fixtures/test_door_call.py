@@ -50,9 +50,11 @@ class HeldCall(unittest.TestCase):
 
             def do_POST(self):
                 params = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["params"]
-                key, access, status = params["arguments"]["idempotency_key"], self.headers["Authorization"], 200
+                key, access, status = params["arguments"].get("idempotency_key"), self.headers["Authorization"], 200
                 test.calls.append(params["name"])
-                if params["name"] == "native_approval.read":
+                if params["name"] == "help.refuse":
+                    body = {"result": {"isError": True, "content": [{"type": "text", "text": "somebody wrote since"}]}}
+                elif params["name"] == "native_approval.read":
                     # Only the access that made a request reads it.
                     status = 200 if maker.get(key) == access else 404
                     body = {"result": {"structuredContent": READ}} if status == 200 else {"error": {"message": "unavailable"}}
@@ -109,6 +111,17 @@ class HeldCall(unittest.TestCase):
         left = done.stderr.splitlines()[-1]
         self.assertEqual(json.loads(left[left.index(": {") + 2:]), {**READ, **APPROVAL}, "what is left to pass on")
         self.assertNotIn("stands on the owner's Today", done.stderr)
+
+    def test_a_batch_reports_only_what_the_tool_took(self):
+        lines = [{"name": "help.publish", "arguments": {"idempotency_key": "k"}}, {"name": "help.refuse", "arguments": {}},
+                 {"business": "session.report", "arguments": {"session": "manager-1", "state": "finished", "words": "Left it."}}]
+        for given, reported, code in ((lines[:1] + lines[2:], True, 3), (lines, False, 1)):
+            (self.root / "log").unlink(missing_ok=True)
+            done = subprocess.run([sys.executable, "-I", str(DOOR_CALL), "help", "batch"], input="\n".join(map(json.dumps, given)),
+                                  capture_output=True, text=True, timeout=60, env={"PATH": f"{self.root}:{os.environ['PATH']}", "HOME": str(self.root)})
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+            said = [json.loads(line) for line in (self.root / "log").read_text().splitlines()]
+            self.assertEqual(["session.report", lines[2]["arguments"]] in said, reported)
 
 
 if __name__ == "__main__":
