@@ -300,7 +300,7 @@ def new_only(value, said):
     for item in value:
         name = next((key for key in ('number', 'id') if isinstance(item, dict) and key in item), None)
         words = json.dumps(item, sort_keys=True) if name else ''
-        rows.append({name: item[name], 'as_above': True} if words in said else new_only(item, said))
+        rows.append({name: item[name], 'as_above': True} if words and words in said else new_only(item, said))
         if len(words) > 120:
             said.add(words)
     return rows
