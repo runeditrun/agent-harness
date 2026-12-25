@@ -20,7 +20,8 @@ it again when you know more.
 ## Find the services
 
 List every outside service that still does a job one of the company's tools does or could do, whether the tool stands
-beside it or not started yet. The handover, `installations.list`, `tool.primary.read`, the record's `tools/` pages and
+beside it or not started yet, but none that a `wanted[].owner_rule` keeps in charge. The handover, `installations.list`,
+`tool.primary.read`, the record's `tools/` pages and
 the connections name some. The rest show in what the company really runs on: its DNS and mail records, the settings
 and code of its site and apps, its invoices, the addresses in its own mail. One service can do several jobs (a monitor
 that also pages people, a helpdesk that also answers by itself), and the switch takes over each of them or leaves it

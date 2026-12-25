@@ -33,7 +33,7 @@ or refused with a reason. Respect the refusal and keep other work moving.
 ## Where no starter runs
 
 If your prompt named no session or pass id, no starter runs here (a cloud session, say). First do its part, in the
-company folder:
+company folder, unless a schedule opened you and `read_handover` shows `starts_paused`: then end at once.
 
 - `pack/` on these pages is this folder: `ln -s <this folder> pack`.
 - If `rer` is not on PATH, add a script of that name that runs the full command you were given to connect:

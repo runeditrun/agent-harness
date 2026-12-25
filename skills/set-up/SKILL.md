@@ -52,19 +52,23 @@ rer business call app.verify_owner --app "$T" --json
 for page in /health /help; do curl -sS -o /dev/null -w "$page %{http_code}\n" "$A$page"; done
 ```
 
-If it stops, mend that step and go on from it. `Local lifecycle failed (Error)` in a Cloudflare account that never had a
-Worker means it has no workers.dev name yet: under `cloud`, `PUT {"subdomain":"<company>"}` to
-`https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain` with `$CLOUDFLARE_API_TOKEN`
-gives it one. HappyToHelp is made for Cloudflare's Workers Paid plan, from US$5 a month for the whole account, and
-untried on the free one: that is the owner's to buy, so tell them once. Record any code change in `DIVERGENCE.md`. A service that must keep running starts in its own session:
+If it stops, mend that step and go on from it. `Local lifecycle failed (Error)` can mean that the Cloudflare account has
+no workers.dev name. The Business gives a new account one when you start. Where `account_waits` in the handover still
+names it, do as that says; the call is
+`rer business call cloudflare_request --args '{"grant_id":"<id>","request":{"method":"PUT","path":"/workers/subdomain","body":{"subdomain":"<name>"}}}'`.
+HappyToHelp is made for Cloudflare's Workers Paid plan, from US$5 a month for the whole account, and untried on the free
+one: that is the owner's to buy, so tell them once. Record any code change in `DIVERGENCE.md`. A service that must keep
+running starts in its own session:
 `python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' CMD ARGS > LOG 2>&1 &`.
 
 **The owner keeps the Cloudflare key** when `read_handover` says `cloudflare.key` is `owner`. Follow "Install with the
 owner's own login" in the Business's agent guide: plain `rer deploy` without `rer business run --grant`, in the account
-the owner named. If `rer cloudflare` shows nobody signed in, only they can sign in: ask once. Run `rer cloudflare --login`
-in a tool's checkout inside the company folder: it opens their browser, or with `--device` prints an address and a code
-to put before them. One login, kept in the company folder's own `.rer-home`, serves everyone who works there. Never ask
-them to connect Cloudflare to the Business. Stop does not reach this login, so read the policy before a deploy.
+the owner named. Here the Business registers no workers.dev name: a new account's first deploy proposes one and prints
+the command that takes it, so ask the owner about it first. If `rer cloudflare` shows nobody signed in, only they can sign in:
+ask once. Run `rer cloudflare --login` in a tool's checkout inside the company folder: it opens their browser, or with
+`--device` prints an address and a code to put before them. One login, kept in the company folder's own `.rer-home`,
+serves everyone who works there. Never ask them to connect Cloudflare to the Business. Stop does not reach this login,
+so read the policy before a deploy.
 
 **No hosting yet.** When `hand_off` in the handover is empty, `hosting` is not `managed` and `cloudflare.key` is not
 `owner`, the owner has still to connect a Cloudflare account, and only they can. Prepare each tool as far as it goes

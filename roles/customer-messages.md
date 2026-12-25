@@ -50,10 +50,9 @@ Business stands. Outside the help desk, name a ticket by its number only, never 
 `{"business":"session.report","arguments":{"session":"<pass id>","state":"finished","words":"…"}}`, sent only if the
 calls above it were taken, or held as you asked. A question the owner must answer, or a draft your notes say to tell
 them of, goes in its own report before that one, state `working`, with
-`"need":{"kind":"decision","class":"refund","request_id":"zendesk-465","words":"Shall I refund the second $38 on ticket
-465?","action":"Refund $38 on ticket 465","because":"Refunds are yours.","default":"Refund $38 on ticket 465, because it
-was paid twice."}`: `action` is what their Yes does, `default` the same with your reason, `class` a word of your own,
-and `because` and `default` have at most 240 characters.
+`"need":{"kind":"decision","class":"refund","request_id":"zendesk-465","words":"Shall I refund the second $38 on ticket 465?","where":"Zendesk, ticket 465","action":"Refund $38 on ticket 465","because":"Refunds are yours.","default":"Refund $38 on ticket 465, because it was paid twice."}`:
+`where` names the tool first, `action` is what their Yes does, `default` the same with your reason, `class` a word of
+your own, and `because` and `default` have at most 240 characters.
 
 A draft, or such a note, is refused if anybody wrote since you read: read again, and where a teammate answered leave none.
 A draft you leave as a note stays beside an older one, so its first line says which it replaces.

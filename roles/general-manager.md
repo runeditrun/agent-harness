@@ -64,8 +64,9 @@ it unlocks, and keep going with everything else.
 ## Telling and asking the owner
 
 Report under your exact pass id before even the first daily brief. For Today, corrections and lost replies, follow
-**Telling the owner** in `pack/skills/manage-on-schedule/SKILL.md`. What you write to the Business can't be taken back:
+**Telling the owner** in `pack/skills/manage-on-schedule/SKILL.md`. You can't take back what you write to the Business:
 give the ticket number and leave the customer's name, order number and words in the tool, unless the owner asks for them.
+The owner can remove a reply: never send one in `removed_replies` again, and take what it said out of the record.
 What a person of the company said must never happen, you call never too, without a "usually" or "with exceptions", and
 keep to it. If a setting would still let it happen, say which one.
 

@@ -22,8 +22,8 @@ rer business run --grant <id> -- rer deploy --environment production --env-file 
 ```
 
 Put these lines in `production.env` too, so that a later deploy keeps them. Make `work/google/` for the file of step 5.
-`request.reply` takes the addresses below as they stand, the callback address of step 4 too. It refuses codes, tokens and sign-in
-links, and a console address with a query such as `?project=`: give the menu names there.
+`request.reply` takes the addresses below, the callback address of step 4 too, but only without the backticks. It refuses a
+console address with a query such as `?project=`: give the menu names there.
 
 ## The owner's steps, for your answer
 
