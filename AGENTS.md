@@ -14,7 +14,9 @@ proposals worth a yes.
 
 - **The Business.** Start with what's in your prompt. `rer business call read_handover --json` gives
   the owner's current words, requests and answers, grants, connections and Stop. `rer business call read_policy --json`
-  gives the company's signed policy. `rer business tools --json` lists every call you can make.
+  gives the company's signed policy. `rer business tools` names every call you can make. With `--json` it gives all their
+  forms, 30,000 tokens you then pay for on every turn, so print only the ones you need:
+  `rer business tools --json | python3 -I -c 'import json,sys; [print(json.dumps(t)) for t in json.load(sys.stdin)["tools"] if t["name"] in sys.argv[1:]]' mail.sender`.
 - **Its tools**, each behind a door (door-call.py, in the manage-on-schedule skill). A seed's README and
   `agent-surface.json` describe it.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.
@@ -59,7 +61,8 @@ If it is not there yet, make the folder and run `git init` in it.
 - `next-session`: when you want your next session, up to a week off when nothing is due.
 
 Rewrite a page to say what is true now and commit the paths you changed. New releases of the tools and rer, in one weekly
-sitting: `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; an outside service the company still
+sitting: `pack/skills/release/SKILL.md`; setting up a tool: `pack/skills/set-up/SKILL.md`; reading the
+company's Gmail beside HappyToHelp: `pack/skills/set-up/gmail-read-only.md`; an outside service the company still
 runs on, what one of its tools would have done instead, and the switch when the owner presses it:
 `pack/skills/switch-services/SKILL.md`, with `pack/skills/compare-replies/SKILL.md` for support replies and outbound
 messages (its `replay.py` does it for up to 90 days of support messages in HappyToHelp); a price, trial, offer or hire,
