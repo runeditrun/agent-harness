@@ -117,6 +117,10 @@ An ordinary ask waits on Today unless the owner put it away or it is settled. Ch
 `owner_mail.means` in the answer to `session.report` says whether a mail goes. Without it, check for an answer to the ask,
 `need_dropped` or `unfinished`. Never promise a mail or say the owner received or read one.
 
+Not every ask is worth a mail. Where `need` in that form lists `no_mail`, `"no_mail":true` puts the ask on Today at once and
+mails nobody: for a thank-you to approve, or anything where nobody suffers if they see it at their next look. Never hold such
+an ask back until later. For a call a tool holds, give door-call.py `--no-mail`, or `"no_mail":true` beside `"name"` in a line of a batch.
+
 An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `because`, `action`
 and the `page` where it is done, which gives it its button: one of the Business, of a tool you reported or of
 dash.cloudflare.com. For a sign-in at any other provider give `access` instead: they say when it is done. What has stopped

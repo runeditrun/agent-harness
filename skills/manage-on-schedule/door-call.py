@@ -21,7 +21,8 @@ and the owner's approval for a customer send. Where a session reads the answer i
 as structuredContent, is printed once, as structuredContent, and `list` leaves out what a caller does not need (`rpc
 tools/list` prints it all). Into a program, a pipe or a file of its own it goes whole, as the door gave it. A call the door
 holds for the owner is put on their Today here, once, with the
-access that made it (a tool lets no other read it); what was done is said on standard error.
+access that made it (a tool lets no other read it); what was done is said on standard error. --no-mail, or "no_mail": true beside
+"name" in a line of a batch, puts it there without a mail to them.
 Exit: 0 the result, 1 the Business, the door or the tool refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
 """
 import argparse, json, os, shutil, subprocess, sys
@@ -189,7 +190,17 @@ def ask(waiting, params, door):
     return given['arguments']
 
 
-def put_on_today(waiting, options, params, door):
+def mails_by_choice():
+    """Whether this Business lets an ask go without a mail. One that does not say so would refuse the ask."""
+    try:
+        done = subprocess.run(['rer', 'business', 'tools', '--json'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
+        [report] = [tool for tool in json.loads(done.stdout)['tools'] if tool['name'] == 'session.report']
+        return 'no_mail' in report['inputSchema']['properties']['need']['properties']
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        return False
+
+
+def put_on_today(waiting, options, params, door, no_mail=False):
     """Goes on from a held call with the same access, and never makes that call again."""
     approval = waiting['approval']
     print(f"door-call: HELD, not refused. This call waits for a yes (approval {approval['id']}). Do not make it again.",
@@ -203,6 +214,10 @@ def put_on_today(waiting, options, params, door):
         asked = ask(waiting, params, door)
         found = business('native_approval.reference', asked)
         need = found['need']
+        if no_mail and mails_by_choice():
+            need = {**need, 'no_mail': True}
+        elif no_mail:
+            print('door-call: this Business has no `no_mail` yet, so the owner may get a mail for it.', file=sys.stderr)
         session = options.session or os.environ.get('RER_SESSION') or next(
             (row['session'] for row in business('read_handover', {})['sessions'] if row['state'] in ('started', 'working')), None)
         if not session:
@@ -238,6 +253,7 @@ def main():
     parser.add_argument('name', nargs='?')
     parser.add_argument('--scopes', help='comma-separated scopes the tool asks for')
     parser.add_argument('--session', help="your session's name at the Business, for a held call; the runner's own is known")
+    parser.add_argument('--no-mail', action='store_true', help='a held call goes on their Today without a mail')
     parser.add_argument('--door', help='an address you hold for this tool; it must be the door the Business gives')
     given = parser.add_mutually_exclusive_group()
     given.add_argument('--args')
@@ -280,7 +296,7 @@ def one(options, method, params, door):
     print(json.dumps(result, indent=1) if read_by_program() else json.dumps(once(result, options.action == 'list'), ensure_ascii=False))
     waiting = held(result)
     if waiting:
-        put_on_today(waiting, options, params, door)
+        put_on_today(waiting, options, params, door, options.no_mail)
         return HELD
     return 1 if isinstance(result, dict) and result.get('isError') else 0
 
@@ -346,7 +362,7 @@ def several(options, row, door, said):
     plain = not waiting and not result.get('isError') and 'structuredContent' in result
     say(row['name'], new_only(result['structuredContent'], said) if plain else once(result))
     if waiting:
-        put_on_today(waiting, options, params, door)
+        put_on_today(waiting, options, params, door, options.no_mail or row.get('no_mail') is True)
         return HELD
     return 1 if result.get('isError') else 0
 

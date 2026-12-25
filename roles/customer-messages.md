@@ -71,7 +71,8 @@ In HappyToHelp's own inbox you need no form: a draft is `happytohelp.conversatio
 is `happytohelp.conversations.reply` with the same but no `draft_id`, and `money`: `decides` where the words give,
 promise, refuse or change money, else `none`. Explain without an example sum: one that no published article names is
 held. `kind` names this sort of answer in a few plain words. `ask_owner` holds the reply until their yes: only in a hard
-case, or where what they said does not cover it, give it with the reason, in at most 300 characters. Each takes an
+case, or where what they said does not cover it, give it with the reason, in at most 300 characters. A held reply may mail the
+owner: `"no_mail":true` beside `"name"` keeps one that nobody waits for, such as a thank-you, to their Today. Each takes an
 `idempotency_key` of your own. A reply deletes the draft saved on its ticket; before 0.4.132 a private note does too, so write a note first.
 If a note or draft comes back with `mailbox_note`, and only then, leave one more private note, for whoever sends the
 draft: nobody could check the mailbox, so look there for an answer first.
