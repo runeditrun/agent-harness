@@ -3,7 +3,7 @@
     python3 -I session_close.py SESSION EXIT_STATUS
 
 Prints `finished` when it saved and read back a finished close. It never starts, reopens or sweeps a session: it closes only
-a session whose latest state is started or working while the Business is not stopped. Pool exit 76 means no connection
+a session whose latest state is started or working while the owner has not pressed Stop. Under Pause a session still ends. Pool exit 76 means no connection
 was available before work, so there is nothing to close. The selected launcher is the starter's own (RER_STARTER_NODE and
 RER_STARTER_RER), or rer for a standalone run with a paired state; with neither it does nothing.
 
@@ -64,7 +64,8 @@ def close(session, status):
     handover = call(rer, "read_handover")
     rows = [row for row in handover["sessions"] if row["session"] == session]
     states = [row["state"] for row in rows]
-    if handover["stopped"] is not False or states not in (["started"], ["working"]):
+    paused = handover["stopped"] is None and isinstance(handover.get("starts_paused"), dict)
+    if not (handover["stopped"] is False or paused) or states not in (["started"], ["working"]):
         return None
     seat = session.partition("-")[0]
     state = "finished" if status == "0" else "stopped"

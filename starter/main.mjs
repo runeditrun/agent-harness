@@ -14,6 +14,7 @@ import { cutReason, nextWork, queueReleaseAnswers, queueRequests, queueRerVersio
 import { askAgain, findOffers } from './outside.mjs';
 import { answeredMeanwhile, handoverSeen, observeAnswers, openNow } from './open-now.mjs';
 import { askSignIn } from './sign-in.mjs';
+import { ownerState } from './pause.mjs';
 import { messageCalls, onlyMessages } from './messages.mjs';
 import { peopleDue, peopleReason, peopleTaken, peopleWaiting, queuePeople } from './people.mjs';
 import { forget, noteSession, noteTold, stuckReport } from './stuck.mjs';
@@ -155,6 +156,7 @@ async function run(file) {
  let customersAt = 0, customersWait = 0, reported;
  // The agents' last answer while the owner is asked to sign in, and whether it said a sign-in works with no session since to bear it out.
  let signIn, askSignInAt = 0, vouched = false;
+ let resting = false;
  const stop = new AbortController();
  const finish = () => stop.abort();
  process.on('SIGINT', finish);
@@ -263,8 +265,8 @@ async function run(file) {
    const noted = noteSession(events, active, worked);
    if (noted !== events) await saveEvents(noted);
    if (!stuckReport(events.failing, active, [])) return;
-   const { stopped, sessions = [] } = await business('read_handover');
-   if (stopped) return;
+   const handover = await business('read_handover'), { sessions = [] } = handover;
+   if (ownerState(handover) === 'stopped') return;
    await business('session.report', stuckReport(events.failing, active, sessions, packVersion));
    await saveEvents(worked ? forget(events, active.kind) : noteTold(events, active.kind));
    console.log(`${new Date().toISOString()} The Business was told that ${worked ? 'sessions run again' : 'the helper is stuck'}.`);
@@ -362,11 +364,15 @@ async function run(file) {
    const setupEnded = worker?.kind === 'setup' && worker.done, working = [worker, beside].some(active => active && !active.done);
    try {
     const handover = await business('read_handover');
-    if (typeof handover?.stopped !== 'boolean') throw Error('Business returned an invalid handover.');
+    const owner = ownerState(handover);
     if (stop.signal.aborted) break;
     readHandover = true;
     pollDelay = pollMs;
-    if (handover.stopped) {
+    if (resting !== (owner === 'paused')) {
+     resting = !resting;
+     if (owner !== 'stopped') console.log(`${new Date().toISOString()} The owner ${resting ? 'paused new sessions. What comes in waits for Resume' : 'resumed: sessions start again'}.`);
+    }
+    if (owner === 'stopped') {
      await stopWorker(true);
      if (previous && !previous.paused) {
       await saveProgress({ ...previous, paused: true }).catch(() => {
@@ -442,6 +448,7 @@ async function run(file) {
       worker = undefined;
      }
     } else if (worker?.kind === 'pass') observeAnswers(worker.seen, handover);
+    if (resting) continue;
     // Only immediate intake checks before setup. An existing request can still drain in either mode.
     const setupDeferred = immediateReleases && setup && companyLauncher && !worker && !await launcherReady();
     if (stop.signal.aborted) break;

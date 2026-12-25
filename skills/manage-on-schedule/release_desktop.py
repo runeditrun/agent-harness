@@ -34,7 +34,9 @@ def handover(company):
     current = call(company, "read_handover")
     if current.get("stopped") is True:
         raise Stopped
-    if current.get("stopped") is not False:
+    # Under Pause a session at work goes on, and only that one asks here.
+    paused = "stopped" in current and current["stopped"] is None and isinstance(current.get("starts_paused"), dict)
+    if not (current.get("stopped") is False or paused):
         raise ValueError("read_handover did not confirm management is running")
     return current
 

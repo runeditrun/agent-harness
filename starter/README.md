@@ -62,6 +62,10 @@ session until set-up is done, then starts the company's general manager (`skills
 A company new to this harness (a first connection, a finished set-up or a snapshot from an earlier pack line) has a
 session due at once. A newly installed pack rides on the next session about to start and starts none by itself.
 
+Stop ends a session at work. Under Pause (`starts_paused` in the handover, `pause.mjs`) one at work finishes and is
+closed as usual, and none starts. The starter goes on looking every 30 seconds and keeps what comes in, so one session
+takes it up within seconds of Resume.
+
 Each session's prompt lists the manager's own skills and tools from the record's `skills/` folder: each
 `skills/<name>/SKILL.md` by its `description:` line, and every other entry by name. The manager adds to it; nothing else
 writes there.
