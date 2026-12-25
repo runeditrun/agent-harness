@@ -8,7 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { nextWork } from './wakes.mjs';
 
-// Two customers wrote in the desk the owner keeps, just now. Answers the first session's command line, prompt and waiting calls.
+// Two customers wrote just now, one in the desk the owner keeps and one in HappyToHelp's own inbox.
+// Answers the first session's command line, prompt and waiting calls.
 async function wokenWith(t, requests) {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-messages-'))), now = new Date().toISOString();
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
@@ -23,7 +24,8 @@ async function wokenWith(t, requests) {
  console.log(JSON.stringify(tool === 'app.access' ? { seed: 'happytohelp', installation_id: 'one', resource: 'https://happytohelp.example/mcp', access_token: 'edge-token', expires_in: 86400 }
   : tool === 'read_handover' ? ${JSON.stringify({ ...quiet, requests })} : { apps: [{ app: 'happytohelp', installation_id: 'one', address: 'https://127.0.0.1/' }] }));
  `);
- const events = ['a', 'b'].map(id => ({ id: 'message-' + id, kind: 'wrote', at: now, waits: true, open: { tool: 'happytohelp.outside_desk.read', args: { id: 'ticket-' + id } } }));
+ const events = Object.entries({ a: 'happytohelp.outside_desk.read', b: 'happytohelp.conversations.read' })
+  .map(([id, tool]) => ({ id: 'message-' + id, kind: 'wrote', at: now, waits: true, open: { tool, args: { id: 'ticket-' + id } } }));
  await writeFile(join(root, 'door.mjs'), `
  globalThis.fetch = async (url, init) => {
   if (new URL(url).pathname.startsWith('/.well-known/')) return Response.json({ scopes_supported: ['events:read'] });
@@ -46,7 +48,7 @@ test('customers’ messages alone start one small session that reads them all', 
  assert.ok(prompt.includes(await readFile(new URL('../company/README.md', import.meta.url), 'utf8')), 'the company’s own page comes with it');
  assert.match(args, /--system-prompt-file \S+customer-messages\.md --tools Bash /);
  assert.match(prompt, /Drafts only\./);
- for (const ticket of ['ticket-a', 'ticket-b']) assert.ok(waiting.includes(`{"name":"happytohelp.outside_desk.read","arguments":{"id":"${ticket}"}}`), waiting);
+ for (const call of ['{"name":"happytohelp.outside_desk.read","arguments":{"id":"ticket-a"}}', '{"name":"happytohelp.conversations.read","arguments":{"id":"ticket-b"}}']) assert.ok(waiting.includes(call), waiting);
 });
 
 test('messages beside other work reach the ordinary manager', { timeout: 30_000 }, async t => {
