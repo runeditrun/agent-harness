@@ -50,6 +50,10 @@ class ReleaseWatchTest(WatchCompany):
         # The manager reported the installed version before recording its decision.
         replies["installations.list"]["apps"] = [{**app, "version": TAG}]
         self.assertEqual(desktop("--finish-release", "tool", "fork/tool", TAG, COMMIT)[0], 1)
+        self.assertEqual(desktop("--finish-release", "tool", REPOSITORY, TAG, COMMIT)[0], 1)
+        self.notices[TAG] = self.assets["verified"]
+        self.assertEqual(desktop("--finish-release", "tool", REPOSITORY, TAG, OTHER_COMMIT)[0], 1)
+        self.assertFalse((self.company / "passes/release-dispositions.json").exists())
         self.assertEqual(desktop("--finish-release", "tool", REPOSITORY, TAG, COMMIT)[0], 0)
 
     def test_host_reader_checks_the_same_signed_release_and_fails_closed(self):
@@ -305,6 +309,69 @@ class ReleaseWatchTest(WatchCompany):
         self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
         self.assertTrue(self.model_log.exists())
 
+    def git_unavailable(self):
+        (self.company / "git").write_text("#!/bin/sh\nexit 1\n")
+
+    def test_first_decisions_cannot_hide_a_different_commit_from_intake(self):
+        intake = ("--daily-intake",)
+        release = ("tool", REPOSITORY, TAG, COMMIT)
+        ready = ("--release-ready", *release)
+        clear = CLEAR_AT.strftime("%Y-%m-%dT%H:%M:%SZ")
+        decisions = self.company / "passes/release-dispositions.json"
+        code, line = self.run_watch(self.verify(), command=intake, now=BEFORE_CLEAR)
+        self.assertEqual(code, 0)
+        self.assertEqual(tuple(line.split()[:4]), release)
+
+        for action, extra in (("--hold-release", [clear]), ("--finish-release", [])):
+            with self.subTest(action=action):
+                wrong = (action, "tool", REPOSITORY, TAG, OTHER_COMMIT, *extra)
+                code, output = self.run_watch(self.verify(), command=wrong, now=BEFORE_CLEAR)
+                self.assertEqual(code, 1, output)
+                self.assertFalse(decisions.exists())
+                self.assertEqual(self.run_watch(self.verify(), command=intake, now=BEFORE_CLEAR), (0, line))
+                self.assertEqual(self.run_watch(command=ready, now=BEFORE_CLEAR)[0], 0)
+
+        hold = ("--hold-release", *release, clear)
+        self.assertEqual(self.run_watch(self.verify(), command=hold, now=BEFORE_CLEAR)[0], 0)
+        self.assertEqual(self.run_watch(command=ready, now=BEFORE_CLEAR)[0], 77)
+        self.assertEqual(self.run_watch(command=intake, now=BEFORE_CLEAR), (0, ""))
+        self.assertEqual(self.run_watch(self.verify(), command=intake, now=CLEAR_AT), (0, line))
+        self.assertEqual(self.run_watch(command=ready, now=CLEAR_AT)[0], 0)
+        held = decisions.read_bytes()
+        self.git_unavailable()
+        wrong = ("--finish-release", "tool", REPOSITORY, TAG, OTHER_COMMIT)
+        self.assertEqual(self.run_watch(command=wrong, now=CLEAR_AT)[0], 1)
+        self.assertEqual(decisions.read_bytes(), held)
+        finish = ("--finish-release", *release)
+        self.assertEqual(self.run_watch(command=finish, now=CLEAR_AT)[0], 0)
+        self.assertEqual(self.run_watch(command=ready, now=CLEAR_AT)[0], 77)
+        self.set_remote()
+        self.assertEqual(self.run_watch(command=intake, now=CLEAR_AT), (0, ""))
+        self.assertFalse(self.model_log.exists())
+
+    def test_first_decision_requires_verified_evidence_without_delivery(self):
+        finish = ("--finish-release", "tool", REPOSITORY, TAG, COMMIT)
+        decisions = self.company / "passes/release-dispositions.json"
+        for status in (429, 503):
+            with self.subTest(status=status):
+                self.assertEqual(self.run_watch(command=finish, status=status)[0], 1)
+                self.assertFalse(decisions.exists())
+        self.assertEqual(self.run_watch(self.verify(conclusion="failure"), command=finish)[0], 1)
+        self.set_remote(exact_object=OTHER_TAG_OBJECT)
+        self.assertEqual(self.run_watch(self.verify(), command=finish)[0], 1)
+        self.git_unavailable()
+        self.assertEqual(self.run_watch(command=finish)[0], 1)
+        self.assertFalse(decisions.exists())
+
+    def test_delivered_commit_binds_first_decision_offline(self):
+        self.assertEqual(self.run_watch(self.verify())[0], 0)
+        self.notice_calls.clear()
+        self.git_unavailable()
+        finish = ("--finish-release", "tool", REPOSITORY.upper(), TAG)
+        self.assertEqual(self.run_watch(command=(*finish, OTHER_COMMIT))[0], 1)
+        self.assertFalse((self.company / "passes/release-dispositions.json").exists())
+        self.assertEqual(self.run_watch(command=(*finish, COMMIT))[0], 0)
+        self.assertFalse(self.notice_calls)
 
     def hold_delivered_release(self):
         code, output = self.run_watch(self.verify(), now=BEFORE_CLEAR)
@@ -337,7 +404,15 @@ class ReleaseWatchTest(WatchCompany):
         ready = ("--release-ready", "tool", fork, TAG, COMMIT)
         self.assertEqual(self.run_watch(command=ready)[0], 0)
         finish = ("--finish-release", "tool", fork.upper(), TAG, COMMIT)
-        self.assertEqual(self.run_watch(command=finish)[0], 0)
+        # The original publisher's delivery cannot stand in for the fork's proof.
+        self.assertEqual(self.run_watch(command=finish)[0], 1)
+        self.assertEqual(decisions.read_bytes(), held)
+        with patch("release_watch_fixture.REPOSITORY", fork):
+            anchors, assets = self.signed_notices()
+            (self.company / "anchors.json").write_text(anchors)
+            self.notices[TAG] = assets["verified"]
+            self.set_remote()
+            self.assertEqual(self.run_watch(self.verify(), command=finish)[0], 0)
         self.assertEqual(self.run_watch(command=ready)[0], 77)
         self.assertEqual(json.loads(decisions.read_text()), {
             **json.loads(held), f"tool:{fork}:{TAG}": {"commit": COMMIT, "retry_at": None},
@@ -447,7 +522,7 @@ class ReleaseWatchTest(WatchCompany):
         self.model_log.unlink()
 
         config.write_bytes(watched_targets)
-        code, output = self.run_watch(command=("--finish-release", "tool", REPOSITORY, TAG, COMMIT))
+        code, output = self.run_watch(self.verify(), command=("--finish-release", "tool", REPOSITORY, TAG, COMMIT))
         self.assertEqual(code, 0, output)
         result = subprocess.run(args, env=env, capture_output=True)
         self.assertEqual(result.returncode, 77, result.stderr)

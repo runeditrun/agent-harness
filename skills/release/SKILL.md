@@ -49,9 +49,13 @@ recovery or a failure to install or run, name the failure and use
 `release-watch.py . --hold-release TOOL REPOSITORY TAG COMMIT CLEAR_UTC` instead. Give the next sitting in
 `YYYY-MM-DDTHH:MM:SSZ` form.
 
-Copy the first four fields from the reviewed intake line or release wake. REPOSITORY is the publisher's `OWNER/NAME`.
-Older saved commands without it are rejected. Never fill it in from today's watch list. If the repository changed or
-you lack the original details, review the current release afresh before deciding.
+Copy the first four fields from the reviewed intake line or release wake. REPOSITORY is the publisher's `OWNER/NAME`
+and COMMIT is the full 40-character commit. Older commands without the repository are rejected. Never fill in a
+publisher or commit from today's watch list or tag. If either changed or you lack the details, review the release afresh.
+
+For that tool, repository and tag, a decision must match the commit already recorded or delivered. Without either
+record (including during a first wake), the watcher checks the tag, signed notice and proof runs again. If the
+check fails, no decision is recorded. Keep the review open and retry the same details when verification is available.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between

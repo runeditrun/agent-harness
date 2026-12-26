@@ -68,6 +68,10 @@ class WatchCompany(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.node = shutil.which("node")
+        cls.anchors, cls.assets = cls.signed_notices()
+
+    @classmethod
+    def signed_notices(cls):
         notices = {
             "verified": notice(TAG, COMMIT, TAG_OBJECT, {"verify": VERIFY_RUN}),
             "multiple": notice(TAG, COMMIT, TAG_OBJECT, {"verify": VERIFY_RUN, "package": PACKAGE_RUN}),
@@ -82,9 +86,9 @@ class WatchCompany(unittest.TestCase):
             check=True, capture_output=True, text=True,
         )
         result = json.loads(signed.stdout)
-        cls.anchors = json.dumps(result["anchors"])
-        cls.assets = {name: {ENVELOPE: json.dumps(result["envelopes"][name]).encode(), SITE: site_archive(subject)}
-                      for name, subject in notices.items()}
+        assets = {name: {ENVELOPE: json.dumps(result["envelopes"][name]).encode(), SITE: site_archive(subject)}
+                  for name, subject in notices.items()}
+        return json.dumps(result["anchors"]), assets
 
     def setUp(self):
         scratch = tempfile.TemporaryDirectory(dir=FIXTURES)

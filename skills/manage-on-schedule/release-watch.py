@@ -235,36 +235,47 @@ def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
     return EXHAUSTED if waiting else int(failed)
 
 
-def verify_release(company, repository, tag):
-    """For a manager that meets a release the watcher did not deliver (a newly chosen tool): 0 when green, 1 with the reason logged."""
+def verify_release(company, repository, tag, expected_commit=None):
+    """Check one release, requiring the reviewed commit when recording a decision."""
     if not REPOSITORY.fullmatch(repository) or not TAG.fullmatch(tag):
         raise ValueError("give a public owner/name repository and a stable vMAJOR.MINOR.PATCH tag")
     try:
         tags, peeled = remote_refs(repository, (f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"))
+        if tag not in tags:
+            raise ValueError("the publisher has no such tag")
+        sha = peeled.get(tag, tags[tag])
+        if expected_commit is not None and sha != expected_commit:
+            raise ValueError("reviewed commit differs from the publisher's tag")
+        runs = ProofRuns(company / "passes" / ".release-proof-manual.json", Metadata(company))
+        release = verified_release(company, {"tool": repository, "repository": repository}, tag, sha, runs)
     except subprocess.SubprocessError as error:
         raise ValueError(f"could not read the publisher's tags ({type(error).__name__})") from None
-    if tag not in tags:
-        raise ValueError("the publisher has no such tag")
-    sha = peeled.get(tag, tags[tag])
-    runs = ProofRuns(company / "passes" / ".release-proof-manual.json", Metadata(company))
-    try:
-        release = verified_release(company, {"tool": repository, "repository": repository}, tag, sha, runs)
     except RateLimited as error:
         raise ValueError(f"GitHub rate limit until {error}") from None
-    runs.save()
+    if expected_commit is None:
+        runs.save()
     return 0 if release else 1
 
 
-def check_release_target(targets, tool, repository, tag, sha, existing, installed=False):
+def check_release_target(company, targets, tool, repository, tag, sha, existing, installed=False):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
         raise ValueError("give a watched tool, stable tag and exact commit")
     if not REPOSITORY.fullmatch(repository) or repository.lower() != target["repository"].lower():
         raise ValueError("reviewed repository must match the watched repository for this tool")
-    if (version(tag) <= version(target["after"])
-            and not (installed and tag == target["after"])
-            and Dispositions.key(tool, repository, tag) not in existing):
+    if Dispositions.key(tool, repository, tag) in existing:
+        return  # record checks the original commit under the dispositions lock.
+    if version(tag) <= version(target["after"]) and not (installed and tag == target["after"]):
         raise ValueError("release must be newer than the watch baseline")
+
+    # Daily intake and a wake still in progress have no delivery checkpoint yet.
+    checkpoint = company / "passes" / "release-watch.json"
+    last = json.loads(checkpoint.read_text()).get(tool, {}) if checkpoint.exists() else {}
+    if last.get("tag") == tag and last.get("repository", "").lower() == repository.lower():
+        if last.get("commit") != sha:
+            raise ValueError("reviewed commit differs from the delivered release")
+    elif verify_release(company, repository.lower(), tag, expected_commit=sha) != 0:
+        raise ValueError("could not verify the reviewed release")
 
 
 def main():
@@ -314,7 +325,7 @@ def main():
             tool, repository, tag, sha = decision[:4]
             retry_at = args.hold_release[4] if args.hold_release else None
             # The manager may have already reported the new running version before finishing it.
-            check_release_target(targets, tool, repository, tag, sha, dispositions.read(),
+            check_release_target(company, targets, tool, repository, tag, sha, dispositions.read(),
                                  installed=desktop and args.finish_release is not None)
             dispositions.record(tool, repository, tag, sha, retry_at, datetime.now(timezone.utc))
             return 0
