@@ -395,8 +395,8 @@ async function run(file) {
     return;
    }
    let readHandover = false;
-   // A setup is judged only from a read begun after its whole process group ended: every report the agent saw answered is in it.
-   const setupEnded = worker?.kind === 'setup' && worker.done, working = [worker, beside].some(active => active && !active.done);
+   // A read begun before the runner ended can still show requests it answered or omit its final setup report.
+   const workerEnded = worker?.done, working = [worker, beside].some(active => active && !active.done);
    try {
     const handover = await business('read_handover');
     const owner = ownerState(handover);
@@ -470,7 +470,7 @@ async function run(file) {
      await settle(beside, handover);
      beside = undefined;
     }
-    if (worker?.done && (worker.kind !== 'setup' || setupEnded)) {
+    if (worker?.done && (worker.kind === 'release' || workerEnded)) {
      const { kind, session, code } = worker;
      if (kind === 'setup') {
       const state = sessions.find(row => row.session === session)?.state;
