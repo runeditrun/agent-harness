@@ -53,9 +53,16 @@ Copy the first four fields from the reviewed intake line or release wake. REPOSI
 and COMMIT is the full 40-character commit. Older commands without the repository are rejected. Never fill in a
 publisher or commit from today's watch list or tag. If either changed or you lack the details, review the release afresh.
 
-For that tool, repository and tag, a decision must match the commit already recorded or delivered. Without either
-record (including during a first wake), the watcher checks the tag, signed notice and proof runs again. If the
-check fails, no decision is recorded. Keep the review open and retry the same details when verification is available.
+During a release wake the watcher can record the exact release it verified even if Git or GitHub goes offline.
+Repository case makes no difference. A later decision must match the recorded hold, finish or delivery for that
+tool, publisher and tag. Without one of these or a live dispatch (for example, on first daily intake), the command
+checks the tag, signed notice and proof runs again. If that check fails, keep the review open and retry the same
+details when verification is available.
+
+Check the decision command's exit status. A successful pass can acknowledge delivery without recording a hold or
+finish. It won't wake you again just for that omission. Keep the reviewed details in the tool's page and check
+`--daily-intake` at the next sitting. A newer release can hide an undecided one. If a tag moved, the publisher
+changed or the records disagree, review the original evidence and what actually ran before acting again.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between

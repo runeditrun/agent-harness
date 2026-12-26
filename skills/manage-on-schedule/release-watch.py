@@ -25,12 +25,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_desktop
 import release_notice
 from release_github import Held, Metadata, ProofRuns, RateLimited
-from release_state import COMMIT, TAG, Dispositions, due, save_state, version
+from release_state import COMMIT, REPOSITORY, TAG, TOOL, Dispositions, deliveries, due, version
 
 
-REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 FIELDS = {
-    "tool": re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*"),
+    "tool": TOOL,
     "repository": REPOSITORY,
     "after": TAG,
     # Written by older watch files. The signed notice, not these, selects the proof runs.
@@ -139,6 +138,9 @@ def verified_release(company, target, tag, sha, runs):
 def green_releases(company, target, tags, last, dispositions, runs, daily=False):
     tool, repository = target["tool"], target["repository"]
     now = datetime.now(timezone.utc)
+    same_publisher = last.get("repository", "").lower() == repository
+    if same_publisher:
+        Dispositions.matching(dispositions, tool, **last)
     # A later delivery advances the checkpoint independently of any outstanding holds.
     for tag, sha in tags:
         if not daily and version(tag) <= version(target["after"]):
@@ -156,7 +158,7 @@ def green_releases(company, target, tags, last, dispositions, runs, daily=False)
     for tag, sha in tags:
         if version(tag) <= version(target["after"]):
             break
-        if last.get("repository") == repository and version(tag) <= version(last["tag"]):
+        if same_publisher and version(tag) <= version(last["tag"]):
             moved = tag == last["tag"] and sha != last["commit"]
             if moved:
                 log(f"{tool} {tag} held, publisher moved a tag already delivered")
@@ -177,7 +179,8 @@ def green_releases(company, target, tags, last, dispositions, runs, daily=False)
 
 def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
     waiting = False
-    delivered = json.loads(state.read_text()) if state.exists() else {}
+    delivered = deliveries(state)
+    targets = [dict(target, repository=target["repository"].lower()) for target in targets]
     dispositions = Dispositions(state.parent)
     daily = daily_output is not None
     cache = ".release-proof-daily.json" if daily else ".release-proof-runs.json"
@@ -202,10 +205,14 @@ def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
                 if defer_passes:
                     waiting = True
                     continue
-                result = subprocess.run([
-                    "/bin/bash", str(runner), str(company), agent, "--user",
-                    "--release", tool, repository, tag, sha, run_url,
-                ]).returncode
+                delivery = {"repository": repository, "tag": tag, "commit": sha}
+                with dispositions.dispatch(tool, delivery):
+                    result = subprocess.run([
+                        "/bin/bash", str(runner), str(company), agent, "--user",
+                        "--release", tool, repository, tag, sha, run_url,
+                    ]).returncode
+                    if result == 0:
+                        decision = dispositions.acknowledge(tool, delivery)
                 if result == LAUNCHER_DEFERRED:
                     runs.save()
                     return LAUNCHER_DEFERRED
@@ -216,15 +223,14 @@ def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
                     log(f"{tool} {tag} waiting for the running manager pass")
                     break
                 if result == DECIDED:
-                    log(f"{tool} {tag} disposition changed before dispatch")
+                    log(f"{tool} {tag} runner skipped dispatch")
                     continue
                 if result != 0:
                     raise ValueError(f"manager pass exited {result}")
-                if last.get("repository") != repository or version(tag) > version(last["tag"]):
-                    delivered[tool] = {"repository": repository, "tag": tag, "commit": sha}
-                    save_state(state, delivered)
                 runs.forget(repository, run_ids)
                 log(f"{tool} {tag} delivered to the manager ({run_url})")
+                if decision is None:
+                    log(f"{tool} {repository} {tag} {sha} no disposition recorded, review manually with --daily-intake")
             except RateLimited as error:
                 log(f"{tool} waiting for GitHub rate limit reset at {error}")
                 break
@@ -239,6 +245,7 @@ def verify_release(company, repository, tag, expected_commit=None):
     """Check one release, requiring the reviewed commit when recording a decision."""
     if not REPOSITORY.fullmatch(repository) or not TAG.fullmatch(tag):
         raise ValueError("give a public owner/name repository and a stable vMAJOR.MINOR.PATCH tag")
+    repository = repository.lower()
     try:
         tags, peeled = remote_refs(repository, (f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"))
         if tag not in tags:
@@ -257,24 +264,19 @@ def verify_release(company, repository, tag, expected_commit=None):
     return 0 if release else 1
 
 
-def check_release_target(company, targets, tool, repository, tag, sha, existing, installed=False):
+def check_release_target(company, targets, tool, repository, tag, sha, dispositions, installed=False):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
         raise ValueError("give a watched tool, stable tag and exact commit")
     if not REPOSITORY.fullmatch(repository) or repository.lower() != target["repository"].lower():
         raise ValueError("reviewed repository must match the watched repository for this tool")
-    if Dispositions.key(tool, repository, tag) in existing:
+    if Dispositions.key(tool, repository, tag) in dispositions.read():
         return  # record checks the original commit under the dispositions lock.
     if version(tag) <= version(target["after"]) and not (installed and tag == target["after"]):
         raise ValueError("release must be newer than the watch baseline")
 
-    # Daily intake and a wake still in progress have no delivery checkpoint yet.
-    checkpoint = company / "passes" / "release-watch.json"
-    last = json.loads(checkpoint.read_text()).get(tool, {}) if checkpoint.exists() else {}
-    if last.get("tag") == tag and last.get("repository", "").lower() == repository.lower():
-        if last.get("commit") != sha:
-            raise ValueError("reviewed commit differs from the delivered release")
-    elif verify_release(company, repository.lower(), tag, expected_commit=sha) != 0:
+    if (not dispositions.reviewed(tool, repository, tag, sha)
+            and verify_release(company, repository, tag, expected_commit=sha) != 0):
         raise ValueError("could not verify the reviewed release")
 
 
@@ -300,7 +302,8 @@ def main():
         dispositions = Dispositions(passes)
         if args.release_ready:
             tool, repository, tag, sha = args.release_ready
-            disposition = dispositions.read().get(Dispositions.key(tool, repository, tag))
+            dispositions.reviewed(tool, repository, tag, sha)
+            disposition = dispositions.matching(dispositions.read(), tool, repository, tag, sha)
             # Another manager pass may have settled or extended the hold before the runner got its lock.
             return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
         desktop = os.environ.get("RER_DESKTOP_AGENT") == "1"
@@ -325,7 +328,7 @@ def main():
             tool, repository, tag, sha = decision[:4]
             retry_at = args.hold_release[4] if args.hold_release else None
             # The manager may have already reported the new running version before finishing it.
-            check_release_target(company, targets, tool, repository, tag, sha, dispositions.read(),
+            check_release_target(company, targets, tool, repository, tag, sha, dispositions,
                                  installed=desktop and args.finish_release is not None)
             dispositions.record(tool, repository, tag, sha, retry_at, datetime.now(timezone.utc))
             return 0

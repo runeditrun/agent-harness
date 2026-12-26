@@ -312,6 +312,175 @@ class ReleaseWatchTest(WatchCompany):
     def git_unavailable(self):
         (self.company / "git").write_text("#!/bin/sh\nexit 1\n")
 
+    def test_first_hold_in_pass_then_due_finish_across_watcher_restarts(self):
+        passes = self.company / "passes"
+        checkpoint = passes / "release-watch.json"
+        decisions = passes / "release-dispositions.json"
+        key = f"tool:{REPOSITORY}:{TAG}"
+        clear = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(days=1)
+        utc = clear.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def decide(action, extra=""):
+            # A real child CLI, with Git down. The runner itself reports success
+            # even when the manager's command fails.
+            self.runner.write_text(f"""printf '#!/bin/sh\\nexit 1\\n' > "$1/git"
+python3 -I "{WATCH}" "$1" {action} "$5" "$6" "$7" "$8" {extra}
+echo "$?" >> "$1/called"
+""")
+
+        decide("--hold-release", utc)
+        code, output = self.run_with_review()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.model_log.read_text(), "0\n")
+        self.assertEqual(json.loads(decisions.read_text()), {key: {"commit": COMMIT, "retry_at": utc}})
+        delivered = checkpoint.read_bytes()
+        self.assertEqual(json.loads(delivered)["tool"]["commit"], COMMIT)
+        self.set_remote()
+        self.assertEqual(self.run_watch(now=clear - timedelta(seconds=1))[0], 0)
+        self.assertEqual(self.run_watch(now=clear, status=503)[0], 1)
+        self.assertEqual(self.model_log.read_text(), "0\n")
+
+        decide("--finish-release")
+        self.assertEqual(self.run_with_review(now=clear)[0], 0)
+        self.assertEqual(json.loads(decisions.read_text()), {key: {"commit": COMMIT, "retry_at": None}})
+        self.set_remote()
+        self.assertEqual(self.run_watch(now=clear)[0], 0)
+        self.assertEqual(self.model_log.read_text(), "0\n0\n")
+        self.assertEqual(checkpoint.read_bytes(), delivered)
+
+    def run_with_review(self, review=None, now=None):
+        # Use the watcher's fixture clock for the runner's readiness check and
+        # the same synthetic public reader for any signed replacement.
+        original = subprocess.run
+
+        def dispatch(args, **kwargs):
+            if args[:2] == ["/bin/bash", str(self.runner)]:
+                ready = ("--release-ready", *args[6:10])
+                self.assertEqual(self.run_watch(command=ready, now=now)[0], 0)
+                if review:
+                    review()
+            return original(args, **kwargs)
+
+        with patch("subprocess.run", side_effect=dispatch):
+            return self.run_watch(self.verify(), now=now)
+
+    def test_signed_replacement_cannot_take_over_a_live_review(self):
+        decisions = self.company / "passes/release-dispositions.json"
+
+        def review():
+            self.assertFalse((self.company / "passes/release-watch.json").exists())
+            self.set_remote(exact_sha=OTHER_COMMIT, exact_object=OTHER_TAG_OBJECT)
+            self.notices[TAG] = self.assets["moved"]
+            moved = self.verify(head_sha=OTHER_COMMIT)
+            verify = ("--verify-release", REPOSITORY, TAG)
+            self.assertEqual(self.run_watch(moved, command=verify)[0], 0)
+            finish = ("--finish-release", "tool", REPOSITORY.upper(), TAG)
+            self.assertEqual(self.run_watch(moved, command=(*finish, OTHER_COMMIT))[0], 1)
+            self.assertFalse(decisions.exists())
+            self.set_remote()
+            self.notices[TAG] = self.assets["verified"]
+            self.assertEqual(self.run_watch(status=503, command=(*finish, COMMIT))[0], 0)
+
+        code, output = self.run_with_review(review)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(json.loads(decisions.read_text()), {
+            f"tool:{REPOSITORY}:{TAG}": {"commit": COMMIT, "retry_at": None},
+        })
+        self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]] * 2)
+
+    def test_switching_publisher_during_dispatch_requires_a_separate_review(self):
+        fork = "fork/tool"
+        config = self.company / "release-watch.json"
+        finish = ("--finish-release", "tool", fork, TAG, COMMIT)
+
+        def review():
+            config.write_text(config.read_text().replace(REPOSITORY, fork))
+            with patch("release_watch_fixture.REPOSITORY", fork):
+                anchors, assets = self.signed_notices()
+                (self.company / "anchors.json").write_text(anchors)
+                self.notices[TAG] = assets["verified"]
+                self.set_remote()
+                self.assertEqual(self.run_watch(self.verify(), command=finish)[0], 1)
+                stale = ("--finish-release", "tool", REPOSITORY, TAG, COMMIT)
+                self.assertEqual(self.run_watch(command=stale)[0], 1)
+
+        code, output = self.run_with_review(review)
+        self.assertEqual(code, 0, output)
+        self.assertFalse((self.company / "passes/release-dispositions.json").exists())
+        with patch("release_watch_fixture.REPOSITORY", fork):
+            self.assertEqual(self.run_watch(status=503, command=finish)[0], 1)
+            self.assertEqual(self.run_watch(self.verify(), command=finish)[0], 0)
+
+    def test_failed_dispatch_leaves_no_authority_for_an_offline_decision(self):
+        passes = self.company / "passes"
+        for status, expected in ((75, 0), (76, 76), (77, 0), (78, 78), (1, 1)):
+            with self.subTest(status=status):
+                self.set_runner(status)
+                self.assertEqual(self.run_watch(self.verify())[0], expected)
+                self.assertFalse((passes / "release-watch.json").exists())
+                self.assertFalse((passes / ".release-dispatch.json").exists())
+
+        # A killed watcher could leave the file behind, but cannot keep its flock.
+        stale = {"tool": {"repository": REPOSITORY, "tag": TAG, "commit": COMMIT}}
+        (passes / ".release-dispatch.json").write_text(json.dumps(stale))
+        self.git_unavailable()
+        finish = ("--finish-release", "tool", REPOSITORY, TAG, COMMIT)
+        self.assertEqual(self.run_watch(command=finish)[0], 1)
+        self.assertFalse((passes / "release-dispositions.json").exists())
+
+    def test_delivery_case_change_neither_replays_nor_follows_a_moved_tag(self):
+        code, output = self.run_watch(self.verify())
+        self.assertEqual(code, 0, output)
+        self.assertIn("no disposition", output)
+        checkpoint = self.company / "passes/release-watch.json"
+        checkpoint.write_text(checkpoint.read_text().replace(REPOSITORY, REPOSITORY.upper()))
+        original = checkpoint.read_bytes()
+        self.model_log.unlink()
+        self.assertEqual(self.run_watch(self.verify())[0], 0)
+        self.assertFalse(self.model_log.exists())
+        self.assertEqual(self.run_watch(self.verify(), command=("--daily-intake",))[1].split()[3], COMMIT)
+
+        self.set_remote(latest_sha=OTHER_COMMIT, exact_sha=OTHER_COMMIT, exact_object=OTHER_TAG_OBJECT)
+        self.notices[TAG] = self.assets["moved"]
+        moved = self.verify(head_sha=OTHER_COMMIT)
+        self.assertEqual(self.run_watch(moved, command=("--daily-intake",)), (0, ""))
+        self.assertEqual(self.run_watch(moved)[0], 0)
+        self.assertFalse(self.model_log.exists())
+        finish = ("--finish-release", "tool", REPOSITORY, TAG)
+        self.assertEqual(self.run_watch(moved, command=(*finish, OTHER_COMMIT))[0], 1)
+        self.assertEqual(self.run_watch(command=(*finish, COMMIT))[0], 0)
+        self.assertEqual(checkpoint.read_bytes(), original)
+
+    def test_due_hold_cannot_roll_back_newer_delivery_with_different_repository_case(self):
+        self.hold_delivered_release()
+        checkpoint = self.company / "passes/release-watch.json"
+        newer = {"tool": {"repository": REPOSITORY.upper(), "tag": NEWER_TAG, "commit": OTHER_COMMIT}}
+        checkpoint.write_text(json.dumps(newer))
+        first = self.model_log.read_text()
+        self.assertEqual(self.run_watch(self.verify(), now=CLEAR_AT)[0], 0)
+        self.assertEqual(self.model_log.read_text(), first * 2)
+        self.assertEqual(json.loads(checkpoint.read_text()), newer)
+
+    def test_invalid_decision_at_return_cannot_confirm_delivery(self):
+        passes = self.company / "passes"
+        decisions = passes / "release-dispositions.json"
+        release = ("tool", REPOSITORY, TAG, COMMIT)
+        for row in (None, {"commit": COMMIT}, {"commit": "bad", "retry_at": None},
+                    {"commit": COMMIT, "retry_at": False},
+                    {"commit": COMMIT, "retry_at": "2033-02-30T12:00:00Z"},
+                    {"commit": OTHER_COMMIT, "retry_at": None}):
+            with self.subTest(row=row):
+                decisions.unlink(missing_ok=True)
+                data = json.dumps({f"tool:{REPOSITORY}:{TAG}": row})
+                self.runner.write_text(f"""echo '{data}' > "$1/passes/release-dispositions.json"\n""")
+                code, output = self.run_watch(self.verify())
+                self.assertEqual(code, 1, output)
+                self.assertNotIn("delivered to the manager", output)
+                self.assertFalse((passes / "release-watch.json").exists())
+                self.assertEqual(self.run_watch(command=("--release-ready", *release))[0], 1)
+                self.assertEqual(self.run_watch(command=("--finish-release", *release))[0], 1)
+                self.assertEqual(decisions.read_text().strip(), data)
+
     def test_first_decisions_cannot_hide_a_different_commit_from_intake(self):
         intake = ("--daily-intake",)
         release = ("tool", REPOSITORY, TAG, COMMIT)
