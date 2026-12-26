@@ -71,6 +71,14 @@ class Uncertain(Exception):
     pass
 
 
+class Held(Uncertain):
+    pass
+
+
+class NoAccess(Exception):
+    pass
+
+
 class Door:
     """HappyToHelp's door through door-call.py, with one short access kept for the minutes it lasts."""
     def __init__(self):
@@ -106,6 +114,96 @@ class Door:
         if not isinstance(result.get('structuredContent'), dict):
             raise Uncertain('no structured result from the door')
         return result['structuredContent']
+
+
+def unique_fields(pairs):
+    # json.loads otherwise silently takes the last of two ids, error flags or receipts.
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise Uncertain
+    return fields
+
+
+def comparison_result(answer, request_id):
+    """A receipt only counts inside a complete response to this request."""
+    if (not isinstance(answer, dict) or 'method' in answer or answer.get('jsonrpc') != '2.0'
+            or type(answer.get('id')) is not int or answer['id'] != request_id):
+        raise Uncertain
+    if 'error' in answer:
+        error = answer['error']
+        # Invalid requests, methods and parameters are rejected before execution.
+        # A server error or a contradictory result doesn't tell us what ran.
+        if ('result' not in answer and isinstance(error, dict) and isinstance(error.get('message'), str)
+                and type(error.get('code')) is int and error['code'] in (-32700, -32600, -32601, -32602)):
+            raise Refused
+        raise Uncertain
+    result = answer.get('result')
+    if not isinstance(result, dict) or not isinstance(result.get('_meta', {}), dict):
+        raise Uncertain
+    meta, data = result.get('_meta', {}), result.get('structuredContent')
+    if 'com.runeditrun/error' in meta:
+        problem = meta['com.runeditrun/error']
+        if not isinstance(problem, dict):
+            raise Uncertain
+        code, approval = problem.get('code'), problem.get('approval')
+        if code == 'approval_required' and isinstance(approval, dict) and approval.get('id'):
+            raise Held
+        # An unknown service failure may occur after the save. Never classify it from its text.
+        if code not in ('access_denied', 'permission_denied', 'forbidden', 'policy_denied', 'invalid_arguments', 'invalid_input', 'not_found'):
+            raise Uncertain
+    if result.get('isError') is True or 'com.runeditrun/error' in meta:
+        if result.get('resultType', 'complete') != 'complete' or (isinstance(data, dict) and 'recorded' in data):
+            raise Uncertain
+        raise Refused
+    if (result.get('resultType') != 'complete' or result.get('isError') is not False
+            or not isinstance(data, dict) or 'error' in result or 'error' in data):
+        raise Uncertain
+    return data
+
+
+class ComparisonDoor(Door):
+    """Check page reads, context and verdicts alike, independently of write's proposal protocol."""
+    def __init__(self):
+        super().__init__()
+        # This private copy of door-call must not echo app.access diagnostics or suggest a retry.
+        self.how.refuse = self.no_access
+
+    @staticmethod
+    def no_access(words, code=2):
+        raise NoAccess
+
+    def call(self, name, args, *scopes):
+        try:
+            door = self.access(scopes)
+        except (Exception, SystemExit) as error:
+            raise NoAccess from error
+        request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}
+        # tool_door.post discards the status below 400, including redirects and 202 Accepted.
+        # Keep its single POST, protocol and private inputs, but require a final response.
+        from tool_door import PROTOCOL
+        with tempfile.NamedTemporaryFile('w', prefix='door-call-', suffix='.json') as staged:
+            json.dump(request, staged)
+            staged.flush()
+            done = subprocess.run(['curl', '-q', '-sS', '--globoff', '--max-time', '90', '-H', '@-', '-H', 'Content-Type: application/json',
+                                   '-H', 'Accept: application/json, text/event-stream', '-H', f'MCP-Protocol-Version: {PROTOCOL}',
+                                   '--data-binary', '@' + staged.name, '-w', '\n%{http_code}\n%{content_type}', '--', door.address],
+                                  input=f'Authorization: Bearer {door.token}\n', capture_output=True, text=True, timeout=120)
+        if done.returncode:
+            raise Uncertain
+        text, status, kind = done.stdout.rsplit('\n', 2)
+        if status.startswith('4') and status not in ('408', '499'):
+            raise Refused
+        kind = kind.partition(';')[0].strip().lower()
+        if status != '200' or kind not in ('application/json', 'text/event-stream'):
+            raise Uncertain
+        if kind == 'text/event-stream':
+            # Allow progress notifications, but never pick a winner between two responses.
+            events = ('\n'.join(line[5:] for line in event.splitlines() if line.startswith('data:')) for event in text.split('\n\n'))
+            replies = (json.loads(event, object_pairs_hook=unique_fields) for event in events if event.strip())
+            [answer] = [r for r in replies if not (isinstance(r, dict) and 'method' in r and 'id' not in r)]
+        else:
+            answer = json.loads(text, object_pairs_hook=unique_fields)
+        return comparison_result(answer, request['id'])
 
 
 class Model:
@@ -169,7 +267,9 @@ def pages(door, view, days, *more, issues=None):
         report = door.call('happytohelp.switch_on.read', {'view': view, 'days': days, 'page': page}, READ, *more)
         next_page = report.get('next_page')
         if issues is not None:
-            if not isinstance(report.get('turns'), list):
+            number = report.get('page', page)
+            if (type(number) is not int or number != page or report.get('view', view) != view
+                    or not isinstance(report.get('turns'), list)):
                 raise Uncertain('missing or invalid comparison page')
             if first and first.get('totals') != report.get('totals'):
                 issues.append('page totals changed during comparison')
@@ -278,6 +378,12 @@ def write(options, door, model, kept):
     return failed, done, seconds, report
 
 
+def judged(turn):
+    """A verdict also replaces a better judgment. Check service fields, never parse message text."""
+    return (turn.get('better') is not None or turn.get('verdict') is not None
+            or any(judged(value) for value in turn.values() if isinstance(value, dict)))
+
+
 def comparison_turns(rows, issues):
     """The context read takes message_id alone. Never choose between conflicting copies of it."""
     seen = {}
@@ -302,22 +408,31 @@ def comparison_turns(rows, issues):
             issues.append('invalid conversation ID')
         elif not isinstance(turn.get('manager'), dict):
             issues.append('missing proposed answer')
-        elif any(source.get(key) is not None for source in (turn, *turn.values()) if isinstance(source, dict)
-                 for key in ('better', 'verdict')):
-            # Saving just a verdict replaces an existing better judgment too.
+        elif judged(turn):
             issues.append('existing judgment left unchanged')
+        elif turn['manager'].get('would') in ('hold', 'left_out'):
+            issues.append('ineligible proposal left unchanged')
         else:
             yield turn
+
+
+def comparison_failure(action, error):
+    if isinstance(error, NoAccess):
+        return action + ' not attempted, access unavailable'
+    if isinstance(error, Refused):
+        return action + ' refused'
+    if isinstance(error, Held):
+        return action + ' held for approval, outcome uncertain'
+    return action + ' outcome uncertain'
 
 
 def compare(options, door, model, _kept):
     issues = []
     try:
         rows, report = pages(door, 'to_compare', options.days, issues=issues)
-    except Refused:
-        return ['comparison page read refused before any saves'], 0, 0, {}
-    except (Uncertain, OSError, ValueError, subprocess.SubprocessError):
-        return ['incomplete comparison pages, no saves attempted'], 0, 0, {}
+    except Exception as error:
+        print('0 verdicts recorded (confirmed this run).')
+        return [comparison_failure('comparison page read', error) + ', no saves attempted'], 0, 0, {}
     turns = list(comparison_turns(rows, issues))
     totals = report.get('totals') if isinstance(report.get('totals'), dict) else {}
     total, looked, pending = (totals.get(key) for key in ('turns', 'looked_at', 'to_compare'))
@@ -335,15 +450,24 @@ def compare(options, door, model, _kept):
         try:
             items = []
             for n, turn in enumerate(batch, 1):
-                before = door.call('happytohelp.switch_on.read', {'message_id': turn['message_id']}, READ)['turn']['messages'][:-1]
-                items.append({'n': n, 'before': [{key: message[key] for key in ('from', 'content')} for message in before],
+                context = door.call('happytohelp.switch_on.read', {'message_id': turn['message_id']}, READ)['turn']
+                if judged(context):
+                    return 0, 'existing judgment left unchanged'
+                messages = context['messages']
+                if (not isinstance(messages, list) or not messages
+                        or not all(isinstance(m, dict) and 'from' in m and 'content' in m for m in messages)
+                        or any(context.get(key, turn[key]) != turn[key] for key in ('conversation_id', 'message_id'))
+                        or any(messages[-1].get(key, turn['message_id']) != turn['message_id'] for key in ('id', 'message_id'))):
+                    return 0, 'context read uncertain (invalid or mismatched turn)'
+                items.append({'n': n, 'before': [{key: message[key] for key in ('from', 'content')} for message in messages[:-1]],
                               'customer': turn['customer'], 'agent': {key: turn['manager'][key] for key in ('would', 'reply', 'action')},
                               'really_answered': (turn['actual'].get('reply') or {}).get('text') or (turn['actual'].get('outside') or {}).get('text')})
+        except Exception as error:
+            return 0, comparison_failure('context read', error)
+        try:
             verdicts = model.ask(JUDGE, {'items': items})['verdicts']
-        except Refused:
-            return 0, 'context read refused'
         except (Exception, SystemExit):
-            return 0, 'could not read the context or get a judgment'
+            return 0, 'could not get a judgment'
         if not isinstance(verdicts, list):
             return 0, 'invalid verdict list'
         confirmed = 0
@@ -355,11 +479,9 @@ def compare(options, door, model, _kept):
             ids = {'id': turn['conversation_id'], 'message_id': turn['message_id']}
             try:
                 result = record(door, 'happytohelp.switch_on.compare', {**ids, 'verdict': said['verdict'], 'why': said['why']})
-            except Refused:
-                return confirmed, 'comparison save refused'
-            except Exception:
-                return confirmed, 'comparison save outcome uncertain'
-            receipt = result.get('recorded') if isinstance(result, dict) else None
+            except Exception as error:
+                return confirmed, comparison_failure('comparison save', error)
+            receipt = result.get('recorded')
             if not isinstance(receipt, dict) or any(receipt.get(key) != value for key, value in ids.items()):
                 return confirmed, 'comparison save outcome uncertain (missing or mismatched receipt)'
             confirmed += 1
@@ -389,7 +511,8 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     state = folder / 'state.json'
     kept = json.loads(state.read_text()) if state.exists() else {}
-    door, model = Door(), Model(options)
+    door = ComparisonDoor() if options.step == 'compare' else Door()
+    model = Model(options)
     try:
         failed, done, seconds, report = {'write': write, 'compare': compare}[options.step](options, door, model, kept)
     except Uncertain as error:
@@ -413,8 +536,9 @@ def main():
     label = 'comparison issue' if options.step == 'compare' else 'not done'
     for words in sorted(set(failed)):
         print(f'{label} ({failed.count(words)}): {words}', file=sys.stderr)
-    if report.get('page_url'):
-        print(f"The owner's page: {report['page_url']}")
+    page = report.get('page_url')
+    if page and (options.step == 'write' or isinstance(page, str) and re.fullmatch(r'https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/[^\s?#]*)?', page)):
+        print(f"The owner's page: {page}")
     if failed:
         if options.step == 'compare':
             print('Comparison coverage incomplete or inconsistent. Check HappyToHelp without repeating the save.', file=sys.stderr)
