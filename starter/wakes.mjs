@@ -185,7 +185,7 @@ export function nextWork(handover, alerts, previous, now = Date.now(), releasePe
  if (previous && !current) reasons.push(firstReason);
  else if (previous && !Number.isFinite(chosenAt)) reasons.push(unsetReason);
  else if (previous && now >= nextAt) reasons.push(chosenReason);
- return { reasons, next: { loop, wake, access, releases, listed, choices, ...details, direction,
+ return { reasons, early: nextAt > now, next: { loop, wake, access, releases, listed, choices, ...details, direction,
   // What the last session that worked was told; a session that starts is told the rest (main.mjs).
   alerts: list(previous?.alerts),
   // Only a session that succeeds moves it, to the time it chose (main.mjs).

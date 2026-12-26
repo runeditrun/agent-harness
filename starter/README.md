@@ -3,10 +3,12 @@
 The company computer's one scheduler. It reads the Business handover every 30 seconds without a model, runs the set-up
 session until set-up is done, then starts the company's general manager (`skills/manage-on-schedule/run-pass.sh`):
 
-- when the time the manager chose comes: each session ends by writing the UTC time it wants its next one to
-  `<record>/next-session`, kept as `nextWakeAt` in the snapshot. A time after the session started is its choice; none,
-  or an older one, means a day after it started. A time sooner than a quarter hour or later than a week from the end is
-  taken as that bound. Every time is the starter's own clock, so a test's driven clock reads it the same way;
+- when the time the manager chose comes. The starter saves the UTC time on the first line of
+  `<record>/next-session` as `nextWakeAt` in the snapshot. An early session keeps that appointment even if it
+  falls due while the session runs. A short message session can bring it forward. Only a successful full manager
+  session that writes a new time between a quarter hour and a week from the end can postpone it.
+  With no appointment pending, a missing or stale time means a day after the session started. The starter bounds
+  new times to a quarter hour through a week from the end by its own clock.
 - when something changed: the owner's answer, request or standing direction, new Business work, access or choices, a
   release answer or an rer update. An unchanged input never wakes it twice, and every queued change rides on the one
   session about to start. A yes to a call that a tool held, which the tool then carried out, starts none: a Business that
@@ -34,9 +36,8 @@ session until set-up is done, then starts the company's general manager (`skills
   less often above a thousand inquiries). Each is read again just before the session starts, unless this turn did. Each
   message wakes once. One that came during a session and is still unanswered when it ends gets a session of its own. What waited at the very first read of a list wakes nobody, nor does spam, automatic or
   imported mail. The wake says where each waits, by id, never a person's words, and so not whether it is a question or a
-  request to stop: the session reads them all first. A session that only they woke keeps the time set for the next one
-  unless it writes another. `starter-events.json` keeps the ids under `customers` and `inquiries`. Mail in a mailbox no
-  tool receives wakes nobody: the manager reads it in its own sessions, where it has a way to;
+  request to stop. The session reads them all first. `starter-events.json` keeps the ids under `customers` and
+  `inquiries`. Mail in a mailbox no tool receives wakes nobody. The manager reads it in its own sessions where it can.
 - when a person outside did something in any other tool that says so: the starter asks each installed tool, at its
   start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the other
   lists above where it does. No tool is named for it here, and one without it is asked nothing else. One not paired yet is

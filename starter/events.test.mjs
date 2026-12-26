@@ -278,7 +278,8 @@ test('the starter runs an owner request and nearby independent wakes once across
  await handover(asked);
  // A legacy event is already queued when the offline starter first sees the upgrade and its unread bridge.
  await writeFile(eventFile, JSON.stringify({ seen: { new_work: Date.parse(queuedLegacy.at) }, pending: [queuedLegacy] }));
- await writeFile(join(root, 'starter-wakes.json'), JSON.stringify(running(nextWork(baseline, {}, null).next)));
+ const snapshot = join(root, 'starter-wakes.json'), booked = later(7 * 60_000);
+ await writeFile(snapshot, JSON.stringify({ ...nextWork(baseline, {}, null).next, nextWakeAt: booked }));
  await writeFile(rer, `import { readFileSync } from 'node:fs';
 const [, , area, command, tool, ...args] = process.argv;
 if (area !== 'business' || command !== 'call' || args.join() !== '--json') process.exit(1);
@@ -317,6 +318,8 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  start();
  await until(async () => !(await queue()).pending.length, t.signal);
  const input = await passInput();
+ // The three early passes leave the imminent appointment intact.
+ assert.equal(JSON.parse(await readFile(snapshot, 'utf8')).nextWakeAt, booked);
  // One pass per request; the four queued handover wakes ride on the first pass and are each named once.
  assert.equal(input.split('Run one scheduled manager pass').length - 1, 3);
  for (const { id } of [mine, followUp]) assert.equal(input.split(`request ${id}`).length - 1, 1);

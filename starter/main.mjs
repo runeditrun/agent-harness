@@ -42,10 +42,7 @@ const signInMs = 60_000;
 // the next ask, up to this. A session is what pairs a tool: one that ended well starts the asking over. A tool the owner has not added yet
 // is asked for this seldom from the start, and at once when the owner's choice changes; it wakes nobody.
 const unpairedMs = 2 * 3600_000;
-// The manager writes the UTC time it wants its next session at to <record>/next-session. A time after this session started
-// is its choice; none, or an older one, means a day after this session started. A time sooner than a quarter hour or later
-// than a week from now is taken as that bound, so a typo neither spins sessions nor silences the company; the owner's words,
-// requests and tool events wake it sooner. Every time is the starter's own clock, never a file's.
+// Bound fresh choices on the starter's clock so a typo neither spins sessions nor silences the company.
 const nextMinMs = 15 * 60_000, nextDefaultMs = 24 * 3600_000, nextMaxMs = 7 * 24 * 3600_000;
 const recordOf = folder => join(folder, existsSync(join(folder, 'record')) ? 'record' : 'operations');
 // Under it, `answered 12 15` names the owner's answers it dealt with that came while it ran, a held call's by its approval id
@@ -63,13 +60,28 @@ async function nextSession(folder) {
  } catch {}
  return { words: '', lines: [], writtenAt: 0, answered: [], waiting: [] };
 }
-// A session that only people outside woke keeps the time already set (kept), unless it wrote another.
+
+function appointment(words) {
+ if (/^(?:answered|waiting|look)\b/i.test(words)) return NaN;
+ // Date.parse rolls a nonexistent February 29 into March. Check the date as written, before a zone offset
+ // can move it across midnight. A four-digit year keeps a short year like 29 distinct from a day.
+ const [date] = words.split(/[T\s]\d\d?:/i, 1), day = date.match(/\b(?:29|30|31)\b/);
+ if (day && /\b\d{4}\b/.test(date) && new Date(date + ' UTC').getUTCDate() < Number(day[0])) return NaN;
+ return Date.parse(words);
+}
+
+// A session called early hasn't handled the scheduled wake, even if it came due while the session ran.
+// Only a new, in-range choice by the full manager can defer it. A short session can bring it forward.
 async function chosenNext(folder, startedAt, kept, now = Date.now()) {
  const { words } = await nextSession(folder);
- let at = Date.parse(words);
- if (kept && (words === kept.words || !(at > startedAt))) return kept.at;
- if (!(at > startedAt)) at = startedAt + nextDefaultMs;
- return new Date(Math.min(Math.max(at, now + nextMinMs), now + nextMaxMs)).toISOString();
+ const at = kept ? appointment(words) : Date.parse(words), earliest = now + nextMinMs;
+ let latest = now + nextMaxMs;
+ if (kept) {
+  if (!(at > startedAt) || at > latest || at === appointment(kept.words)) return kept.at;
+  if (kept.messages || at < earliest) latest = Date.parse(kept.at);
+ }
+ const choice = at > startedAt ? at : startedAt + nextDefaultMs;
+ return new Date(Math.min(Math.max(choice, earliest), latest)).toISOString();
 }
 
 // Each connection with the time its limit ends, 0 for one with room.
@@ -215,7 +227,7 @@ async function run(file) {
  const saveEvents = async next => { await save(eventFile, next); events = next; };
  // A session acknowledges its own wake and every handover wake it was also named (one session reads one current handover). A
  // finished setup covers the handover wakes the Business stamped before it started: the connection it was started for.
- const finishPass = async ({ kind, next, event, also = [], toolEvents, people = [], looked, kept, startedAt, installed, seen }, { paused = false, handover } = {}) => {
+ const finishPass = async ({ kind, next, event, also = [], toolEvents, people = [], alone, looked, kept, startedAt, installed, seen }, { paused = false, handover } = {}) => {
   if (next) {
    // A finished setup leaves the first session to read what each tool saved; a manager session sets its next time.
    const progress = kind === 'setup' ? { ...next, firstManagementPending: true }
@@ -239,7 +251,7 @@ async function run(file) {
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row)), urgent = events.urgent?.filter(row => !handled.has(row));
   if (pending.length !== events.pending.length || people.length || urgent?.length !== events.urgent?.length) {
-   await saveEvents({ ...peopleTaken(events, people, kept && startedAt), pending, urgent });
+   await saveEvents({ ...peopleTaken(events, people, alone && startedAt), pending, urgent });
   }
   // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
   if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
@@ -563,7 +575,7 @@ async function run(file) {
      if (doors.length) await watch(doors);
      if (stop.signal.aborted) break;
      const dispositions = immediateReleases && await read(join(config.folder, 'passes', 'release-dispositions.json')) || {};
-     const { reasons, next } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases, dispositions);
+     const { reasons, next, early } = nextWork(handover, events.alerts, previous, Date.now(), releasePending, immediateReleases, dispositions);
      if (firstManagement) reasons.push('First management after setup: read what each tool saved and finish the first work still waiting');
      if (!setup && leftCut(config, 'manager')) reasons.push(cutReason);
      const watchDue = watchConfigured && Date.now() >= nextRelease;
@@ -592,10 +604,10 @@ async function run(file) {
       if (woken) people = peopleWaiting(events).filter(row => looked.has(row.tool) || row.tool !== 'happytohelp');
       else if (peopleDue(readable, events)) people = readable;
      }
-     const kept = people.length && !woken ? { at: next.nextWakeAt, words: (await nextSession(config.folder)).words } : undefined;
+     const alone = people.length > 0 && !woken;
      // Messages alone get a session of their own kind. What else a session is told waits for the next ordinary one.
-     const messages = Boolean(kept) && onlyMessages(people);
-     if (people.length) reasons.push(peopleReason(people, kept?.at));
+     const messages = alone && onlyMessages(people);
+     if (people.length) reasons.push(peopleReason(people, alone && next.nextWakeAt));
      // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
      if (!setup && !firstManagement && !messages && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
      // Whatever starts it, a session is told everything that failed since the last one that worked.
@@ -624,11 +636,13 @@ async function run(file) {
       nextRelease = Date.now() + releaseMs;
       worker = begin('release', watchReleases(config), { event, next: previous && { ...previous, releases: next.releases, listed: next.listed } });
      } else if (event || reasons.length) {
-      const seen = { ...handoverSeen(handover), named: (await nextSession(config.folder)).answered }, open = openNow(handover, { work: !messages });
+      const { words, answered } = await nextSession(config.folder), open = openNow(handover, { work: !messages });
+      const kept = early && { at: next.nextWakeAt, words, messages };
+      const pass = { people, alone, kept, next, seen: { ...handoverSeen(handover), named: answered } };
       // Every other queued owner answer, new work or urgent fault rides on this session instead of waking one each.
       const also = [...events.pending.filter(row => row !== event && (handoverWakes.has(row.reason) || row.reason === 'urgent')), ...events.urgent ?? []];
-      worker = messages ? begin('pass', runMessages(config, messageCalls(people), open), { people, kept, next, seen })
-       : begin('pass', runPass(config, reasons, event, also, open), { event, also, people, looked, kept, next, installed: installed.id, seen });
+      worker = messages ? begin('pass', runMessages(config, messageCalls(people), open), pass)
+       : begin('pass', runPass(config, reasons, event, also, open), { ...pass, event, also, looked, installed: installed.id });
      } else {
       if (JSON.stringify(previous) !== JSON.stringify(next)) await saveProgress(next);
       if (watchDue && await launcherReady()) {
