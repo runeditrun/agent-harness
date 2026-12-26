@@ -48,17 +48,29 @@ reported usage cover only what reached disk. Its totals remain unknown.
 - `in_flight` means the call may have gone through. Treat it like `uncertain` (including a lost or mismatched
   receipt). Check the original turn in HappyToHelp. For `held`, wait for the decision and check what actually
   ran. Respect `refused`. Neither a decision nor a turn leaving the listing proves a save.
-- Replay skips these four outcomes on return, even across a change of sample, list or step. If such a message
-  is selected or due for exclusion, replay marks it `blocked`, continues independent work and exits 1.
-  `blocked` records no new attempt. Earlier gaps remain visible even on an empty listing or a later success.
+- Those four unresolved outcomes block the message across changes of sample, customer list or step.
+- A `confirmed` save in any run, even an interrupted one, blocks another save of the same kind for that
+  message. A confirmed answer can still go on to comparison. A corrected customer list can move a turn
+  from `looked` to exclusion or from `left_out` to an answer. A stale `not_looked` listing cannot reverse
+  a saved proposal. Returning to a kind already confirmed is a revision.
+
+When a blocked message is selected or due for exclusion, replay reports the earlier references, records
+`blocked`, continues independent work and exits 1. It skips the context read, session and save for that turn.
+It counts no new attempt or receipt. Earlier gaps remain visible even on an empty listing or a later success.
 
 **After checking.** A reference such as `2:3` means the third entry in the second run's `turns`, counting
-from one. Inspect it locally with `python3 -I -m json.tool work/replay/state.json`. If the outcome is unknown,
-leave it blocked. If the save already ran, do not repeat it. Only if you established that a fresh save is
-needed and permitted, repeat the intended command with `--reviewed 2:3`, keeping the filters and rules.
-This allows work on that same message and conversation for this invocation only. It can make a fresh call
-with a new key. Give one flag per unresolved attempt on that turn. Review grants no approval, supplies no
-receipt and never clears earlier outcomes or usage gaps.
+from one. Inspect it locally with `python3 -I -m json.tool work/replay/state.json`. Check HappyToHelp. If the
+outcome is unknown, leave it blocked. Only if you established that a fresh save is needed and permitted,
+run the intended command with the same filters and rules and the appropriate references.
+
+- For an unresolved attempt that did not run, give `--reviewed 2:3`. If it ran, do not retry it.
+- For an intentional replacement of a confirmed save, give `--revise 2:3` only after deciding to replace
+  that specific record. A changed listing alone is no reason to do so.
+
+Give one flag per earlier attempt requiring review or revision. Each applies only to that message,
+conversation and kind of save in this invocation. Reviewing a held answer cannot allow an exclusion or
+comparison. A changed conversation ID also blocks the save. Neither flag selects a turn, grants approval,
+supplies a receipt or clears earlier gaps. A fresh call gets a new key and can itself be held or refused.
 
 Older files have only totals and possibly a sample. Those cannot identify which saves ran, including
 exclusions. For an incomplete legacy run replay stops before calls. Only after independently accounting for

@@ -682,6 +682,158 @@ echo '{access}'
         for private in ("REAL-", "It says something else", "Mine", "Where is it?", "idempotency_key"):
             self.assertNotIn(private, json.dumps(self.state()) + later.stdout + later.stderr)
 
+    def test_original_listing_after_kill_does_not_repeat_the_confirmed_save(self):
+        for step, name in (("write", "propose"), ("compare", "compare")):
+            with self.subTest(step=step):
+                self.fresh_company()
+                self.server.calls.clear()
+                self.server.questions = {mid: QUESTIONS[mid] for mid in ("m0", "m1")}
+                if step == "compare":
+                    self.prepare_compare()
+                options = (step, "--parallel", "1")
+                first = self.kill_during_save((name, "m1"), *options)
+                self.assertEqual([t["outcome"] for t in first["turns"]], ["confirmed", "in_flight"])
+                # Serve the original page again, leaving the CLI's history intact.
+                if step == "compare":
+                    self.prepare_compare()
+                else:
+                    self.server.kept.clear()
+                start = len(self.server.calls)
+                later = self.run_step(*options)
+                self.assertEqual(later.returncode, 1, later.stderr)
+                self.assertIn("1:1", later.stderr)
+                self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls[start:]))
+                blocked = self.state()["runs"][-1]
+                self.assertEqual([t["outcome"] for t in blocked["turns"]], ["blocked", "blocked"])
+                self.assertEqual((blocked["sessions"], blocked["saves_attempted"], blocked["done"], blocked["unconfirmed"]),
+                                 (0, 0, 0, 2))
+
+                later = self.run_step(*options, "--reviewed", "1:2")
+                self.assertEqual(later.returncode, 1, later.stderr)
+                saves = [a for n, a in self.server.calls if n == name]
+                self.assertEqual([a["message_id"] for a in saves], ["m0", "m1", "m1"])
+                self.assertEqual(len({a["idempotency_key"] for a in saves}), 3)
+                self.assertEqual([a["message_id"] for n, a in self.server.calls[start:] if n == "read" and "message_id" in a], ["m1"])
+                previous, skipped, current = self.state()["runs"]
+                self.assertEqual((previous, skipped), (first, blocked))
+                self.assertEqual((current["sessions"], current["saves_attempted"], current["done"], current["unconfirmed"]),
+                                 (1, 1, 1, 1))
+                self.assertIn("interrupted", later.stdout)
+                self.check_no_expansion(later)
+
+    def test_confirmed_exclusion_does_not_repeat_or_stop_new_work(self):
+        self.server.questions = {"m0": QUESTIONS["m0"]}
+        (self.company / "active").write_text("m1@studio.example")
+        options = ("write", "--customers", "active", "--all")
+        self.assertEqual(self.run_step(*options).returncode, 0)
+        first = self.state()["runs"][0]
+        self.server.kept.clear()
+        self.server.calls.clear()
+        # Without the customer list a stale not_looked page would now propose an answer.
+        self.assertEqual(self.run_step("write", "--all").returncode, 1)
+        self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls))
+        self.server.questions["m1"] = QUESTIONS["m1"] | {"conversation_id": "c0"}
+        later = self.run_step(*options)
+        self.assertEqual(later.returncode, 1, later.stderr)
+        self.assertIn("1:1 confirmed", later.stderr)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1"])
+        original, skipped, current = self.state()["runs"]
+        self.assertEqual(skipped["turns"][0]["outcome"], "blocked")
+        self.assertEqual(original, first)
+        self.assertEqual((current["sessions"], current["done"], current["unconfirmed"]), (1, 1, 0))
+        self.assertEqual((current["exclusions_attempted"], current["exclusions"], current["unconfirmed_exclusions"]), (0, 0, 1))
+        self.check_no_expansion(later)
+        revised = self.run_step(*options, "--revise", "1:1")
+        self.assertEqual(revised.returncode, 0, revised.stderr)
+        self.assertEqual(self.state()["runs"][-1]["exclusions"], 1)
+
+    def test_revision_is_specific_to_the_receipt_operation_and_conversation(self):
+        self.server.questions = {"m0": QUESTIONS["m0"]}
+        self.assertEqual(self.run_step("write", WOULD="hold").returncode, 0)
+        first = self.state()["runs"][0]
+        self.server.calls.clear()
+        self.assertEqual(self.run_step("write", "--reviewed", "1:1").returncode, 2)
+        self.assertEqual(self.run_step("write", "--revise", "1").returncode, 2)
+        self.assertFalse(self.server.calls)
+        revise = ("write", "--revise", "1:1")
+        (self.company / "active").write_text("m1@studio.example")
+        self.assertEqual(self.run_step(*revise, "--customers", "active").returncode, 1)
+        self.server.kept.clear()
+        self.server.questions["m0"] = QUESTIONS["m0"] | {"conversation_id": "changed"}
+        self.assertEqual(self.run_step(*revise).returncode, 1)
+        self.server.questions["m0"] = QUESTIONS["m0"]
+        self.assertEqual(self.run_step("write", "--sample", "1").returncode, 1)
+        self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls))
+        revised = self.run_step(*revise)
+        self.assertEqual(revised.returncode, 0, revised.stderr)
+        self.assertEqual(self.state()["runs"][-1]["revise"], ["1:1"])
+        self.server.kept.clear()
+        later = self.run_step(*revise)
+        self.assertEqual(later.returncode, 1, later.stderr)
+        self.assertIn("5:1 confirmed", later.stderr)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m0"])
+        self.assertEqual(self.state()["runs"][0], first)
+
+    def test_comparison_does_not_clear_or_replace_the_answer_reference(self):
+        self.server.questions = {"m0": QUESTIONS["m0"]}
+        self.assertEqual(self.run_step("write").returncode, 0)
+        self.assertEqual(self.run_step("compare").returncode, 0)
+        self.server.kept.clear()
+        self.server.calls.clear()
+        self.assertEqual(self.run_step("write").returncode, 1)
+        self.assertEqual(self.run_step("write", "--revise", "2:1").returncode, 1)
+        self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls))
+        self.assertEqual(self.run_step("write", "--revise", "1:1").returncode, 0)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m0"])
+
+    def test_revision_can_be_held_and_review_cannot_replace_a_receipt(self):
+        self.server.questions = {"m0": QUESTIONS["m0"]}
+        self.assertEqual(self.run_step("write").returncode, 0)
+        self.assertEqual(self.run_step("compare").returncode, 0)
+        self.prepare_compare()
+        self.server.replies["compare", "m0"] = (200, held)
+        revise = ("--revise", "2:1")
+        self.check_incomplete(0, ["m0"], "held for approval", *revise)
+        self.server.replies.clear()
+        self.check_incomplete(0, [], "held", *revise)
+        self.check_incomplete(0, [], "confirmed", "--reviewed", "3:1")
+        self.server.calls.clear()
+        self.assertEqual(self.run_step("compare", "--revise", "3:1").returncode, 2)
+        self.assertFalse(self.server.calls)
+        later = self.run_step("compare", *revise, "--reviewed", "3:1")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual(self.state()["runs"][2]["turns"][0]["outcome"], "held")
+        self.assertIn("3:1 comparison save: held", later.stdout)
+
+    def test_review_does_not_change_the_kind_of_held_save(self):
+        for before, after in (("answer", "exclusion"), ("exclusion", "answer"),
+                              ("answer", "comparison"), ("comparison", "answer")):
+            with self.subTest(before=before, after=after):
+                self.fresh_company()
+                self.server.questions = {"m0": QUESTIONS["m0"]}
+                (self.company / "active").write_text("m1@studio.example")
+                options = {"answer": ("write", "--all"), "exclusion": ("write", "--customers", "active"),
+                           "comparison": ("compare",)}
+                if before == "comparison":
+                    self.prepare_compare()
+                name = "compare" if before == "comparison" else "propose"
+                self.server.replies[name, "m0"] = (200, held)
+                self.assertEqual(self.run_step(*options[before]).returncode, 1)
+                first = self.state()["runs"][0]
+                self.assertEqual(first["turns"][0]["outcome"], "held")
+                self.server.replies.clear()
+                self.server.calls.clear()
+                self.server.kept.clear()
+                if after == "comparison":
+                    self.prepare_compare()
+                later = self.run_step(*options[after], "--reviewed", "1:1")
+                self.assertEqual(later.returncode, 1, later.stderr)
+                self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls))
+                original, current = self.state()["runs"]
+                self.assertEqual(original, first)
+                self.assertEqual(current["turns"], [dict(message_id="m0", conversation_id="c0", kind=after, outcome="blocked")])
+                self.assertEqual(current["sessions"], 0)
+
     def test_exclusions_retain_individual_decisions_when_the_list_changes(self):
         for held_mid, refused_mid in [("m1", "m2"), ("m2", "m1")]:
             with self.subTest(held=held_mid):

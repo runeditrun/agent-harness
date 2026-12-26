@@ -12,7 +12,8 @@ happytohelp.switch_on.compare. Neither sends, drafts or changes anything a custo
 Receipts identify incoming turns only. Check earlier holds and uncertain saves in HappyToHelp before another run.
 Write resumes the saved sample IDs. Changing the customer list does not select more IDs. --sample N replaces
 the selection and --all covers the current eligible listing. Local turn IDs and save outcomes stay in work/replay/.
-Replay skips unresolved turns unless explicitly reviewed. A review never establishes approval or a receipt.
+Replay skips unresolved turns and repeated saves. Review or revision applies only to the same operation
+on the same turn for one invocation. Neither establishes approval or a receipt.
 Exit: 0 selected work complete (there may be more outside the sample), 1 stopped or incomplete, 2 a usage error.
 """
 import argparse, concurrent.futures, datetime, importlib.util, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, uuid
@@ -431,7 +432,7 @@ def only_customers(options, door, rows, looked_at, issues):
     before = pages(door, 'left_out', options.days, PEOPLE, issues=issues)[0]
     # Also what was written before the owner gave the list.
     written = pages(door, 'looked', options.days, PEOPLE, issues=issues)[0] if looked_at else []
-    out, wanted, returning = [], [], set()
+    out, wanted, returning, removing = [], [], set(), set()
     for view, row in distinct_turns(issues, not_looked=rows, looked=written, left_out=before):
         if known(row):
             if view != 'looked':
@@ -440,13 +441,15 @@ def only_customers(options, door, rows, looked_at, issues):
                 returning.add(row['message_id'])
         elif view != 'left_out':
             out.append(row)
+            if view == 'looked':
+                removing.add(row['message_id'])
 
     # Finish preparing the selection before the first exclusion can change the listing.
     wanted.sort(key=lambda row: row['created_at'])
     unknown = sum(not (row.get('requester') or {}).get('email') for row in wanted)
     print(f"Previously listed as left out: {len(before)} rows. Checked {len(listed)} addresses."
           + (f' {unknown} messages have no address and stay in.' if unknown else ''))
-    return wanted, returning, out
+    return wanted, returning, out, returning | removing
 
 
 def exclude(options, door, progress, out, issues, counts):
@@ -492,11 +495,11 @@ def select_turns(options, rows, returning, kept, counts):
 
 def write(options, door, model, progress, counts):
     issues = []
-    returning, out = set(), []
+    returning, out, corrections = set(), [], set()
     try:
         rows, report = pages(door, 'not_looked', options.days, *[PEOPLE] if options.customers else [], issues=issues)
         if options.customers:
-            rows, returning, out = only_customers(options, door, rows, report['totals']['looked_at'], issues)
+            rows, returning, out, corrections = only_customers(options, door, rows, report['totals']['looked_at'], issues)
         else:
             rows = [row for _, row in distinct_turns(issues, not_looked=rows)]
             if isinstance(report.get('totals'), dict) and not report['totals'].get('left_out'):
@@ -507,7 +510,7 @@ def write(options, door, model, progress, counts):
     todo = select_turns(options, rows, returning, progress.kept, counts)
     if todo and out and not shutil.which(options.writer[0] if options.writer else 'claude'):
         stop('cannot find the writer executable, no exclusions or answers saved', 2)
-    todo, out = progress.plan(todo, out, issues)
+    todo, out = progress.plan(todo, out, issues, corrections)
     if options.customers:
         exclude(options, door, progress, out, issues, counts)
         try:
@@ -515,6 +518,7 @@ def write(options, door, model, progress, counts):
         except Exception as error:
             issues.append(failure('updated totals read', error))
     if not todo:
+        counts['saves_attempted'] = 0
         print(f"0 answers recorded (confirmed this run). {counts['selected']} selected turns without a confirmed save.")
         return issues, 0, 0, report
     rules = options.rules
@@ -705,29 +709,46 @@ UNRESOLVED = ('in_flight', 'held', 'refused', 'uncertain')
 
 class Progress:
     """One atomic snapshot shared by this invocation's workers. Never hold the lock across a call."""
-    def __init__(self, kept, step, earlier, reviewed):
-        self.kept, self.earlier, self.reviewed = kept, earlier, reviewed
+    def __init__(self, kept, step, earlier, reviewed, revise):
+        self.kept, self.earlier = kept, earlier
+        self.requested = reviewed | revise
         self.lock = threading.Lock()
         self.by_id = {}
         self.run = dict(step=step, interrupted=True, usage_complete=False, planned_exclusions=0, turns=[])
         if reviewed:
             self.run['reviewed'] = sorted(reviewed)
+        if revise:
+            self.run['revise'] = sorted(revise)
         kept['runs'].append(self.run)
 
-    def plan(self, selected, exclusions, issues):
+    def blockers(self, turn, kind, correction):
+        earlier = self.earlier.get(turn['message_id'], ())
+        # A repeat requires its own --revise even if another operation came later.
+        repeat = any(old['kind'] == kind and old['outcome'] == 'confirmed' for _, old in earlier)
+        for ref, old in earlier:
+            if old['conversation_id'] != turn['conversation_id']:
+                yield f'{ref} has a different conversation'
+            elif old['kind'] == kind:
+                if ref not in self.requested:
+                    yield f"{ref} {old['outcome']}"
+            elif old['outcome'] != 'confirmed' or ref in self.requested:
+                yield f"{ref} is a different operation ({old['kind']})"
+            elif kind != 'comparison' and not (correction or repeat):
+                # Only looked and left_out can show a customer-list correction.
+                yield f"{ref} {old['kind']} conflicts with not_looked"
+
+    def plan(self, selected, exclusions, issues, corrections=()):
         def available(turns, kind):
             todo = []
             for turn in turns:
                 mid, cid = turn['message_id'], turn['conversation_id']
-                # The same proposal can return as an exclusion or vice versa.
-                # A changed conversation ID cannot release an earlier message.
-                blocked = any(ref not in self.reviewed or old != cid for ref, old in self.earlier.get(mid, []))
+                blocked = list(self.blockers(turn, kind, mid in corrections))
                 entry = dict(message_id=mid, conversation_id=cid, kind=kind,
                              outcome='blocked' if blocked else 'not_attempted')
                 self.run['turns'].append(entry)
                 self.by_id[mid] = entry
                 if blocked:
-                    issues.append('save skipped for an unresolved earlier turn')
+                    issues.append(f"{kind} save skipped. Check earlier saves in work/replay/state.json ({', '.join(blocked)})")
                 else:
                     todo.append(turn)
             return todo
@@ -783,9 +804,9 @@ def check_turns(run):
                 raise ValueError
 
 
-def review_history(runs, reviewed):
+def review_history(runs, reviewed, revise):
     """Warn before work starts. Neither a new listing nor a later success resolves an old gap."""
-    gaps, earlier, reviewable, legacy = False, {}, set(), set()
+    gaps, earlier, reviewable, confirmed, legacy = False, {}, set(), set(), set()
     for number, run in enumerate(runs, 1):
         step = run.get('step')
         label = step if step in ('write', 'compare') else 'run'
@@ -799,11 +820,15 @@ def review_history(runs, reviewed):
             legacy.add(str(number))
             print(f'Earlier #{number} lacks per-turn evidence. Review the whole run in HappyToHelp.')
         for position, turn in enumerate(run.get('turns', []), 1):
-            if turn['outcome'] in UNRESOLVED:
+            if turn['outcome'] not in (*UNRESOLVED, 'confirmed'):
+                continue
+            ref = f'{number}:{position}'
+            earlier.setdefault(turn['message_id'], []).append((ref, turn))
+            if turn['outcome'] == 'confirmed':
+                confirmed.add(ref)
+            else:
                 complete = False
-                ref = f'{number}:{position}'
                 reviewable.add(ref)
-                earlier.setdefault(turn['message_id'], []).append((ref, turn['conversation_id']))
                 print(f"Earlier {ref} {turn['kind']} save: {turn['outcome']}. Check work/replay/state.json.")
         measured = (run.get('usage_complete') is True and 'sessions' in facts
                     and facts['sessions'] == facts.get('token_sessions') == facts.get('cost_sessions'))
@@ -831,12 +856,14 @@ def review_history(runs, reviewed):
         print('Check earlier approvals and outcomes in HappyToHelp. Do not repeat unresolved saves, even if the listing changed.', flush=True)
     if reviewed - (reviewable | legacy):
         stop('Unknown review reference. Give an unresolved RUN:TURN or an incomplete legacy RUN.', 2)
+    if revise - confirmed:
+        stop('Unknown revision reference. Give a confirmed RUN:TURN.', 2)
     if legacy - reviewed:
         stop('Cannot rule out repeating an earlier save. Check every outcome before using --reviewed RUN.')
     if reviewable - reviewed:
         print('Leave unresolved turns blocked. Use --reviewed RUN:TURN only after verifying a fresh save is needed and permitted.')
-    if reviewed:
-        print('Review applies only to this invocation. It establishes neither approval nor a confirmed save.')
+    if reviewed or revise:
+        print('Review and revision apply only to this invocation. Neither establishes approval or a confirmed save.')
     return gaps, earlier
 
 
@@ -890,8 +917,11 @@ def main():
     parser.add_argument('--customers', help="a file with the addresses of today's customers, such as the active subscriptions exported from billing; messages from anybody else are left out")
     parser.add_argument('--rules', help='a file with rules the owner gave you, never what you learned from the old answers')
     parser.add_argument('--reviewed', metavar='RUN:TURN', action='append', default=[],
-                        help='only after checking what ran and that a fresh save is permitted, allow this earlier turn '
-                             'for this invocation (repeatable, RUN alone for incomplete legacy history)')
+                        help='after checking what ran and that a fresh save is permitted, allow the same unresolved '
+                             'operation this time (repeatable, RUN alone for incomplete legacy history)')
+    parser.add_argument('--revise', metavar='RUN:TURN', action='append', default=[],
+                        help='only for an intentional replacement, allow the same confirmed operation on this turn '
+                             'this time (repeatable). Neither flag grants approval')
     parser.add_argument('--parallel', type=int, default=4)
     parser.add_argument('--model', help='of the sessions; without it, your usual one')
     parser.add_argument('--effort')
@@ -919,9 +949,9 @@ def main():
             stop('empty --writer command', 2)
 
     kept = history()
-    reviewed = set(options.reviewed)
-    earlier_gaps, earlier = review_history(kept['runs'], reviewed)
-    progress = Progress(kept, options.step, earlier, reviewed)
+    reviewed, revise = set(options.reviewed), set(options.revise)
+    earlier_gaps, earlier = review_history(kept['runs'], reviewed, revise)
+    progress = Progress(kept, options.step, earlier, reviewed, revise)
     door = Door(legacy=options.step == 'write')
     model = Model(options, progress)
     counts = Counter()
@@ -932,12 +962,12 @@ def main():
     if 'selected' in counts:
         used['unconfirmed'] = counts['selected'] - done
     progress.finish(used)
-    can_expand = options.step == 'write' and not failed and not earlier_gaps and used['usage_complete']
+    can_expand = options.step == 'write' and not failed and not earlier_gaps and not revise and used['usage_complete']
     estimate = population(report, used, options.customers) if can_expand and done else None
     report_usage(used, estimate)
     label = 'comparison issue' if options.step == 'compare' else 'write issue'
-    for words in sorted(set(failed)):
-        print(f'{label} ({failed.count(words)}): {words}', file=sys.stderr)
+    for words, count in sorted(Counter(failed).items()):
+        print(f'{label} ({count}): {words}', file=sys.stderr)
     page = report.get('page_url')
     if isinstance(page, str) and re.fullmatch(r'https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/[^\s?#]*)?', page):
         print(f"The owner's page: {page}")
