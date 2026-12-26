@@ -234,15 +234,12 @@ async function run(file) {
     : kind === 'pass' ? { ...next, nextWakeAt: await chosenNext(config.folder, startedAt, kept) } : next;
    await saveProgress(paused ? { ...progress, paused: true } : progress);
   }
-  if (kind === 'pass' && events.looks) {
-   await saveEvents({ ...events, looks: looksAfter(events.looks, looked) });
-   nextLooks = 0;
-  }
   const handled = new Set(toolEvents ?? [event, ...also].filter(Boolean));
   // An answer that came while this session ran, and that it dealt with, starts no other.
-  const said = kind === 'pass' && handover ? await nextSession(config.folder) : undefined;
+  const answers = kind === 'pass' && handover ? events.pending.filter(row => row.reason === 'owner_answer' && !handled.has(row)) : [];
+  const said = answers.length ? await nextSession(config.folder) : undefined;
   if (said?.writtenAt > startedAt) {
-   const dealt = answeredMeanwhile(events.pending.filter(row => !handled.has(row)), seen, handover,
+   const dealt = answeredMeanwhile(answers, seen, handover,
     // A line an earlier session left says nothing about this one.
     { ...said, answered: said.answered.filter(id => !seen.named.includes(id)) });
    if (dealt.length) console.log(`${new Date().toISOString()} The owner's answer that came during a session was dealt with in it.`);
@@ -250,8 +247,13 @@ async function run(file) {
   }
   const covered = row => kind === 'setup' && handoverWakes.has(row.reason) && Date.parse(row.at) <= startedAt;
   const pending = events.pending.filter(row => !handled.has(row) && !covered(row)), urgent = events.urgent?.filter(row => !handled.has(row));
-  if (pending.length !== events.pending.length || people.length || urgent?.length !== events.urgent?.length) {
-   await saveEvents({ ...peopleTaken(events, people, alone && startedAt), pending, urgent });
+  // A restart must not see this session's looks cleared with the wake that went with them still pending.
+  const watched = kind === 'pass' && events.looks;
+  if (watched || pending.length !== events.pending.length || people.length || urgent?.length !== events.urgent?.length) {
+   const remaining = { ...peopleTaken(events, people, alone && startedAt), pending, urgent };
+   if (watched) remaining.looks = looksAfter(watched, looked);
+   await saveEvents(remaining);
+   if (watched) nextLooks = 0;
   }
   // Known from here on in this process even if it cannot be saved, so a failed save never starts pass after pass.
   if (installed && (kind === 'pass' || kind === 'setup') && !installs.acknowledged.includes(installed)) {
