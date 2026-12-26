@@ -44,8 +44,14 @@ Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pa
 `app.verify_owner` and check the tool from outside. Even on failure, wait for the signed checks and any required
 owner decisions before restoring the exact schedules and resuming work. Keep existing stops and holds.
 
-End each tool with `release-watch.py . --finish-release TOOL TAG COMMIT`. For a missing prerequisite, unsafe recovery
-or a failure to install or run, name the failure and use `--hold-release TOOL TAG COMMIT <next sitting, UTC>` instead.
+End each tool with `release-watch.py . --finish-release TOOL REPOSITORY TAG COMMIT`. For a missing prerequisite, unsafe
+recovery or a failure to install or run, name the failure and use
+`release-watch.py . --hold-release TOOL REPOSITORY TAG COMMIT CLEAR_UTC` instead. Give the next sitting in
+`YYYY-MM-DDTHH:MM:SSZ` form.
+
+Copy the first four fields from the reviewed intake line or release wake. REPOSITORY is the publisher's `OWNER/NAME`.
+Older saved commands without it are rejected. Never fill it in from today's watch list. If the repository changed or
+you lack the original details, review the current release afresh before deciding.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between

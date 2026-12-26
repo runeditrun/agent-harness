@@ -255,15 +255,16 @@ def verify_release(company, repository, tag):
     return 0 if release else 1
 
 
-def release_target(targets, tool, tag, sha, existing, installed=False):
+def check_release_target(targets, tool, repository, tag, sha, existing, installed=False):
     target = next((target for target in targets if target["tool"] == tool), None)
     if target is None or not TAG.fullmatch(tag) or not COMMIT.fullmatch(sha):
         raise ValueError("give a watched tool, stable tag and exact commit")
+    if not REPOSITORY.fullmatch(repository) or repository.lower() != target["repository"].lower():
+        raise ValueError("reviewed repository must match the watched repository for this tool")
     if (version(tag) <= version(target["after"])
             and not (installed and tag == target["after"])
-            and Dispositions.key(tool, target["repository"], tag) not in existing):
+            and Dispositions.key(tool, repository, tag) not in existing):
         raise ValueError("release must be newer than the watch baseline")
-    return target
 
 
 def main():
@@ -274,9 +275,9 @@ def main():
     mode.add_argument("--check-config", action="store_true")
     mode.add_argument("--defer-passes", action="store_true", help="check publishers while agent connections await reset")
     mode.add_argument("--daily-intake", action="store_true", help="list verified releases for the weekly sitting without dispatch")
-    mode.add_argument("--hold-release", nargs=4, metavar=("TOOL", "TAG", "COMMIT", "CLEAR_UTC"),
+    mode.add_argument("--hold-release", nargs=5, metavar=("TOOL", "REPOSITORY", "TAG", "COMMIT", "CLEAR_UTC"),
                       help="record a hold's recheck time, for evidence outside the company's reach")
-    mode.add_argument("--finish-release", nargs=3, metavar=("TOOL", "TAG", "COMMIT"),
+    mode.add_argument("--finish-release", nargs=4, metavar=("TOOL", "REPOSITORY", "TAG", "COMMIT"),
                       help="record a manager's final release disposition")
     mode.add_argument("--verify-release", nargs=2, metavar=("REPOSITORY", "TAG"),
                       help="check one published release the way the watcher does (signed notice and its proof runs) and say why not")
@@ -310,12 +311,12 @@ def main():
         os.umask(0o077)
         passes.mkdir(exist_ok=True)
         if decision:
-            tool, tag, sha = decision[:3]
-            retry_at = args.hold_release[3] if args.hold_release else None
+            tool, repository, tag, sha = decision[:4]
+            retry_at = args.hold_release[4] if args.hold_release else None
             # The manager may have already reported the new running version before finishing it.
-            target = release_target(targets, tool, tag, sha, dispositions.read(),
-                                    installed=desktop and args.finish_release is not None)
-            dispositions.record(tool, target["repository"], tag, sha, retry_at, datetime.now(timezone.utc))
+            check_release_target(targets, tool, repository, tag, sha, dispositions.read(),
+                                 installed=desktop and args.finish_release is not None)
+            dispositions.record(tool, repository, tag, sha, retry_at, datetime.now(timezone.utc))
             return 0
         if args.daily_intake:
             output = sys.stdout

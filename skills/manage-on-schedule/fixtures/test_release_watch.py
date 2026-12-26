@@ -28,24 +28,29 @@ class ReleaseWatchTest(WatchCompany):
         replies = {"read_handover": {"stopped": False, "catalogue": "fresh", "wanted": [choice]},
                    "installations.list": {"apps": [app, {"reported": {**app, "version": "1.1.0"}}]}}
 
-        def daily():
+        def desktop(*command):
             edge = WATCH.with_name("fixtures") / "release-business.mjs"
             with patch.dict(os.environ, RER_DESKTOP_AGENT="1", NODE_OPTIONS="--import=" + edge.as_uri(),
                             WATCH_FOLDER=str(self.company), WATCH_REPLIES=json.dumps(replies)):
-                return self.run_watch(self.verify(), command=("--daily-intake",))
+                return self.run_watch(self.verify(), command=command)
 
-        code, output = daily()
+        code, output = desktop("--daily-intake")
         self.assertEqual(code, 0)
         self.assertEqual(output.split()[:4], ["tool", REPOSITORY, TAG, COMMIT])
         self.notices[TAG] = self.assets["untrusted"]
-        self.assertEqual(daily(), (0, ""))
+        self.assertEqual(desktop("--daily-intake"), (0, ""))
         self.assertEqual(self.requested_runs(), [VERIFY_RUN["runId"]])
         self.notice_calls.clear()
         replies["installations.list"]["apps"] = [app]
-        self.assertEqual(daily(), (0, ""))
+        self.assertEqual(desktop("--daily-intake"), (0, ""))
         replies["installations.list"]["apps"] = []
-        self.assertEqual(daily(), (0, ""))
+        self.assertEqual(desktop("--daily-intake"), (0, ""))
         self.assertFalse(self.notice_calls or self.model_log.exists())
+
+        # The manager reported the installed version before recording its decision.
+        replies["installations.list"]["apps"] = [{**app, "version": TAG}]
+        self.assertEqual(desktop("--finish-release", "tool", "fork/tool", TAG, COMMIT)[0], 1)
+        self.assertEqual(desktop("--finish-release", "tool", REPOSITORY, TAG, COMMIT)[0], 0)
 
     def test_host_reader_checks_the_same_signed_release_and_fails_closed(self):
         requests = []
@@ -307,10 +312,36 @@ class ReleaseWatchTest(WatchCompany):
         self.assertTrue(self.model_log.exists())
         state = self.company / "passes/release-watch.json"
         checkpoint = state.read_bytes()
-        command = ("--hold-release", "tool", TAG, COMMIT, CLEAR_AT.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        command = ("--hold-release", "tool", REPOSITORY, TAG, COMMIT, CLEAR_AT.strftime("%Y-%m-%dT%H:%M:%SZ"))
         code, output = self.run_watch(command=command, now=BEFORE_CLEAR)
         self.assertEqual(code, 0, output)
         self.assertEqual(state.read_bytes(), checkpoint)
+
+    def test_delayed_decisions_cannot_follow_a_tool_to_a_fork(self):
+        self.hold_delivered_release()
+        decisions = self.company / "passes/release-dispositions.json"
+        held = decisions.read_bytes()
+        fork = "fork/tool"
+        target = {"tool": "tool", "repository": fork, "after": "v1.0.0"}
+        (self.company / "release-watch.json").write_text(json.dumps([target]))
+
+        for action, extra in (("--finish-release", []), ("--hold-release", ["2099-06-01T12:00:00Z"])):
+            for repository, expected in (([REPOSITORY], 1), ([], 2)):
+                with self.subTest(action=action, repository=repository):
+                    args = [action, "tool", *repository, TAG, COMMIT, *extra]
+                    result = subprocess.run(["python3", "-I", str(WATCH), ".", *args], cwd=self.company,
+                                            capture_output=True)
+                    self.assertEqual(result.returncode, expected, result)
+                    self.assertEqual(decisions.read_bytes(), held)
+
+        ready = ("--release-ready", "tool", fork, TAG, COMMIT)
+        self.assertEqual(self.run_watch(command=ready)[0], 0)
+        finish = ("--finish-release", "tool", fork.upper(), TAG, COMMIT)
+        self.assertEqual(self.run_watch(command=finish)[0], 0)
+        self.assertEqual(self.run_watch(command=ready)[0], 77)
+        self.assertEqual(json.loads(decisions.read_text()), {
+            **json.loads(held), f"tool:{fork}:{TAG}": {"commit": COMMIT, "retry_at": None},
+        })
 
     def test_a_held_release_wakes_after_clear_then_a_final_outcome_stops_replay(self):
         self.hold_delivered_release()
@@ -338,7 +369,7 @@ class ReleaseWatchTest(WatchCompany):
         self.assertEqual(self.model_log.read_text().splitlines(), first_pass * 2)
         self.assertEqual(state.read_bytes(), checkpoint)
 
-        code, output = self.run_watch(command=("--finish-release", "tool", TAG, COMMIT), now=after_reset)
+        code, output = self.run_watch(command=("--finish-release", "tool", REPOSITORY, TAG, COMMIT), now=after_reset)
         self.assertEqual(code, 0, output)
         self.calls.clear()
         self.notice_calls.clear()
@@ -370,7 +401,8 @@ class ReleaseWatchTest(WatchCompany):
             self.assertEqual(state.read_bytes(), prior)
             self.assertFalse(self.model_log.exists())
         for tool in ("tool", "second"):
-            self.assertEqual(self.run_watch(command=("--finish-release", tool, TAG, COMMIT), now=CLEAR_AT)[0], 0)
+            finish = ("--finish-release", tool, REPOSITORY, TAG, COMMIT)
+            self.assertEqual(self.run_watch(command=finish, now=CLEAR_AT)[0], 0)
         self.assertEqual(self.run_watch(now=CLEAR_AT, command=command), (0, ""))
 
     def test_a_tag_that_moves_during_held_release_verification_does_not_wake(self):
@@ -415,7 +447,7 @@ class ReleaseWatchTest(WatchCompany):
         self.model_log.unlink()
 
         config.write_bytes(watched_targets)
-        code, output = self.run_watch(command=("--finish-release", "tool", TAG, COMMIT))
+        code, output = self.run_watch(command=("--finish-release", "tool", REPOSITORY, TAG, COMMIT))
         self.assertEqual(code, 0, output)
         result = subprocess.run(args, env=env, capture_output=True)
         self.assertEqual(result.returncode, 77, result.stderr)
