@@ -162,9 +162,15 @@ elif [ "$trigger" = --wake ]; then
     prompt+=$'\n'"The owner answered: act on their new answers (decision_answers, held_call_answers). New fault_answers say what was found in a fault this company reported and the version that fixes it." ;;
   esac
 fi
+opening="read it with rer business call read_handover --json"
 if [ -n "$open_now" ]; then
-  prompt+=$'\n'"What was open at the Business when this session started: $open_now
-Use this in place of read_handover to start. After a long wait, check read_handover again before a consequential change."
+  opening="$open_now
+This is a partial handover. older_decision_answers and older_held_call_answers count omitted rows. Older held outcomes can be missing even without a count. For missing or uncertain history run rer business call read_handover --json before acting.
+Match decisions by card id and request_id, held outcomes by approval_id. Leave missing details unknown. A past yes gives no new permission or proof of execution. Never repeat a held call."
+  prompt+=$'\n'"What was open at the Business when this session started: $opening
+After a long wait, check read_handover again before a consequential change."
+elif [ "$trigger" = --wake ]; then
+  prompt+=$'\n'"What is open with the owner: $opening"
 fi
 case $agent in claude|codex) ;; *) refuse "agent is claude or codex" ;; esac
 if [ "$trigger" = --messages ]; then
@@ -173,7 +179,7 @@ if [ "$trigger" = --messages ]; then
   company_page=$(cat "$here/../../company/README.md")  # a session that cannot read what this company forbids does not start
   prompt="Customers wrote, or the team answered a question you left on a ticket. This session's pass id is $pass_id, and it starts in $company. Keep any file you make in work/$pass_id/.
 Read what waits: python3 -I pack/skills/manage-on-schedule/door-call.py happytohelp batch --args-file work/$pass_id/waiting
-What is open with the owner: ${open_now:-read it with rer business call read_handover --json}
+What is open with the owner: $opening
 Your own skills and tools, in $record/skills/:
 $skills
 What is particular to this company, above your page and every permission there (pack/company/README.md):

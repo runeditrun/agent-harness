@@ -12,16 +12,14 @@ const filled = value => value != null && value !== false && !(Array.isArray(valu
 // With `work`, also what a session needs to act on it: the grants to run under, each tool the owner wants with their rule on it, and
 // which replies the owner removed.
 export function openNow(handover, { work = false, now = Date.now() } = {}) {
- const answers = list(handover.decision_answers), recent = answers.filter(row => !(Date.parse(row.at) < now - recentMs));
  const mail = handover.company_mail;
  const open = {
   standing_direction: handover.standing_direction,
   // One another computer is working on is left to it (wakes.mjs).
   requests: list(handover.requests).filter(row => !(row.state === 'working' && row.taken_by_this_computer === false)),
   decision_questions: handover.decision_questions,
-  decision_answers: recent,
-  older_decision_answers: answers.length - recent.length || undefined,
-  held_call_answers: list(handover.held_call_answers).filter(row => !(Date.parse(row.at) < now - recentMs)),
+  decision_answers: list(handover.decision_answers),
+  held_call_answers: list(handover.held_call_answers),
   fault_answers: handover.fault_answers,
   open_asks: handover.open_asks,
   stranded_needs: handover.stranded_needs,
@@ -36,7 +34,26 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
   removed_replies: handover.removed_replies,
   wanted: list(handover.wanted).map(({ listing, name, words, beside, owner_rule, owner_workflow }) => ({ listing, name, words, beside, owner_rule, owner_workflow })),
  }).filter(([, value]) => filled(value)));
- const text = JSON.stringify(Object.fromEntries(some));
+ const opening = Object.fromEntries(some);
+ const all = JSON.stringify(opening);
+ if (all.length <= mostLength) return all;
+
+ // Keep the two histories together. If they don't fit, keep every current or undated row and all the same work.
+ for (const key of ['decision_answers', 'held_call_answers']) {
+  const rows = opening[key];
+  if (!rows) continue;
+  const recent = rows.filter(row => !(Date.parse(row.at) < now - recentMs));
+  if (recent.length === rows.length) continue;
+  if (recent.length) opening[key] = recent;
+  else delete opening[key];
+  opening[`older_${key}`] = rows.length - recent.length;
+ }
+ let text = JSON.stringify(opening);
+ // Even the new count mustn't displace a previously fitting opening. Both prompts warn about uncounted holds.
+ if (text.length > mostLength && opening.older_held_call_answers) {
+  delete opening.older_held_call_answers;
+  text = JSON.stringify(opening);
+ }
  return text.length > mostLength ? '' : text;
 }
 
