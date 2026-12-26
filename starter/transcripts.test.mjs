@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { lutimes, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -211,6 +212,46 @@ test('short paths and names with spaces keep the linked work without keeping a s
  await writeFile(join(folder, 'record/week.md'), `Read \`work/${pass}/order `.padStart(65536) +
   `copy\`. Check ${pass}/invoice and work/${pass}/signed receipt today.`);
  checkDryRun(folder, [pass, short, full, quoted], [unused]);
+});
+
+for (const [stored, written] of [['order (final).pdf', 'Order (final).pdf'], ['café (final).pdf', 'cafe\u0301 (final).pdf']]) {
+ test(`a record spelling ${written} keeps only the evidence that spelling opens`, async t => {
+  const { folder, work, own, session } = await company(t);
+  const pass = await own('manager', 40), original = await own('specialist', 41), other = await own('specialist', 42);
+  const short = await own('manager', 43), path = `work/${pass}/${written}`;
+  await symlink(`../${original}/note`, join(work, pass, stored));
+  await symlink(`../${short}/note`, join(work, pass, stored.split(' ')[0]));
+  await writeFile(join(folder, 'record/week.md'), `Read \`${path}\` today.\n`.repeat(10000));
+
+  // On a volume that distinguishes the spellings, first try a missing name, then a separate link.
+  const same = existsSync(join(folder, path));
+  if (!same) {
+   checkDryRun(folder, [pass], [original, other, short].sort());
+   await symlink(`../${other}/note`, join(folder, path));
+  }
+  const [target, unused] = same ? [original, other] : [other, original];
+  assert.equal(await readFile(join(folder, path), 'utf8'), target + '\n');
+  checkDryRun(folder, [pass, target], [short, unused].sort());
+  assert.equal(await session(path), target + '\n');
+  assert.deepEqual((await readdir(work)).sort(), [pass, target].sort());
+ });
+}
+
+test('the first work entry and every pass reached on reentry keep their directory spellings', async t => {
+ const { root, folder, work, own } = await company(t);
+ const first = await own('manager', 40), middle = await own('manager', 41), last = await own('specialist', 42);
+ const done = await own('specialist', 43);
+ const insensitive = existsSync(join(folder, 'WORK', first.toUpperCase(), 'note'));
+ // Exercise the same path through an explicit alias on a case-sensitive volume.
+ if (!insensitive) await symlink('work', join(folder, 'WORK'));
+ const spelling = name => insensitive ? name.toUpperCase() : name;
+ const orders = 'orders', path = `WORK/${spelling(orders)}/receipt`;
+ await symlink(spelling(first), join(work, orders));
+ await symlink(join(root, spelling('company'), 'WORK', spelling(middle), 'order'), join(work, first, 'receipt'));
+ await symlink(`../${spelling(last)}/note`, join(work, middle, 'order'));
+ await writeFile(join(folder, 'operations/week.md'), `See ${path}.`);
+ assert.equal(await readFile(join(folder, path), 'utf8'), last + '\n');
+ checkDryRun(folder, [orders, first, middle, last], [done]);
 });
 
 for (const [linked, plain] of [['record', 'operations'], ['operations', 'record']]) {

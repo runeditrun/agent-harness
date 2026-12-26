@@ -14,6 +14,7 @@ import shutil
 import stat
 import tempfile
 import time
+import unicodedata
 
 KEEP_DAYS = 30
 MAX_REFERENCE = 4096
@@ -22,7 +23,7 @@ STAMP = "%Y%m%dT%H%M%SZ"
 # The names agent_pool.py and run-pass.sh give one.
 NAME = re.compile(r"(?:\d{8}T\d{6}Z|setup)-(?:.+-)?(?:claude|codex)\.log")
 PASS_ID = r"(?:manager|specialist)-\d{8}T\d{6}Z"  # run-pass.sh
-REFERENCE = re.compile(rf"(?<!\w)(work|record|operations)/|(?<!work/){PASS_ID}/")
+REFERENCE = re.compile(rf"(?<!\w)(work|record|operations)/|(?<!work/){PASS_ID}/", re.IGNORECASE)
 COMPONENT = re.compile(r"[^/]+")
 
 
@@ -45,7 +46,7 @@ def look(path):
     return min(times), max(times), repository
 
 
-def note_path(work, here, name, found):
+def note_path(here, name, lookup):
     """Follow one entry of a resolved directory. Count all the work needed along the way,
     including intermediate links. Only inspect metadata on paths leaving and reentering the company."""
     parts, links = [name], 0
@@ -56,15 +57,10 @@ def note_path(work, here, name, found):
         if name == "..":
             here = here.parent
             continue
-        entry = here / name
-        try:
-            mode = entry.lstat().st_mode
-        except OSError as error:
-            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
-                return
-            raise
-        if here == work:
-            found.add(name)
+        item = lookup(here, name)
+        if item is None:
+            return
+        entry, mode = item
         if not stat.S_ISLNK(mode):
             if parts and not stat.S_ISDIR(mode):
                 return
@@ -108,43 +104,79 @@ def named(company, *, require_page=False):
     """Work needed to open paths in either record. A pass id alone, as in a heading, names no folder.
     For automatic expiry, return None without a top-level markdown page: the record may have moved."""
     company = company.resolve(strict=True)
-    roots = {name: company / name for name in ("work", "record", "operations")}
-    work, found = roots["work"], set()
+    work, found = company / "work", set()
+    # An absolute link can come back through a different spelling of either directory.
+    roots = {}
+    for root in (company, work):
+        try:
+            info = root.lstat()
+        except FileNotFoundError:
+            continue
+        roots[info.st_dev, info.st_ino] = root
 
-    @lru_cache(maxsize=4096)
-    def follow(folder, name):
-        return note_path(work, folder, name, found)
+    def folded(name):
+        return unicodedata.normalize("NFD", name).casefold()
 
     @lru_cache(maxsize=128)
     def children(folder):
-        # Match actual filenames, longest first. Spaces and punctuation can belong to the name.
-        # Even a long sentence after a path costs no extra filesystem probes.
+        # Use folded names only to narrow the search. The filesystem decides what actually opens.
         if folder != company and company not in folder.parents:
-            return None, ()
+            return None, 255  # Never list outside directories.
         try:
-            names = set(os.listdir(folder))
+            entries = os.listdir(folder)
         except (FileNotFoundError, NotADirectoryError):
-            return (), ()
-        names.update((".", ".."))
-        return names, sorted(set(map(len, names)), reverse=True)
+            return {}, 0
+        names = {}
+        entries.extend((".", ".."))
+        for name in entries:
+            names.setdefault(folded(name), []).append(name)
+        return names, max(map(len, names))
+
+    @lru_cache(maxsize=4096)
+    def lookup(folder, name):
+        entry = folder / name
+        try:
+            info = entry.lstat()
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
+                return
+            raise
+        if folder == work:
+            # Expiry uses the directory listing's spelling, even for a link to another pass.
+            candidates = children(work)[0].get(folded(name), ())
+            if name not in candidates:
+                for stored in candidates:
+                    if os.path.samestat(info, (work / stored).lstat()):
+                        entry = work / stored
+                        break
+                else:
+                    raise OSError(errno.ENOENT, "Cannot identify work entry", entry)
+            found.add(entry.name)
+        return roots.get((info.st_dev, info.st_ino), entry), info.st_mode
+
+    @lru_cache(maxsize=4096)
+    def follow(folder, name):
+        return note_path(folder, name, lookup)
 
     def trace_reference(match):
         # A pass-id/path without the work/ prefix starts in work.
-        folder = roots.get(match[1], work)
+        folder = follow(company, match[1]) if match[1] else work
+        if folder is None:
+            return
         start = match.end() if match[1] else match.start()
         for part in COMPONENT.finditer(match.string, start, match.start() + MAX_REFERENCE):
+            names, limit = children(folder)
             raw = part[0]
-            names, lengths = children(folder)
             if names is None:
-                # A relative path can come back in. Outside, never list the directory.
-                # Check only metadata for the written component, up to 255 characters.
-                raw = raw.partition("\0")[0].partition("\n")[0][:255]
-                lengths = range(len(raw), 0, -1)
-            for length in lengths:
-                if length > len(raw) or raw[length:length + 1].isalnum():
+                raw = raw.partition("\0")[0].partition("\n")[0]
+            # Longest first, including spaces and punctuation. Decomposition can change the length.
+            for length in range(min(len(raw), limit), 0, -1):
+                if raw[length:length + 1].isalnum():
                     continue
                 name = raw[:length]
-                if names is not None and name not in names:
+                if names is not None and folded(name) not in names:
+                    continue
+                if name not in (".", "..") and lookup(folder, name) is None:
                     continue
                 target = follow(folder, name)
                 if names is None and target is None:
@@ -156,7 +188,7 @@ def named(company, *, require_page=False):
             else:
                 return
 
-    records = (roots["record"], roots["operations"])
+    records = (company / "record", company / "operations")
     pending, visited, seen = [], set(), set()
     has_page = False
     for record in records:
