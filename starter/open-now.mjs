@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ownerAnsweredAt } from './wakes.mjs';
+import { heldById, heldId, ownerAnsweredAt } from './wakes.mjs';
 
 // What a manager session starts from, taken from the handover the starter just read, and which of the owner's answers a
 // finished session already dealt with.
@@ -49,9 +49,10 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
   opening[`older_${key}`] = rows.length - recent.length;
  }
  let text = JSON.stringify(opening);
- // Even the new count mustn't displace a previously fitting opening. Both prompts warn about uncounted holds.
- if (text.length > mostLength && opening.older_held_call_answers) {
-  delete opening.older_held_call_answers;
+ // Counts are optional. Never trade a current answer for one.
+ for (const key of ['older_held_call_answers', 'older_decision_answers']) {
+  if (text.length <= mostLength) break;
+  delete opening[key];
   text = JSON.stringify(opening);
  }
  return text.length > mostLength ? '' : text;
@@ -63,23 +64,28 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
 const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'independent_owner_answer_at', 'held_call_answers', 'sessions', 'requests', 'open_asks', 'stranded_needs',
  'decision_answers', 'decision_questions', 'number_reports', 'number_report_types', 'catalogue_receipt', 'instruction']);
 const answerKey = row => `${row.id} ${row.at}`;
-const heldKey = row => `held ${row.approval_id} ${row.at}`;
-const askKey = (row, reference) => JSON.stringify([row.class, row.session, reference]);
+const heldKey = row => JSON.stringify([row.approval_id, row.native_reference, row.at, row.outcome]);
+// Identical rows can occur again without a reference. Count them so a new one beside a named decision
+// cannot pass for an old one. The count never identifies an installation.
+function* heldAnswers(handover) {
+ const counts = new Map();
+ for (const row of list(handover.held_call_answers)) {
+  const key = heldKey(row), count = (counts.get(key) ?? 0) + 1;
+  counts.set(key, count);
+  yield [`held ${key} ${count}`, row];
+ }
+}
+const askKey = (row, reference) => JSON.stringify([row.class, row.session, reference, row.native_reference]);
 const asks = handover => new Map(list(handover.open_asks).map(row => [askKey(row, row.reference), row.asked_at]));
-// A call that a tool holds for the owner's yes is an ask under the tool's own approval id, the one door-call.py names. Answered at the
-// tool, it only leaves the list: no decision_answers row says so. A Business with held_call_answers lists it there in the same read.
-const heldId = key => {
- const [kind, , reference] = JSON.parse(key);
- return kind === 'company_review' ? /[0-9a-f]{8}(?:[ -][0-9a-f]{4}){3}[ -][0-9a-f]{12}$/.exec(reference)?.[0].replaceAll(' ', '-') : undefined;
-};
 const questions = handover => [...list(handover.decision_questions), ...list(handover.open_asks)
  .filter(row => row.put_away_at || row.said_done_at || row.seen_at)
- .map(row => [row.class, row.reference, row.put_away_at, row.said_done_at, row.seen_at])].map(row => JSON.stringify(row));
+ .map(row => [row.class, row.reference, row.native_reference, row.put_away_at, row.said_done_at, row.seen_at])].map(row => JSON.stringify(row));
 
 export function handoverSeen(handover) {
  const rest = Object.keys(handover).filter(key => !moving.has(key)).sort().map(key => [key, handover[key]]);
- const answers = new Set([...list(handover.decision_answers).map(answerKey), ...list(handover.held_call_answers).map(heldKey)]);
- return { answers, questions: new Set(questions(handover)),
+ const answers = new Set(list(handover.decision_answers).map(answerKey));
+ for (const [key] of heldAnswers(handover)) answers.add(key);
+ return { answers, held: heldById(handover), questions: new Set(questions(handover)),
   asks: asks(handover), wake: ownerAnsweredAt(handover), fresh: new Map(), late: [], rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
 }
 
@@ -106,22 +112,31 @@ export function observeAnswers(seen, handover) {
   const explains = advanced && (row.at === wake || (matched && delay >= 0 && delay <= 5000));
   seen.fresh.set(key, { id: String(row.id), at, wakes: explains ? [wake] : [] });
  }
+ // Remember competing uses of an id even if only one survives the last poll. A single open ask can become
+ // an answer, but a different binding or a second outcome cannot be acknowledged by the same bare id.
+ for (const [id, row] of heldById(handover)) {
+  const prior = seen.held.get(id);
+  if (prior === null) continue;
+  const changed = prior && row && (prior.native_reference !== row.native_reference ||
+   (prior.approval_id && heldKey(prior) !== heldKey(row)) ||
+   (!row.approval_id && (prior.session !== row.session || prior.reference !== row.reference || prior.asked_at !== row.asked_at)));
+  seen.held.set(id, changed ? null : row);
+ }
  // A call can open and end between reads. The Business lists its answer together with the wake, even when their
  // stamps differ. Only a call the tool carried out leaves the independent wake alone.
- for (const row of list(handover.held_call_answers)) {
-  const key = heldKey(row);
+ for (const [key, row] of heldAnswers(handover)) {
   if (row.outcome === 'executed' || seen.answers.has(key) || seen.fresh.has(key)) continue;
   seen.fresh.set(key, { id: row.approval_id, at: Date.parse(row.at), wakes: advanced ? [wake] : [] });
  }
  for (const key of closed) {
-  const id = heldId(key);
+  const [kind, , reference] = JSON.parse(key), id = heldId(kind, reference);
   // On an older Business only the disappearance tells us, and the wake can come one read later.
   if (!handover.held_call_answers && id && !open.has(key)) {
    const row = { id, read: Date.now(), wakes: advanced ? [wake] : [] };
    seen.fresh.set(key, row);
    seen.late.push(row);
   }
-  if (id || JSON.parse(key)[0] === 'cannot_wait') closed.delete(key);
+  if (id || kind === 'cannot_wait') closed.delete(key);
  }
  if (closed.size || questions(handover).some(key => !seen.questions.has(key))) seen.ambiguous = true;
 }
@@ -133,11 +148,12 @@ export function answeredMeanwhile(pending, seen, handover, { answered, writtenAt
  observeAnswers(seen, handover);
  const now = handoverSeen(handover);
  if (seen.ambiguous || now.rest !== seen.rest) return [];
- const dealt = new Set();
+ const dealt = new Set(), named = new Set(answered);
  for (const [key, { id, at, read, wakes: set }] of seen.fresh) {
   // A held call that went without a wake was taken back or ran out: nobody answered it.
   if (read && !set.length) continue;
-  if (!answered.includes(id) || (!read && (!now.answers.has(key) || !(at <= writtenAt)))) return [];
+  if (seen.held.get(id) === null || !named.delete(id)) return [];
+  if (!read && (!now.answers.has(key) || !(at <= writtenAt))) return [];
   for (const wake of set) if (Date.parse(wake) <= writtenAt) dealt.add(wake);
  }
  return wakes.filter(row => dealt.has(row.at));

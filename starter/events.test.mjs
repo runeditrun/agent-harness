@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { harnessWatch } from './install.mjs';
-import { nextWork } from './wakes.mjs';
+import { answeredMeanwhile, handoverSeen, observeAnswers } from './open-now.mjs';
+import { nextWork, queueWaited } from './wakes.mjs';
 import { running } from './fixtures/running.mjs';
 
 
@@ -194,6 +195,80 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  await settled(8);
  assert.ok((await prompts())[7].includes(unnamed));
 });
+
+const shared = 'edab7372-020f-4574-b63d-200e3212242f';
+const at = new Date().toISOString();
+const refused = { approval_id: shared, at, outcome: 'rejected' };
+const first = { ...refused, native_reference: 'desk/A' }, second = { ...refused, native_reference: 'desk/a' };
+
+test('one acknowledgement covers only a unique hold throughout the pass', () => {
+ const wake = [{ reason: 'owner_answer', at }];
+ const finish = (before, after, during) => {
+  const seen = handoverSeen({ held_call_answers: before });
+  if (during) observeAnswers(seen, { wake, held_call_answers: during });
+  return answeredMeanwhile(wake, seen, { wake, held_call_answers: after }, { answered: [shared], writtenAt: Date.parse(at) + 1 });
+ };
+ for (const row of [first, refused]) assert.deepEqual(finish([], [row], [row]), wake);
+ assert.deepEqual(finish([first], [first, second]), []);
+ assert.deepEqual(finish([], [second], [first]), []);
+ assert.deepEqual(finish([], [first, refused]), []);
+ assert.deepEqual(finish([], [first, { ...second, outcome: 'executed' }]), []);
+});
+
+test('a named decision cannot hide another held reply at the same instant', () => {
+ const wake = [{ reason: 'owner_answer', at }], decision_answers = [{ id: 7, at }];
+ for (const [old, next] of [[first, second], [refused, refused]]) {
+  const before = { held_call_answers: [old] }, after = { wake, decision_answers, held_call_answers: [old, next] };
+  const said = { answered: ['7'], writtenAt: Date.parse(at) + 1 };
+  assert.deepEqual(answeredMeanwhile(wake, handoverSeen(before), after, said), []);
+  assert.deepEqual(answeredMeanwhile(wake, handoverSeen(before), { ...after, ...before }, said), wake);
+ }
+});
+
+test('a disappearing legacy review cannot stand for two holds', () => {
+ const wake = [{ reason: 'owner_answer', at }], said = { answered: [shared], writtenAt: Date.now() };
+ const ask = { class: 'company_review', session: 'first', reference: 'review ' + shared, asked_at: at };
+ const other = { ...ask, session: 'second' };
+ for (const open_asks of [[ask, other], [ask]]) {
+  assert.deepEqual(answeredMeanwhile(wake, handoverSeen({ open_asks }), { wake, open_asks: [other] }, said), []);
+ }
+});
+
+test('a wait stays open if the executed call could belong to another installation', () => {
+ const events = { pending: [], waits: { [shared]: 'open' } };
+ const done = { ...first, outcome: 'executed' };
+ for (const other of [second, refused]) {
+  const handover = { held_call_answers: [done, other] };
+  assert.deepEqual(queueWaited(handover, events, { waiting: [], answered: [shared] }), events);
+  assert.deepEqual(queueWaited(handover, events, { waiting: [], answered: [] }), events);
+ }
+});
+
+for (const pair of [[first, second], [refused, refused]]) {
+ test(`one answered id leaves a return for two holds ${pair[0].native_reference ? 'with distinct' : 'without'} references`, { timeout: 30_000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'starter-holds-'));
+  await mkdir(join(folder, 'record'));
+  const settings = join(folder, 'starter.json'), rer = join(folder, 'rer.mjs'), agent = join(folder, 'claude');
+  const before = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], held_call_answers: [] };
+  const after = { ...before, wake: [{ reason: 'owner_answer', at }], held_call_answers: pair };
+  await writeFile(join(folder, 'starter-wakes.json'), JSON.stringify({ ...nextWork(before, {}, null).next, nextWakeAt: at }));
+  await writeFile(rer, `import { existsSync } from 'node:fs';
+console.log(JSON.stringify(process.argv[4] !== 'read_handover' ? { apps: [] }
+ : existsSync('record/next-session') ? ${JSON.stringify(after)} : ${JSON.stringify(before)}));`);
+  await writeFile(agent, manager + `
+fs.writeFileSync('record/next-session', new Date(Date.now() + 3600000).toISOString() + '\\nanswered ${shared}\\n');
+`, { mode: 0o755 });
+  await writeFile(settings, JSON.stringify({
+   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+   node: process.execPath, rer, origin: 'https://business.example', env: { HOME: folder, PATH: process.env.PATH },
+  }), { mode: 0o600 });
+  const service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  const exited = new Promise(resolve => service.once('close', resolve));
+  t.after(async () => { service.kill('SIGTERM'); await exited; await rm(folder, { recursive: true, force: true }); });
+  await until(async () => (await readFile(join(folder, 'prompts'), 'utf8')).includes(JSON.stringify(pair)), t.signal);
+ });
+}
 
 test('a session its plan’s limit cut off goes on by itself once the plan has room, though what woke it is over by then', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-goes-on-'));

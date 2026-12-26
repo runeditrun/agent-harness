@@ -51,16 +51,31 @@ export function queueWakes(handover, events, immediateReleases = false) {
  return queueWake(updated, 'new_work', handover.independent_new_work_at, 'independent_new_work');
 }
 
+// Older company reviews name a tool's approval id at the end of the ask.
+export const heldId = (kind, reference) => kind === 'company_review'
+ ? /[0-9a-f]{8}(?:[ -][0-9a-f]{4}){3}[ -][0-9a-f]{12}$/.exec(reference)?.[0].replaceAll(' ', '-') : undefined;
+
+// Both waiting and answered name only an id. Even two rows without native references can belong to different installations.
+export function heldById(handover) {
+ const calls = new Map();
+ const add = (id, row) => { if (id) calls.set(id, calls.has(id) ? null : row); };
+ for (const row of list(handover.open_asks)) add(heldId(row.class, row.reference), row);
+ for (const row of list(handover.held_call_answers)) add(row?.approval_id, row);
+ return calls;
+}
+
 // A session that goes on once a held call is carried out names it in next-session, `waiting <approval id>`: that yes moves no time of its
 // own (ownerAnsweredAt). Read while no manager session runs, so one that came before the line was written counts too. events.waits keeps
 // each until its yes, whatever later sessions write there, and one that is over for as long as the line still stands.
-export function queueWaited({ held_call_answers }, events, { waiting, answered }) {
+export function queueWaited(handover, events, { waiting, answered }) {
  const before = events.waits ?? {}, waits = {}, pending = [...events.pending];
- const done = new Map(list(held_call_answers).filter(row => row?.outcome === 'executed').map(row => [row.approval_id, row.at]));
+ const calls = heldById(handover);
  for (const id of new Set([...Object.keys(before), ...waiting.filter(id => requestId.test(id))])) {
   if (before[id] === 'over' && !waiting.includes(id)) continue;
-  waits[id] = before[id] === 'over' || answered.includes(id) || done.has(id) ? 'over' : 'open';
-  if (before[id] !== 'over' && !answered.includes(id) && done.has(id)) pending.push({ reason: 'owner_answer', at: done.get(id), waited_for: id });
+  const call = calls.get(id), named = call !== null && answered.includes(id);
+  const done = call?.approval_id === id && call.outcome === 'executed';
+  waits[id] = before[id] === 'over' || named || done ? 'over' : 'open';
+  if (before[id] !== 'over' && !named && done) pending.push({ reason: 'owner_answer', at: call.at, waited_for: id });
  }
  return JSON.stringify(waits) === JSON.stringify(before) ? events : { ...events, waits, pending };
 }

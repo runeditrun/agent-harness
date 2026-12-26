@@ -147,7 +147,7 @@ $skills"
 if [ "$trigger" = --beside ]; then
   prompt+=$'\n'"Tool events woke this session, beside any other session that is running: $starter_wake"
 else
-  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (the first line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves, so a look for them is never what is due: what else you would look at again goes on a line of its own under the time, look {\"name\":\"<call>\",\"arguments\":{…}} (Looking is not a session, in your role). Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers, or the approval id of the call a tool held for it, on a line under it, such as: answered 12 b3315d39-4d7b-4348-9306-3d11a5151ae5. An answer you do not name starts a session of its own, but a yes to a held call that its tool then carries out can start none. Where work of yours goes on only after such a yes, name that call as well: waiting b3315d39-4d7b-4348-9306-3d11a5151ae5. The line counts until the yes comes, whatever later sessions write."
+  prompt+=$'\n'"Before you end, write the UTC time you want your next session to $record/next-session (the first line, such as 2026-12-20T09:00:00Z): when the next thing is due, up to a week off when nothing is. The owner's words, requests, customers' messages and tool events wake you sooner by themselves, so a look for them is never what is due: what else you would look at again goes on a line of its own under the time, look {\"name\":\"<call>\",\"arguments\":{…}} (Looking is not a session, in your role). Without a time, the next session is a day after this one started. If the owner answered something while you worked, and you read that answer and dealt with it, name its id from decision_answers, or a held call's unambiguous approval id, on a line under it, such as: answered 12 b3315d39-4d7b-4348-9306-3d11a5151ae5. An answer you do not name starts a session of its own, but a yes to a held call that its tool then carries out can start none. Where work of yours goes on only after such a yes, name that call as well: waiting b3315d39-4d7b-4348-9306-3d11a5151ae5. The line counts until the yes comes, whatever later sessions write."
 fi
 if [ -f launch/launch-brief.md ]; then
   prompt+=$'\n'"Read launch/launch-brief.md for the completion format."
@@ -165,8 +165,11 @@ fi
 opening="read it with rer business call read_handover --json"
 if [ -n "$open_now" ]; then
   opening="$open_now
-This is a partial handover. older_decision_answers and older_held_call_answers count omitted rows. Older held outcomes can be missing even without a count. For missing or uncertain history run rer business call read_handover --json before acting.
-Match decisions by card id and request_id, held outcomes by approval_id. Leave missing details unknown. A past yes gives no new permission or proof of execution. Never repeat a held call."
+This is a partial handover. older_decision_answers and older_held_call_answers count omitted rows when space permits. History can be missing without a count. For missing or uncertain history run rer business call read_handover --json before acting."
+fi
+opening+=$'\n'"Match decisions by card id and the request's class and request_id. Look for the original proposal in the record. Don't reconstruct it from an answer or a follow-up question. A past yes grants no new permission.
+Match held_call_answers by exact native_reference. Two installations can share an approval_id and time. If the reference is missing or uncertain, check the tool's record for that installation and reply. Leave unverified details unknown. Only a matching executed outcome or tool confirmation proves execution. Approval and disappearance don't. Never repeat a held call or use an ambiguous id for answered or waiting."
+if [ -n "$open_now" ]; then
   prompt+=$'\n'"What was open at the Business when this session started: $opening
 After a long wait, check read_handover again before a consequential change."
 elif [ "$trigger" = --wake ]; then
