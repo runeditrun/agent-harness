@@ -3,10 +3,13 @@ folder of its own files, work/<pass id>/. passes/transcripts.json says after how
 from when that counts: since for transcripts, work_since for folders. The first session that finds no such file or no
 work_since writes it, so nothing from before that session goes: a deletion cannot be undone. If any of it is odd, nothing goes."""
 from datetime import datetime, timezone
+import errno
 import json
 import os
+from pathlib import Path
 import re
 import shutil
+import stat
 import tempfile
 import time
 
@@ -37,17 +40,70 @@ def look(path):
     return min(times), max(times), repository
 
 
+def note_path(company, path, found):
+    """Keep each work entry needed to open this path, including the ones holding intermediate links.
+    Follow only these components, never a linked tree or a path outside the company."""
+    work, here = company / "work", company
+    parts = list(reversed(path.relative_to(company).parts))
+    links = 0
+    while parts:
+        name = parts.pop()
+        if name == "..":
+            if here == company:
+                return
+            here = here.parent
+            continue
+        if here == work:
+            found.add(name)
+        entry = here / name
+        try:
+            mode = entry.lstat().st_mode
+        except OSError as error:
+            if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
+                return
+            raise
+        if not stat.S_ISLNK(mode):
+            here = entry
+            continue
+        links += 1
+        if links > 40:  # A cycle, or too many links to open.
+            return
+        target = Path(os.readlink(entry))
+        if target.is_absolute():
+            try:
+                target = target.relative_to(company)
+            except ValueError:
+                return
+            here = company
+        parts.extend(reversed(target.parts))
+
+
+def records(company):
+    for name in ("record", "operations"):
+        root = company / name
+        if not root.is_symlink() and root.is_dir():
+            yield root
+
+
 def named(company):
     """Every entry of work/ that the company's record names by its path. A pass id alone, as in a heading, names no folder."""
     found = set()
-    for record in ("record", "operations"):
-        for folder, folders, files in os.walk(company / record, onerror=fail) if (company / record).is_dir() else ():
+    for record in records(company):
+        for folder, folders, files in os.walk(record, onerror=fail):
             folders[:] = [name for name in folders if name != ".git"]
-            for path in (os.path.join(folder, name) for name in folders + files):
-                text = os.readlink(path) + "\n" if os.path.islink(path) else ""
-                if os.path.isfile(path):
-                    with open(path, errors="replace") as page:
-                        text += page.read()
+            for name in folders + files:
+                path = Path(folder) / name
+                if path.is_symlink():
+                    # Keep the literal target as well as the work entries along it, without opening the linked file.
+                    text = os.readlink(path)
+                    note_path(company, path, found)
+                elif path.is_file():
+                    text = path.read_text(errors="replace")
+                    for reference in re.findall(r"work/[\w.:@+/-]+", text):
+                        if len(reference) <= 4096:
+                            note_path(company, company / reference.rstrip(".:"), found)
+                else:
+                    continue
                 found.update(name.rstrip(".:") for name in re.findall(r"work/([\w.:@+-]+)", text))
                 found.update(name for pair in re.findall(rf"work/({PASS_ID})|({PASS_ID})/", text) for name in pair)
     return found
@@ -115,7 +171,7 @@ def clear_work(passes, since, before, unfinished):
         except (OSError, ValueError):
             pass
     # A record that is missing or empty names nothing, but may only have been moved away.
-    if goes and any(page.is_file() for record in ("record", "operations") for page in (company / record).glob("*.md")):
+    if goes and any(page.is_file() for record in records(company) for page in record.glob("*.md")):
         keep = named(company)
         for entry in goes:
             if entry.name not in keep:

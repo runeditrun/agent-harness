@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { lutimes, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+
+const ago = days => new Date(Date.now() - days * 86_400_000), at = days => ago(days).toISOString().slice(0, 19) + 'Z';
 
 test('a company’s first session deletes nothing old, a later one only transcripts and their sessions’ own folders from since then and past the owner’s number of days', async t => {
  const folder = await mkdtemp(join(tmpdir(), 'transcripts-')), passes = join(folder, 'passes'), rule = join(passes, 'transcripts.json');
@@ -12,7 +14,6 @@ test('a company’s first session deletes nothing old, a later one only transcri
  await mkdir(passes);
  await writeFile(join(folder, 'claude'), '#!/bin/bash\ncat > /dev/null\n', { mode: 0o700 });
  await writeFile(join(folder, 'starter.json'), JSON.stringify({ folder, agent: { kind: 'claude', bin: join(folder, 'claude') }, env: {} }));
- const ago = days => new Date(Date.now() - days * 86_400_000), at = days => ago(days).toISOString().slice(0, 19) + 'Z';
  const old = async (name, days) => { await writeFile(join(passes, name), 'x'); await utimes(join(passes, name), ago(days), ago(days)); };
  let count = 0;
  const session = () => execFileSync('python3', ['-I', fileURLToPath(new URL('agent_pool.py', import.meta.url)), join(folder, 'starter.json'), join(passes, `new-${count++}`), '--setup'], { input: '' });
@@ -84,4 +85,49 @@ test('a company’s first session deletes nothing old, a later one only transcri
  session();
  assert.deepEqual(await folders(), kept.sort(), gone);
  assert.deepEqual(await readdir(join(folder, 'elsewhere')), ['kept']);
+});
+
+test('a returning manager can still open files the record names through local work links', async t => {
+ const root = await mkdtemp(join(tmpdir(), 'record-links-')), folder = join(root, 'company');
+ t.after(() => rm(root, { recursive: true, force: true }));
+ const passes = join(folder, 'passes'), work = join(folder, 'work'), record = join(folder, 'record'), operations = join(folder, 'operations');
+ for (const path of [passes, join(work, 'evidence'), record, operations]) await mkdir(path, { recursive: true });
+ await writeFile(join(passes, 'transcripts.json'), JSON.stringify({ keep_days: 30, since: at(60), work_since: at(60) }));
+ const own = async (seat, days) => {
+  const name = seat + '-' + at(days).replace(/[-:]/g, ''), path = join(work, name);
+  await mkdir(path);
+  await writeFile(join(path, 'note'), name + '\n');
+  for (const part of [join(path, 'note'), path]) await utimes(part, ago(days), ago(days));
+  return name;
+ };
+ const summary = await own('manager', 40), detail = await own('specialist', 41), receipt = await own('manager', 42);
+ const done = await own('manager', 43), other = await own('specialist', 44);
+ await symlink(`../${summary}/note`, join(work, 'evidence/summary'));
+ await symlink('../work/evidence/summary', join(record, 'summary'));
+ await symlink(`../${detail}`, join(work, 'evidence/latest'));
+ await symlink('evidence/latest', join(work, 'current'));
+ await symlink('../work/current/note', join(operations, 'detail'));
+ await symlink(`../${receipt}/note`, join(work, 'evidence/receipt'));
+ await writeFile(join(record, 'week.md'), `See work/evidence/receipt. Pass ${done} is finished.`);
+
+ await symlink('missing', join(record, 'broken'));
+ await symlink('x'.repeat(300), join(record, 'too-long'));
+ await symlink('cycle', join(operations, 'cycle'));
+ await writeFile(join(root, 'outside'), `work/${other}/note`);
+ await symlink('../../outside', join(record, 'outside'));
+
+ const paths = ['record/summary', 'operations/detail', 'work/evidence/receipt'];
+ const expected = `${summary}\n${detail}\n${receipt}\n`;
+ assert.equal((await Promise.all(paths.map(path => readFile(join(folder, path), 'utf8')))).join(''), expected);
+
+ const settings = join(folder, 'starter.json'), prefix = join(passes, 'return');
+ await writeFile(settings, JSON.stringify({ folder, agent: { kind: 'claude', bin: '/bin/cat' }, env: {} }));
+ const agent = fileURLToPath(new URL('agent_pool.py', import.meta.url));
+ const session = spawnSync('python3', ['-I', agent, settings, prefix, '--', '/bin/cat', ...paths],
+  { cwd: folder, env: { HOME: folder, PATH: process.env.PATH, RER_SESSION_MODE: 'manager' }, input: '', timeout: 10_000 });
+ const log = await readFile(prefix + '-claude.log', 'utf8');
+ const left = (await readdir(work)).sort();
+ assert.equal(session.status, 0, log + 'Left in work: ' + left.join(', '));
+ assert.equal(log, expected);
+ assert.deepEqual(left, ['current', 'evidence', summary, detail, receipt].sort());
 });
