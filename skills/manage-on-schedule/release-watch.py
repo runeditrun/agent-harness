@@ -135,10 +135,10 @@ def verified_release(company, target, tag, sha, runs):
     return tag, sha, f"https://github.com/{repository}/actions/runs/{run_ids[0]}", run_ids
 
 
-def green_releases(company, target, tags, bound, dispositions, runs, daily=False):
+def green_releases(company, target, tags, bound, reopened, dispositions, runs, daily=False):
     tool, repository = target["tool"], target["repository"]
     now = datetime.now(timezone.utc)
-    delivered, conflicts = {}, set()
+    reviewed, conflicts = {}, set()
     for key, sha in bound.items():
         name, publisher, tag = key.split(":")
         if name != tool:
@@ -151,22 +151,34 @@ def green_releases(company, target, tags, bound, dispositions, runs, daily=False
                 log(f"{tool} {tag} {sha} delivered at {publisher}, final at {repository}, "
                     "check the original review if older writers were used")
             continue
-        delivered[tag] = sha
+        reviewed[tag] = sha
         if decision and decision["commit"] != sha:
             conflicts.add(tag)
             log(f"{tool} {repository} {tag} delivery {sha} conflicts with disposition "
                 f"{decision['commit']} {decision['retry_at'] or 'final'}, review with --reopen-release")
 
-    # Due holds and undecided deliveries survive later releases. Neither side
-    # of a dispute can be selected by the current position of the remote tag.
+    for key, sha in reopened.items():
+        name, publisher, tag = key.split(":")
+        if name != tool or publisher != repository:
+            continue
+        if reviewed.setdefault(tag, sha) != sha:
+            conflicts.add(tag)
+            log(f"{tool} {repository} {tag} reopened commit {sha} conflicts with delivery {reviewed[tag]}")
+
+    baseline = version(target["after"])
+    latest = max(baseline, Dispositions.latest_final(dispositions, tool, repository), *map(version, reviewed))
+
+    # Tags are newest first. Offer one green update and keep outstanding
+    # reviews visible. A due hold gets its turn after any newer update.
     for tag, sha in tags:
-        if not daily and version(tag) <= version(target["after"]):
+        current = version(tag)
+        if not daily and current <= baseline:
             break
         if tag in conflicts:
             continue
         disposition = dispositions.get(Dispositions.key(tool, repository, tag))
-        if tag in delivered and delivered[tag] != sha:
-            log(f"{tool} {tag} held, publisher moved a tag already delivered")
+        if tag in reviewed and reviewed[tag] != sha:
+            log(f"{tool} {tag} held, publisher moved a tag already reviewed")
             continue
         if disposition and disposition["commit"] != sha:
             log(f"{tool} {tag} held, publisher moved a tag with a recorded disposition")
@@ -174,26 +186,16 @@ def green_releases(company, target, tags, bound, dispositions, runs, daily=False
         if disposition is not None:
             if not due(disposition, sha, now):
                 continue
-        elif not daily or tag not in delivered or version(tag) <= version(target["after"]):
+        elif tag in reviewed:
+            if not daily or current <= baseline:
+                continue
+        elif current <= latest:
             continue
         release = verified_release(company, target, tag, sha, runs)
         if release is not None:
-            yield release
-
-    last = max(map(version, delivered), default=())
-    for tag, sha in tags:
-        if version(tag) <= version(target["after"]) or version(tag) <= last:
-            break
-        disposition = dispositions.get(Dispositions.key(tool, repository, tag))
-        if disposition is not None:
-            # Once a later release is final, older fresh tags are not updates.
-            if daily and disposition["retry_at"] is None:
-                break
-            continue
-        release = verified_release(company, target, tag, sha, runs)
-        if release is not None:
-            yield release
-            break
+            review_only = current < latest or current <= baseline or (tag in reviewed and disposition is None)
+            yield release, review_only
+            latest = max(latest, current)
 
 
 def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
@@ -212,15 +214,17 @@ def poll(company, agent, targets, state, defer_passes=False, daily_output=None):
             try:
                 with dispositions.locked() as decisions:
                     bound = dispositions.bindings()
-                releases = green_releases(company, target, candidate.result(), bound, decisions, runs, daily)
+                    reopened = dispositions.open_reviews(decisions)
+                releases = green_releases(company, target, candidate.result(), bound, reopened, decisions, runs, daily)
                 if daily:
-                    for tag, sha, run_url, _ in releases:
-                        print(f"{tool} {repository} {tag} {sha} {run_url}", file=daily_output)
+                    for (tag, sha, run_url, _), review_only in releases:
+                        label = " review-only" if review_only else ""
+                        print(f"{tool} {repository} {tag} {sha} {run_url}{label}", file=daily_output)
                     continue
                 release = next(releases, None)
                 if release is None:
                     continue
-                tag, sha, run_url, run_ids = release
+                (tag, sha, run_url, run_ids), _ = release
                 if defer_passes:
                     waiting = True
                     continue
@@ -362,7 +366,11 @@ def main():
         if args.review_state:
             passes.mkdir(exist_ok=True)
             with dispositions.locked() as decisions:
-                print(json.dumps({"delivery": dispositions.bindings(), "disposition": decisions}, sort_keys=True))
+                report = {"delivery": dispositions.bindings(), "disposition": decisions}
+                reopened = dispositions.open_reviews(decisions)
+                if reopened:
+                    report["reopened"] = reopened
+                print(json.dumps(report, sort_keys=True))
             return 0
         if args.release_ready:
             tool, repository, tag, sha = args.release_ready
@@ -370,8 +378,13 @@ def main():
             with dispositions.locked() as state:
                 dispositions.reviewed(tool, repository, tag, sha)
                 disposition = dispositions.matching(state, tool, repository, tag, sha)
-            # Another manager pass may have settled or extended the hold before the runner got its lock.
-            return 0 if disposition is None or due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
+            # Another pass may have finished a newer version or extended a
+            # hold before the runner got its lock. Due holds still get a turn.
+            if disposition is not None:
+                return 0 if due(disposition, sha, datetime.now(timezone.utc)) else DECIDED
+            if not TAG.fullmatch(tag):
+                raise ValueError("invalid release tag")
+            return DECIDED if version(tag) < dispositions.latest_final(state, tool, repository) else 0
         desktop = os.environ.get("RER_DESKTOP_AGENT") == "1"
         if args.verify_release:
             if desktop:

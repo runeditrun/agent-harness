@@ -83,6 +83,7 @@ class Dispositions:
         self.checkpoint = passes / "release-watch.json"
         self.active = passes / ".release-dispatch.json"
         self.pending = passes / "release-pending.json"
+        self.reopened = passes / "release-reopened.json"
         self.watch_lock = passes / ".release-watch.lock"
 
     def keyed(self, path):
@@ -104,21 +105,37 @@ class Dispositions:
                 clear_time(row["retry_at"])
         return state
 
+    def proofs(self, path):
+        bound = self.keyed(path)
+        if any(not isinstance(sha, str) or not COMMIT.fullmatch(sha) for sha in bound.values()):
+            raise ValueError(f"invalid release proof in {path.name}")
+        return bound
+
     def bindings(self):
         # The checkpoint is a high water mark per tool. Keep displaced proof
         # only while the decision is missing or disagrees with the delivery.
-        bound = self.keyed(self.pending)
-        if any(not isinstance(sha, str) or not COMMIT.fullmatch(sha) for sha in bound.values()):
-            raise ValueError("invalid pending release")
+        bound = self.proofs(self.pending)
         for tool, last in deliveries(self.checkpoint).items():
             key = self.key(tool, last["repository"], last["tag"])
             if bound.setdefault(key, last["commit"]) != last["commit"]:
                 raise ValueError(f"conflicting deliveries for {key}")
         return bound
 
+    def open_reviews(self, state):
+        # A verified fork review is not a delivery at either publisher.
+        # The old final masks an interrupted reopen, as does any later decision.
+        return {key: sha for key, sha in self.proofs(self.reopened).items() if key not in state}
+
     @staticmethod
     def key(tool, repository, tag):
         return f"{tool}:{repository.lower()}:{tag}"
+
+    @staticmethod
+    def latest_final(state, tool, repository):
+        # A finish can precede delivery and outlive the publisher's tag.
+        prefix = f"{tool}:{repository.lower()}:"
+        return max((version(key.removeprefix(prefix)) for key, row in state.items()
+                    if key.startswith(prefix) and row["retry_at"] is None), default=())
 
     @classmethod
     def matching(cls, state, tool, repository, tag, commit):
@@ -151,10 +168,14 @@ class Dispositions:
         live = deliveries(self.active, live=True).get(tool)
         if live is not None and live != {"repository": repository.lower(), "tag": tag, "commit": sha}:
             raise ValueError("review differs from the release being dispatched")
-        bound = self.bindings().get(self.key(tool, repository, tag))
+        key = self.key(tool, repository, tag)
+        bound = self.bindings().get(key)
         if bound is not None and bound != sha:
             raise ValueError("reviewed commit differs from the delivered release")
-        return live is not None or bound is not None
+        reopened = self.proofs(self.reopened).get(key)
+        if reopened is not None and reopened != sha:
+            raise ValueError("reviewed commit differs from the reopened release")
+        return live is not None or bound is not None or reopened is not None
 
     def acknowledge(self, tool, delivery):
         # Publish the checkpoint before retiring the live proof. Exit zero
@@ -238,15 +259,25 @@ class Dispositions:
             archive, evidence = self.disputed(state, tool, repository, tag, sha, original, decision)
             if (archive, evidence) != checked:
                 raise ValueError("disputed records changed during verification")
+            key = self.key(tool, repository, tag)
+            fork = original.lower() != repository.lower()
+            if fork:
+                reopened = self.proofs(self.reopened)
+                if key in reopened and (reopened[key] != sha or not archive.exists()):
+                    raise ValueError("release already reopened, check the original dispute")
             # Keep the two original records together before removing anything.
-            # This copy never serves as proof. A crash before the second replace
-            # leaves the dispute active and the same request safe to repeat.
+            # This copy never serves as proof.
             if archive.exists():
                 if read_state(archive) != evidence:
                     raise ValueError("saved release dispute differs")
             else:
                 save_state(archive, evidence)
-            del state[self.key(tool, repository, tag)]
+            if fork and key not in reopened:
+                # Save the watched publisher's own verification first. Removing
+                # the final below makes it visible, even after a restart.
+                reopened[key] = sha
+                save_state(self.reopened, reopened)
+            del state[key]
             save_state(self.path, state)
             return archive
 

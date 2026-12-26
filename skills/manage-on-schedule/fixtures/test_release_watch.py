@@ -12,8 +12,8 @@ import unittest
 from unittest.mock import patch
 
 from release_watch_fixture import (
-    COMMIT, ENVELOPE, NEWER_RUN, NEWER_TAG, OTHER_COMMIT, OTHER_TAG_OBJECT,
-    PACKAGE_RUN, REPOSITORY, SITE, TAG, UNRELATED_RUN, VERIFY_RUN, WATCH, WatchCompany,
+    COMMIT, ENVELOPE, NEWER_RUN, NEWER_TAG, OLDER_RUN, OLDER_TAG, OTHER_COMMIT,
+    OTHER_TAG_OBJECT, PACKAGE_RUN, REPOSITORY, SITE, TAG, UNRELATED_RUN, VERIFY_RUN, WATCH, WatchCompany,
 )
 
 CLEAR_AT = datetime(2033, 6, 1, 12, tzinfo=timezone.utc)
@@ -641,7 +641,106 @@ echo "$?" >> "$1/called"
         self.assertEqual(self.run_watch(command=("--finish-release", "tool", REPOSITORY, TAG, COMMIT))[0], 0)
         self.assertEqual(set(json.loads(decisions.read_text())), {key, f"tool:{REPOSITORY}:{TAG}"})
 
-    def test_replaying_legacy_repair_cannot_erase_a_fresh_manual_finish(self):
+    def test_reopened_fork_review_survives_a_newer_delivery_and_restart(self):
+        self.assertEqual(self.run_watch(self.verify())[0], 0)
+        passes = self.company / "passes"
+        fork = "fork/tool"
+        config = self.company / "release-watch.json"
+        config.write_text(config.read_text().replace(REPOSITORY, fork.upper()))
+        release = ("tool", fork, TAG, COMMIT)
+        key = ":".join(release[:3])
+        final = {key: {"commit": COMMIT, "retry_at": None}}
+        decisions = passes / "release-dispositions.json"
+        decisions.write_text(json.dumps(final))
+        reopen = ("--reopen-misattributed", *release, REPOSITORY.upper())
+        with patch("release_watch_fixture.REPOSITORY", fork):
+            anchors, assets = self.signed_notices()
+            (self.company / "anchors.json").write_text(anchors)
+            self.notices = {TAG: assets["verified"], NEWER_TAG: assets["newer"]}
+            self.set_remote(newer_pending=True)
+            newer = self.verify(NEWER_RUN, head_sha=OTHER_COMMIT)
+            self.assertEqual(self.run_watch(newer)[0], 0)
+            self.model_log.unlink()
+            checkpoint = (passes / "release-watch.json").read_bytes()
+            deliveries = {f"tool:{REPOSITORY}:{TAG}": COMMIT, f"tool:{fork}:{NEWER_TAG}": OTHER_COMMIT}
+            self.assertEqual(self.review_state()["delivery"], deliveries)
+
+            # A shared commit and even a green manual check cannot reopen a finish.
+            self.assertEqual(self.run_watch(self.verify(), command=("--verify-release", fork, TAG))[0], 0)
+            self.assertEqual(self.run_watch(self.verify(head_sha=OTHER_COMMIT), command=reopen)[0], 1)
+            self.assertEqual(self.review_state(), {"delivery": deliveries, "disposition": final})
+            for path in (passes / "release-reopened.json", decisions):
+                with self.interrupt_replace(path):
+                    self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 1)
+                self.assertEqual(self.review_state(), {"delivery": deliveries, "disposition": final})
+                self.assertEqual(self.run_watch(command=("--release-ready", *release))[0], 77)
+
+            self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 0)
+            self.assertEqual(self.review_state(), {"delivery": deliveries, "reopened": {key: COMMIT}, "disposition": {}})
+            self.assertEqual(self.run_watch()[0], 0)
+            code, lines = self.run_watch(newer, self.verify(conclusion="failure"), command=("--daily-intake",))
+            self.assertEqual((code, [line.split()[2] for line in lines.splitlines()]), (0, [NEWER_TAG]))
+            code, lines = self.run_watch(newer, self.verify(), command=("--daily-intake",))
+            self.assertEqual(code, 0)
+            self.assertEqual([tuple(line.split()[:4]) for line in lines.splitlines()],
+                             [("tool", fork, NEWER_TAG, OTHER_COMMIT), release])
+            self.assertEqual(lines.splitlines()[-1].split()[-1], "review-only")
+            self.assertFalse(self.model_log.exists())
+
+            self.set_remote(latest_sha=OTHER_COMMIT, exact_sha=OTHER_COMMIT, exact_object=OTHER_TAG_OBJECT)
+            self.notices[TAG] = assets["moved"]
+            moved = self.verify(head_sha=OTHER_COMMIT)
+            self.assertEqual(self.run_watch(moved, command=("--daily-intake",)), (0, ""))
+            self.assertEqual(self.run_watch(moved)[0], 0)
+            for action in ("--finish-release", "--release-ready"):
+                self.assertEqual(self.run_watch(moved, command=(action, *release[:3], OTHER_COMMIT))[0], 1)
+            self.git_unavailable()
+            result = subprocess.run(["python3", "-I", str(WATCH), ".", "--finish-release", *release],
+                                    cwd=self.company, env={"PATH": str(self.company) + os.pathsep + os.environ["PATH"]},
+                                    capture_output=True)
+            self.assertEqual(result.returncode, 0, result)
+            self.assertEqual(self.review_state(), {"delivery": deliveries, "disposition": final})
+            self.assertEqual((passes / "release-watch.json").read_bytes(), checkpoint)
+            self.assertFalse(self.model_log.exists())
+
+    def test_final_blocks_older_fresh_tags_even_when_the_final_tag_disappears(self):
+        finish = ("--finish-release", "tool", REPOSITORY.upper(), TAG, COMMIT)
+        self.assertEqual(self.run_watch(self.verify(), command=finish)[0], 0)
+        self.set_remote(OLDER_TAG, OTHER_COMMIT, exact_object=OTHER_TAG_OBJECT, latest_sha=OTHER_COMMIT)
+        self.notices[OLDER_TAG] = self.assets["older"]
+        older = self.verify(OLDER_RUN, head_sha=OTHER_COMMIT)
+        self.assertEqual(self.run_watch(older)[0], 0)
+        self.assertFalse(self.model_log.exists())
+        self.assertEqual(self.run_watch(older, command=("--daily-intake",)), (0, ""))
+        self.assertEqual(self.notice_calls, [TAG])
+        for tool, repository, expected in (("tool", REPOSITORY.upper(), 77), ("other", REPOSITORY, 0),
+                                           ("tool", "fork/tool", 0)):
+            ready = ("--release-ready", tool, repository, OLDER_TAG, OTHER_COMMIT)
+            self.assertEqual(self.run_watch(command=ready)[0], expected)
+        self.assertEqual(self.deliver_newer(), 0)
+        self.assertIn(NEWER_TAG, self.model_log.read_text())
+
+    def test_newer_release_gets_a_turn_before_an_unresolved_due_hold(self):
+        self.hold_delivered_release()
+        self.model_log.unlink()
+        self.set_remote(newer_pending=True)
+        self.notices[NEWER_TAG] = self.assets["newer"]
+        newer = self.verify(NEWER_RUN, head_sha=OTHER_COMMIT)
+        code, lines = self.run_watch(newer, self.verify(), command=("--daily-intake",), now=CLEAR_AT)
+        self.assertEqual(code, 0)
+        self.assertEqual([line.split()[2] for line in lines.splitlines()], [NEWER_TAG, TAG])
+        self.assertEqual(lines.splitlines()[-1].split()[-1], "review-only")
+        self.assertEqual(self.run_watch(newer, self.verify(), now=CLEAR_AT)[0], 0)
+        self.assertIn(NEWER_TAG, self.model_log.read_text())
+        finish = ("--finish-release", "tool", REPOSITORY, NEWER_TAG, OTHER_COMMIT)
+        self.assertEqual(self.run_watch(command=finish)[0], 0)
+        ready = ("--release-ready", "tool", REPOSITORY, TAG, COMMIT)
+        self.assertEqual(self.run_watch(command=ready, now=CLEAR_AT)[0], 0)
+        self.assertEqual(self.run_watch(self.verify(), now=CLEAR_AT)[0], 0)
+        self.assertEqual(self.model_log.read_text().splitlines().count(TAG), 1)
+        self.assertEqual(self.review_state()["delivery"], {f"tool:{REPOSITORY}:{NEWER_TAG}": OTHER_COMMIT})
+
+    def legacy_finish(self):
         passes = self.company / "passes"
         passes.mkdir()
         original = {"tool": {"repository": "old/tool", "tag": TAG, "commit": COMMIT}}
@@ -651,6 +750,10 @@ echo "$?" >> "$1/called"
         decisions.write_text(json.dumps(final))
         release = ("tool", REPOSITORY, TAG, COMMIT)
         reopen = ("--reopen-misattributed", *release, "old/tool")
+        return decisions, final, release, reopen
+
+    def test_replaying_legacy_repair_cannot_erase_a_fresh_manual_finish(self):
+        decisions, final, release, reopen = self.legacy_finish()
         with self.interrupt_replace(decisions):
             self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 1)
         self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 0)
@@ -658,6 +761,17 @@ echo "$?" >> "$1/called"
         self.assertEqual(self.run_watch(self.verify(), command=("--finish-release", *release))[0], 0)
         self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 1)
         self.assertEqual(self.review_state()["disposition"], final)
+
+    def test_an_old_dispute_archive_cannot_authorize_an_offline_fork_decision(self):
+        decisions, _, release, reopen = self.legacy_finish()
+        with self.interrupt_replace(decisions.with_name("release-reopened.json")):
+            self.assertEqual(self.run_watch(self.verify(), command=reopen)[0], 1)
+        # A previous pack removed the final after archiving, with no saved fork proof.
+        self.assertEqual(len(list(decisions.parent.glob("release-dispute-*.json"))), 1)
+        decisions.write_text("{}")
+        self.git_unavailable()
+        self.assertEqual(self.run_watch(command=("--finish-release", *release))[0], 1)
+        self.assertEqual(self.review_state(), {"delivery": {f"tool:old/tool:{TAG}": COMMIT}, "disposition": {}})
 
     def test_due_hold_cannot_roll_back_newer_delivery_with_different_repository_case(self):
         self.hold_delivered_release()

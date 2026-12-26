@@ -14,9 +14,12 @@ only when
 - it gives something the work needs now, or
 - your prompt names a fault that matters (below), or says this company takes every release as it publishes.
 
-In the sitting, `python3 -I pack/skills/manage-on-schedule/release-watch.py . --daily-intake` lists the verified releases
-of the tools the company watches. Go straight to the newest of each. `release-watch.py . --verify-release OWNER/NAME TAG`
-checks any release yourself (its signed notice and proof runs).
+In the sitting, `python3 -I pack/skills/manage-on-schedule/release-watch.py . --daily-intake` lists verified releases
+newest first for each watched tool. A line ending in `review-only` asks you to settle an outstanding review.
+Check the serving version and what earlier passes did. Never install an older version to clear a review or a
+due hold, even if it wakes you. For example, if v1.3.0 already serves, check how it addressed the reason for
+holding v1.2.0 and record the outcome against v1.2.0. For an upgrade, take the newest suitable verified release.
+`release-watch.py . --verify-release OWNER/NAME TAG` checks a signed notice and proof runs.
 
 **Before changing anything**, start from the version actually serving. Follow the signed release's
 `RELEASE.json` (`agentUpdateInstructions`) and hosted upgrade and recovery notes over the whole jump, in order.
@@ -54,16 +57,17 @@ and COMMIT is the full 40-character commit. Older commands without the repositor
 publisher or commit from today's watch list or tag. If either changed or you lack the details, review the release afresh.
 
 During a release wake the watcher can record the exact release it verified even if Git or GitHub goes offline.
-Repository case makes no difference. A later decision must match the recorded hold, finish or delivery for that
-tool, publisher and tag. Without one of these or a live dispatch (for example, on first daily intake), the command
+Repository case makes no difference. A later decision must match the recorded hold, finish, delivery or
+explicitly reopened review for that tool, publisher and tag. Without one of these or a live dispatch, the command
 checks the tag, signed notice and proof runs again. If that check fails, keep the review open and retry the same
 details when verification is available.
 
 Check the decision command's exit status. A successful pass can acknowledge delivery without recording a hold or
 finish. It won't wake you again just for that omission. Keep the reviewed details in the tool's page. A later
 delivery preserves the earlier undecided commit for an exact offline decision. At the next sitting, check
-`--daily-intake` for outstanding deliveries that still verify, including older ones. Check what actually ran
-before acting on any of them.
+`--daily-intake` for outstanding deliveries and reopened reviews that still verify. A newer verified update can
+wake you before an older hold comes back. Finishing a release stops older fresh tags from waking you for that
+tool and publisher. It leaves earlier open reviews and holds to settle separately.
 
 If a tag moved, the publisher changed or the records disagree, keep the evidence. Use
 `python3 -I pack/skills/manage-on-schedule/release-watch.py . --review-state` to read it offline.

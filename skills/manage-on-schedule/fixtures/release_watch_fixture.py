@@ -26,6 +26,7 @@ RER = FIXTURES.parents[2] / "starter/fixtures/node_modules/.bin/rer"
 REPOSITORY = "publisher/tool"
 TAG = "v1.2.0"
 NEWER_TAG = "v1.3.0"
+OLDER_TAG = "v1.1.0"
 COMMIT = "a" * 40
 TAG_OBJECT = "b" * 40
 OTHER_COMMIT = "c" * 40
@@ -35,6 +36,7 @@ VERIFY_RUN = {"runId": 121, "workflowId": 15, "workflowFile": ".github/workflows
               "event": "push", "branch": TAG}
 PACKAGE_RUN = {**VERIFY_RUN, "runId": 122, "workflowId": 16, "workflowFile": ".github/workflows/package.yml"}
 NEWER_RUN = {**VERIFY_RUN, "runId": 123, "branch": NEWER_TAG}
+OLDER_RUN = {**VERIFY_RUN, "runId": 125, "branch": OLDER_TAG}
 UNRELATED_RUN = {**VERIFY_RUN, "runId": 124, "workflowId": 17, "workflowFile": ".github/workflows/docs.yml"}
 ENVELOPE = "rer-release.dsse.json"
 SITE = "rer-release-site.tar.gz"
@@ -76,6 +78,7 @@ class WatchCompany(unittest.TestCase):
             "verified": notice(TAG, COMMIT, TAG_OBJECT, {"verify": VERIFY_RUN}),
             "moved": notice(TAG, OTHER_COMMIT, OTHER_TAG_OBJECT, {"verify": VERIFY_RUN}),
             "multiple": notice(TAG, COMMIT, TAG_OBJECT, {"verify": VERIFY_RUN, "package": PACKAGE_RUN}),
+            "older": notice(OLDER_TAG, OTHER_COMMIT, OTHER_TAG_OBJECT, {"verify": OLDER_RUN}),
             "newer": notice(NEWER_TAG, OTHER_COMMIT, OTHER_TAG_OBJECT, {"verify": NEWER_RUN}),
             "same_commit": notice(NEWER_TAG, COMMIT, OTHER_TAG_OBJECT, {"verify": NEWER_RUN}),
             "untrusted": notice(TAG, COMMIT, TAG_OBJECT, {"verify": VERIFY_RUN}),
@@ -113,7 +116,8 @@ class WatchCompany(unittest.TestCase):
 
     def set_remote(self, latest=TAG, exact_sha=COMMIT, newer_pending=False, exact_object=TAG_OBJECT, latest_sha=COMMIT):
         git = self.company / "git"
-        pending = f"printf '%s\\t%s\\n' '{OTHER_COMMIT}' 'refs/tags/{NEWER_TAG}'" if newer_pending else ':'
+        pending = (f"printf '%s\\t%s\\n' '{OTHER_TAG_OBJECT}' 'refs/tags/{NEWER_TAG}' "
+                   f"'{OTHER_COMMIT}' 'refs/tags/{NEWER_TAG}^{{}}'") if newer_pending else ':'
         # A peeled annotated tag and a higher prerelease check both ordering and the exact commit.
         git.write_text(f"""#!/bin/sh
 set -eu
@@ -124,6 +128,8 @@ if [ "$6" = 'v*' ]; then
   {pending}
   printf '%s\\t%s\\n' '{TAG_OBJECT}' 'refs/tags/{latest}'
   printf '%s\\t%s\\n' '{latest_sha}' 'refs/tags/{latest}^{{}}' '{OTHER_COMMIT}' 'refs/tags/v8.0.0-beta.1'
+elif [ "$6" = 'refs/tags/{NEWER_TAG}' ] && [ "$6" != 'refs/tags/{latest}' ]; then
+  {pending}
 else
   printf '%s\\t%s\\n' '{exact_object}' 'refs/tags/{latest}'
   printf '%s\\t%s\\n' '{exact_sha}' 'refs/tags/{latest}^{{}}'

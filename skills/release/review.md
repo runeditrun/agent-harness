@@ -15,8 +15,9 @@ python3 -I "$watch" . --review-state
 ```
 
 Compare `delivery` and `disposition` by `tool:owner/name:tag` against the original wake, review notes and
-what actually ran. Delivery includes displaced reviews from `passes/release-pending.json`. A missing
-decision stays open. A null `retry_at` means final. A time means a hold, even when it has passed.
+what actually ran. Delivery includes displaced reviews from `passes/release-pending.json`. The optional
+`reopened` section lists undecided reviews verified at the watched fork. A missing decision stays open.
+A null `retry_at` means final. A time means a hold, even when it has passed.
 A conflict blocks that release on both commits. Other tools, newer releases and unrelated due holds can proceed.
 
 ## Different commits at one publisher and tag
@@ -48,12 +49,14 @@ python3 -I "$watch" . --reopen-misattributed tool fork/tool v1.2.0 \
 
 Both commands require fresh verification at the watched publisher, including the signed notice, proof
 runs and final tag check. They preserve both records in `passes/release-dispute-<digest>.json` before
-removing just the disputed decision. The archive grants no authority. Neither command transfers a
-decision, installs a release or settles the review.
+removing just the disputed decision. For a fork, the watcher also saves the tool, watched publisher, tag and verified commit in
+`passes/release-reopened.json`. This leaves the original delivery and any newer checkpoint in place.
+The archive grants no authority. Neither command transfers a decision, installs a release or settles the review.
 
-After interruption, rerun `--review-state` in a fresh process. If the exact dispute remains, retry the
-same command with writers still stopped. A changed file after a legacy repair can block replay to protect
-a fresh identical finish. If the decision is absent, continue with intake. If evidence is missing,
+After interruption, rerun `--review-state` in a fresh process. The decision stays in force until the last
+file replacement, even if the fork proof was saved. If the exact dispute remains, retry the same command
+with writers still stopped. A changed file can block replay to protect a fresh identical finish. If the
+decision is absent, look for the exact delivery or `reopened` entry and continue with intake. If evidence is missing,
 changed or ambiguous, or verification fails, leave the records alone and investigate. Never edit the
 checkpoint, change publishers or move a tag to make a command succeed.
 
@@ -62,18 +65,23 @@ python3 -I "$watch" . --review-state
 python3 -I "$watch" . --daily-intake
 ```
 
-Review the exact release again. Only after deciding, use the ordinary hold or finish command with the
-four reviewed fields. For example, after a final decision on the restored delivery above, run
+Intake verifies the tag and proof again. Look for the exact `review-only` line, even below a newer release.
+Check what actually ran. Do not downgrade. Only after deciding, use the ordinary hold or finish command
+with the four reviewed fields. A saved reopen lets you record that exact decision offline, subject to the
+watch baseline. For example, after a final decision on the reopened **fork** above, run
 
 ```sh
-python3 -I "$watch" . --finish-release tool publisher/tool v1.2.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+python3 -I "$watch" . --finish-release tool fork/tool v1.2.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 python3 -I "$watch" . --review-state
 ```
 
-Resume normal watching. An already delivered release needs no second wake. A publisher without a
-delivery needs its own verification. A delivery displaced before upgrade cannot be reconstructed.
+Resume normal watching. A pending review needs no second wake. A hold or finish takes precedence over
+the saved proof. A delivery lost before upgrade cannot be reconstructed. If an older pack already removed
+a fork finish without saving the review, the archive alone cannot restore it. Check the original evidence
+independently and verify the exact watched release online before recording a new decision.
 
 **Undo.** Keep the archive. With all writers stopped and no intervening updates, restore the pre-repair
 set together and check `--review-state` again. Otherwise preserve later work and reconcile manually.
-Restoring review files cannot undo an installation. Older packs ignore pending proof and dispute copies.
-Keep release processing stopped on downgrade until a compatible pack can read and reconcile the records.
+Restoring review files cannot undo an installation. Older packs may ignore reopened reviews, pending proof
+or dispute copies. Keep release processing stopped on downgrade until a compatible pack can read and
+reconcile the records.
