@@ -5,6 +5,7 @@ work_since writes it, so nothing from before that session goes: a deletion canno
 import codecs
 from datetime import datetime, timezone
 import errno
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -21,8 +22,8 @@ STAMP = "%Y%m%dT%H%M%SZ"
 # The names agent_pool.py and run-pass.sh give one.
 NAME = re.compile(r"(?:\d{8}T\d{6}Z|setup)-(?:.+-)?(?:claude|codex)\.log")
 PASS_ID = r"(?:manager|specialist)-\d{8}T\d{6}Z"  # run-pass.sh
-REFERENCE = re.compile(rf"(?:work/|{PASS_ID}/)[\w.:@+/-]+")
-NEXT_WORD = re.compile(r" +([\w.:@+/-]+)")
+REFERENCE = re.compile(rf"(?<!\w)(work|record|operations)/|(?<!work/){PASS_ID}/")
+COMPONENT = re.compile(r"[^/]+")
 
 
 def moment(text, form=TIME):
@@ -44,15 +45,14 @@ def look(path):
     return min(times), max(times), repository
 
 
-def note_path(company, path, found):
-    """Keep each work entry needed to open this path, including the ones holding intermediate links.
-    A link can leave the company and come back. Inspect only path metadata along the way,
-    and only return a path whose final location is inside the company."""
-    work, here = company / "work", company
-    parts = list(reversed(path.relative_to(company).parts))
-    links = 0
+def note_path(work, here, name, found):
+    """Follow one entry of a resolved directory. Count all the work needed along the way,
+    including intermediate links. Only inspect metadata on paths leaving and reentering the company."""
+    parts, links = [name], 0
     while parts:
         name = parts.pop()
+        if name == ".":
+            continue
         if name == "..":
             here = here.parent
             continue
@@ -78,43 +78,15 @@ def note_path(company, path, found):
             here = Path("/")
             target = target.relative_to(target.anchor)
         parts.extend(reversed(target.parts))
-    if company in here.parents:
-        return here
+    return here
 
 
-def note_names(text, found, complete=True):
-    for match in re.finditer(r"work/([\w.:@+-]+)", text):
-        if complete or match.end() < len(text):
-            found.add(match[1].rstrip(".:"))
-    found.update(re.findall(rf"(?<=work/){PASS_ID}|{PASS_ID}(?=/)", text))
-
-
-def note_references(company, text, found, complete):
-    """Trace work/name and the shorter pass-id/name. In prose a space may belong to the filename."""
-    for match in REFERENCE.finditer(text):
-        start, end = match.span()
-        if not complete and start >= len(text) - MAX_REFERENCE:
-            break  # The next block will include the whole reference, even if this one ends in a space.
-        base = company if match[0].startswith("work/") else company / "work"
-        # Try the longest spelling first. A shorter prefix may itself be an unrelated link.
-        ends = []
-        while end - start <= MAX_REFERENCE:
-            ends.append(end)
-            word = NEXT_WORD.match(text, end)
-            if not word or REFERENCE.match(word[1]):
-                break
-            end = word.end()
-        for end in reversed(ends):
-            if note_path(company, base / text[start:end].rstrip(".:"), found) is not None:
-                break
-
-
-def note_page(company, path, found):
-    """A linked page may be large. Scan at most its initial size, overlapping reads so a path can span two."""
+def references(path):
+    """Overlap reads so the next block includes the whole path, even if a read ends in a space."""
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as page:
         info = os.fstat(page.fileno())
         if not stat.S_ISREG(info.st_mode):
-            return
+            raise OSError(errno.EINVAL, "Not a regular page", path)
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         remaining, tail = info.st_size, ""
         while remaining > 0:
@@ -123,47 +95,113 @@ def note_page(company, path, found):
                 raise OSError(errno.EIO, "Page shortened while reading", path)
             remaining -= len(block)
             text = tail + decoder.decode(block, final=not remaining)
-            note_names(text, found, complete=not remaining)
-            note_references(company, text, found, complete=not remaining)
-            tail = text[-MAX_REFERENCE:]
+            # Carry the lookbehind too: "network/status" must not turn into "work/status".
+            context = len("work/")
+            for match in REFERENCE.finditer(text, context if tail else 0):
+                if remaining and match.start() >= len(text) - MAX_REFERENCE:
+                    break
+                yield match
+            tail = text[-MAX_REFERENCE - context:]
 
 
 def named(company, *, require_page=False):
-    """Work named by path in either record. A pass id alone, as in a heading, names no folder.
+    """Work needed to open paths in either record. A pass id alone, as in a heading, names no folder.
     For automatic expiry, return None without a top-level markdown page: the record may have moved."""
     company = company.resolve(strict=True)
-    found, seen, has_page = set(), set(), False
-    for record in (company / "record", company / "operations"):
-        # os.walk follows a link at its starting point. Skipping it would give both callers an incomplete list.
+    roots = {name: company / name for name in ("work", "record", "operations")}
+    work, found = roots["work"], set()
+
+    @lru_cache(maxsize=4096)
+    def follow(folder, name):
+        return note_path(work, folder, name, found)
+
+    @lru_cache(maxsize=128)
+    def children(folder):
+        # Match actual filenames, longest first. Spaces and punctuation can belong to the name.
+        # Even a long sentence after a path costs no extra filesystem probes.
+        if folder != company and company not in folder.parents:
+            return None, ()
+        try:
+            names = set(os.listdir(folder))
+        except (FileNotFoundError, NotADirectoryError):
+            return (), ()
+        names.update((".", ".."))
+        return names, sorted(set(map(len, names)), reverse=True)
+
+    def trace_reference(match):
+        # A pass-id/path without the work/ prefix starts in work.
+        folder = roots.get(match[1], work)
+        start = match.end() if match[1] else match.start()
+        for part in COMPONENT.finditer(match.string, start, match.start() + MAX_REFERENCE):
+            raw = part[0]
+            names, lengths = children(folder)
+            if names is None:
+                # A relative path can come back in. Outside, never list the directory.
+                # Check only metadata for the written component, up to 255 characters.
+                raw = raw.partition("\0")[0].partition("\n")[0][:255]
+                lengths = range(len(raw), 0, -1)
+            for length in lengths:
+                if length > len(raw) or raw[length:length + 1].isalnum():
+                    continue
+                name = raw[:length]
+                if names is not None and name not in names:
+                    continue
+                target = follow(folder, name)
+                if names is None and target is None:
+                    continue
+                if target is None or name != part[0]:
+                    return
+                folder = target
+                break
+            else:
+                return
+
+    records = (roots["record"], roots["operations"])
+    pending, visited, seen = [], set(), set()
+    has_page = False
+    for record in records:
         try:
             mode = record.lstat().st_mode
         except FileNotFoundError:
             continue
-        if stat.S_ISLNK(mode):
-            raise OSError(errno.ELOOP, "Cannot scan a linked record", record)
         if not stat.S_ISDIR(mode):
             raise OSError(errno.ENOTDIR, "Cannot scan the record", record)
-        for folder, folders, files in os.walk(record, onerror=fail):
-            folder = Path(folder)
-            folders[:] = [name for name in folders if name != ".git"]
-            for name in folders + files:
-                path = folder / name
-                info = path.lstat()
-                if stat.S_ISLNK(info.st_mode):
-                    note_names(os.readlink(path), found)
-                    path = note_path(company, path, found)
-                    if path is None:
-                        continue
-                    info = path.lstat()
-                if not stat.S_ISREG(info.st_mode):
+        pending.append(record)
+
+    while pending:
+        folder = pending.pop()
+        if folder in visited:
+            continue
+        visited.add(folder)
+        for name in os.listdir(folder):
+            if name == ".git":
+                continue
+            entry = folder / name
+            path, info = entry, entry.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                path = follow(folder, name)
+                if path is None or company not in path.parents:
+                    # Skip outside attachments. Losing a Markdown page makes the record incomplete.
+                    if name.lower().endswith(".md") or (path and path.suffix.lower() == ".md"):
+                        raise OSError(errno.EINVAL, "Cannot scan a linked page", entry)
                     continue
-                if folder == record and name.endswith(".md"):
+                info = path.lstat()
+            if stat.S_ISDIR(info.st_mode):
+                # A record directory alias into work exposes the links inside it too.
+                # Do not walk other linked directories or the whole work tree.
+                if path == entry or work in path.parents:
+                    pending.append(path)
+            elif not stat.S_ISREG(info.st_mode):
+                if name.lower().endswith(".md"):
+                    raise OSError(errno.EINVAL, "Not a regular page", entry)
+            else:
+                if folder in records and name.endswith(".md"):
                     has_page = True
-                # Trace every link, but read even a large page only once through all its names.
                 identity = info.st_dev, info.st_ino
                 if identity not in seen:
                     seen.add(identity)
-                    note_page(company, path, found)
+                    for match in references(path):
+                        trace_reference(match)
     return found if has_page or not require_page else None
 
 

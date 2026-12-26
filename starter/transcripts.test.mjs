@@ -160,9 +160,15 @@ test('a returning manager can still open files the record names through local wo
 });
 
 function checkDryRun(folder, stays, goes) {
- const listed = execFileSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+ const listed = execFileSync('python3', ['-I', clear, folder], { encoding: 'utf8', timeout: 10000 });
  for (const name of stays) assert.ok(listed.includes(`Stays: work/${name}: the record names it`), listed);
  assert.ok(listed.split('\n')[0].endsWith(`: ${goes.join(', ')}.`), listed);
+}
+
+function cannotScan(folder, page) {
+ const dry = spawnSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+ assert.equal(dry.status, 2, dry.stdout + dry.stderr);
+ assert.ok(dry.stderr.includes(`nothing is deleted: ${page} cannot be read`), dry.stderr);
 }
 
 test('a page reached by coming back into the company names work through every local link', async t => {
@@ -176,7 +182,10 @@ test('a page reached by coming back into the company names work through every lo
  await symlink(join(alias, 'work', middle, 'order'), join(work, first, 'receipt'));
  await symlink(`../../../company/work/${last}/note`, join(work, middle, 'order'));
  await writeFile(join(root, 'other'), `work/${outside}/note`);
- await symlink(`${alias}/../other`, join(folder, 'operations/other.md'));
+ const other = join(folder, 'operations/other.md');
+ await symlink(`${alias}/../other`, other);
+ cannotScan(folder, other);
+ await rename(other, join(folder, 'operations/other')); // An outside attachment is never read as a page.
 
  for (const target of ['../../company/orders', join(alias, 'orders')]) {
   await symlink(target, orders);
@@ -185,6 +194,10 @@ test('a page reached by coming back into the company names work through every lo
   checkDryRun(folder, [first, middle, last], [done, outside]);
   await rm(orders);
  }
+ await symlink(join(work, middle, 'note'), join(root, 'receipt'));
+ await symlink(join(work, last, 'note'), join(root, 'receipt copy'));
+ await writeFile(join(folder, 'record/week.md'), `Open work/${first}/../../../receipt copy. More to do.`);
+ checkDryRun(folder, [first, last], [done, middle, outside].sort());
 });
 
 test('short paths and names with spaces keep the linked work without keeping a shorter alias', async t => {
@@ -212,12 +225,10 @@ for (const [linked, plain] of [['record', 'operations'], ['operations', 'record'
   await rename(join(folder, linked), join(folder, 'notes'));
   await symlink('notes', join(folder, linked));
 
-  const dry = spawnSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+  cannotScan(folder, join(folder, linked));
   await session();
-  assert.deepEqual((await readdir(work)).sort(), [evidence, done], dry.stdout);
+  assert.deepEqual((await readdir(work)).sort(), [evidence, done]);
   await assert.rejects(readFile(log), { code: 'ENOENT' });
-  assert.equal(dry.status, 2, dry.stderr);
-  assert.ok(dry.stderr.includes(`nothing is deleted: ${join(folder, linked)} cannot be read`), dry.stderr);
 
   await rm(join(folder, linked));
   await rename(join(folder, 'notes'), join(folder, linked));
@@ -239,6 +250,60 @@ test('only a local linked page can serve as the sole markdown page for expiry', 
 
  await writeFile(join(folder, 'orders'), `work/${evidence}/note`);
  await symlink('../orders', join(folder, 'operations/orders.md'));
+ await session();
+ assert.deepEqual((await readdir(work)).sort(), [evidence, done]);
+ await rm(join(folder, 'record/week.md'));
+ await session();
+ assert.deepEqual(await readdir(work), [evidence]);
+});
+
+test('a linked page names the whole filename, even across reads and amid path-like prose', async t => {
+ const { folder, work, own, session } = await company(t);
+ const pass = await own('manager', 40), short = await own('specialist', 41), pdf = await own('manager', 42);
+ const detail = await own('specialist', 43);
+ const order = 'order (1).pdf', receipt = "order #5, [paid] & Jo's 50%!.txt";
+ for (const [name, target] of [['order', short], [order, pdf], [receipt, detail]]) {
+  await symlink(`../${target}/note`, join(work, pass, name));
+  await lutimes(join(work, pass, name), ago(40), ago(40));
+ }
+ await utimes(join(work, pass), ago(40), ago(40));
+ await writeFile(join(work, 'status'), 'unused');
+ // Put the middle of network/status right at the start of the overlap.
+ await writeFile(join(folder, 'record/numbers'), 'net'.padStart(65536 - 4096) + 'work/status'.padEnd(5000));
+ await writeFile(join(folder, 'orders'), `Open \`work/${pass}/order (`.padStart(65536) +
+  `1).pdf\`.\n` + 'network/status is up and work/missing has no receipt yet.\n'.repeat(10000) +
+  `See ${pass}/${receipt} today.`);
+ await symlink('../orders', join(folder, 'operations/orders.md'));
+ checkDryRun(folder, [pass, pdf, detail], [short, 'status']);
+ assert.equal(await session(`work/${pass}/${order}`, `work/${pass}/${receipt}`), `${pdf}\n${detail}\n`);
+ assert.deepEqual((await readdir(work)).sort(), [pass, pdf, detail, 'status'].sort());
+});
+
+test('a directory linked into the record still opens the evidence linked inside it', async t => {
+ const { folder, work, own, session } = await company(t);
+ const pass = await own('manager', 40), evidence = await own('manager', 41), done = await own('specialist', 42);
+ await writeFile(join(folder, 'record/week.md'), 'See orders/latest.');
+ await symlink(`../work/${pass}`, join(folder, 'record/orders'));
+ await symlink(`../${evidence}/note`, join(work, pass, 'latest'));
+ for (const path of [join(work, pass, 'latest'), join(work, pass)]) await lutimes(path, ago(40), ago(40));
+ checkDryRun(folder, [pass, evidence], [done]);
+ assert.equal(await session('record/orders/latest'), evidence + '\n');
+ assert.deepEqual((await readdir(work)).sort(), [pass, evidence].sort());
+});
+
+test('an outside operations page blocks work cleanup even with an ordinary record page', async t => {
+ const { root, folder, work, own, session } = await company(t);
+ const evidence = await own('manager', 40), done = await own('specialist', 41);
+ const page = join(folder, 'operations/orders.md');
+ await writeFile(join(folder, 'record/week.md'), 'This week.');
+ await writeFile(join(root, 'orders.md'), `See work/${evidence}/note.`);
+ await symlink('../../orders.md', page);
+ cannotScan(folder, page);
+ assert.equal(await session(`work/${evidence}/note`), evidence + '\n');
+ assert.deepEqual((await readdir(work)).sort(), [evidence, done]);
+ await rm(page);
+ await rename(join(root, 'orders.md'), page);
+ checkDryRun(folder, [evidence], [done]);
  await session();
  assert.deepEqual(await readdir(work), [evidence]);
 });
