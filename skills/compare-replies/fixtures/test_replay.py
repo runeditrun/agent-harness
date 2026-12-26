@@ -25,7 +25,8 @@ if items and os.environ.get("MISSING"):
     answer["verdicts"].pop()
 if not items and os.environ.get("WOULD"):
     answer["would"] = os.environ["WOULD"]
-print(json.dumps({"type": "system", "subtype": "init", "tools": json.loads(os.environ.get("TOOLS", "[]")), "mcp_servers": []}))
+tools = json.loads(os.environ.get("TOOLS", "[]")) if os.environ.get("TOOLS_ON", "") in given else []
+print(json.dumps({"type": "system", "subtype": "init", "tools": tools, "mcp_servers": []}))
 print(json.dumps({"type": "result", "result": json.dumps(answer), "usage": {"input_tokens": 10, "output_tokens": 5}, "total_cost_usd": 0.01}))
 """
 
@@ -500,6 +501,116 @@ class OneReplay(unittest.TestCase):
         run = self.check_incomplete(0, [], "totals")
         self.assertNotIn("Nothing left", run.stdout)
         self.assertFalse((self.company / "seen").exists())
+
+    def test_changed_list_shows_the_gap_until_explicit_selection(self):
+        listed = self.company / "active.txt"
+        write = ("write", "--customers", "active.txt")
+        listed.write_text("m0@studio.example")
+        first = self.run_step(*write)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(self.state()["chosen"], ["m0"])
+        self.assertEqual(self.state()["runs"][-1]["exclusions"], 2)
+        listed.write_text("m0@studio.example m1@studio.example m2@studio.example")
+        self.server.calls.clear()
+        later = self.run_step(*write)
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertIn("Saved sample", later.stdout)
+        self.assertIn("2 eligible, 0 selected, 2 outside the sample", later.stdout)
+        self.assertIn("Eligible turns listed as left out before this run: 2", later.stdout)
+        self.assertIn("Selection gap", later.stderr)
+        self.assertIn("--customers FILE --sample N", later.stdout)
+        self.assertFalse(any(name != "read" or "message_id" in args for name, args in self.server.calls))
+        self.assertEqual(self.state()["chosen"], ["m0"])
+        self.assertEqual(self.state()["runs"][-1]["sessions"], 0)
+
+        one = self.run_step(*write, "--sample", "1", WOULD="hold")
+        self.assertEqual(one.returncode, 0, one.stderr)
+        self.assertIn("2 eligible, 1 selected, 1 outside the sample", one.stdout)
+        self.assertEqual(self.state()["runs"][-1]["left_out_outside_sample"], 1)
+        self.assertEqual(self.state()["chosen"], ["m2"])
+        self.assertEqual(self.server.kept["m2"]["propose"]["would"], "hold")
+        self.assertEqual(self.server.kept["m1"]["propose"]["would"], "left_out")
+        self.assertNotIn("held for approval", one.stderr)
+        rest = self.run_step(*write, "--all")
+        self.assertEqual(rest.returncode, 0, rest.stderr)
+        self.assertEqual(self.server.kept["m1"]["propose"]["would"], "reply")
+        self.assertEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], ["m2", "m1"])
+        self.assertEqual(self.state()["chosen"], ["m2"])
+        self.assertEqual([r["done"] for r in self.state()["runs"]], [1, 0, 1, 1])
+
+    def test_return_does_not_refill_a_bounded_or_empty_sample(self):
+        self.assertEqual(self.run_step("write", "--sample", "0").returncode, 2)
+        self.assertFalse(self.server.calls)
+        self.assertEqual(self.run_step("write", "--sample", "1").returncode, 0)
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertIn("2 eligible, 0 selected, 2 outside the sample", later.stdout)
+        self.assertEqual(self.state()["chosen"], ["m1"])
+        self.assertEqual(self.run_step("write", "--all").returncode, 0)
+        self.assertEqual(self.run_step("write", "--sample", "1").returncode, 0)
+        self.server.questions["m3"] = QUESTIONS["m0"] | {"message_id": "m3"}
+        later = self.run_step("write")
+        self.assertIn("1 eligible, 0 selected, 1 outside the sample", later.stdout)
+        self.assertEqual(self.state()["chosen"], [])
+        self.assertNotIn("m3", self.server.kept)
+
+    def check_interrupted_write(self, workers):
+        listed = self.company / "active.txt"
+        listed.write_text("m0@studio.example m1@studio.example")
+        self.server.replies["propose", "m2"] = (200, held)
+        write = ("write", "--customers", "active.txt")
+        run = self.run_step(*write, "--parallel", workers, TOOLS='["Bash"]', TOOLS_ON="Refund me")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("exclusion save held for approval", run.stderr)
+        self.assertIn("given tools", run.stderr)
+        self.assertIn("1 answers recorded", run.stdout)
+        self.assertIn("1 selected turns without a confirmed save", run.stdout)
+        self.assertIn("30 tokens", run.stdout)
+        self.assertNotIn("All 3 messages", run.stdout)
+        self.assertEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], ["m2", "m0"])
+        self.assertEqual(self.state()["chosen"], ["m0", "m1"])
+        saved = self.state()["runs"][-1]
+        self.assertEqual((saved["done"], saved["sessions"], saved["unconfirmed_exclusions"]), (1, 2, 1))
+        for private in ("REAL-", "Refund me", "studio.example", "Mine", "Bash"):
+            self.assertNotIn(private, run.stdout + run.stderr + json.dumps(self.state()))
+
+        # The held exclusion leaves the window. A fresh process cannot infer its outcome.
+        del self.server.questions["m2"]
+        self.server.questions["m3"] = QUESTIONS["m0"] | {"message_id": "m3"}
+        listed.write_text("@studio.example")
+        self.server.calls.clear()
+        later = self.run_step(*write)
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertIn("2 eligible, 1 selected, 1 outside the sample", later.stdout)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1"])
+        self.assertIn("earlier", later.stdout)
+        for result in (run, later):
+            self.assertIn("Do not repeat", result.stdout)
+            self.assertNotIn("--sample", result.stdout + result.stderr)
+            self.assertNotIn("--all", result.stdout + result.stderr)
+
+    def test_tools_after_a_save_and_held_exclusion(self):
+        self.check_interrupted_write("1")
+
+    def test_tools_alongside_a_save_and_held_exclusion(self):
+        self.check_interrupted_write("2")
+
+    def test_tools_stop_queued_work_without_losing_the_selection(self):
+        run = self.run_step("write", "--parallel", "1", TOOLS='["Bash"]', TOOLS_ON="Refund me")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("Worker jobs never started: 1 of 3", run.stdout)
+        self.assertIn("2 selected turns without a confirmed save", run.stdout)
+        self.assertEqual(self.state()["chosen"], list(QUESTIONS))
+        self.assertEqual(self.state()["runs"][-1]["sessions"], 2)
+        self.assertEqual(list(self.server.kept), ["m0"])
+
+    def test_tools_in_one_comparison_batch_preserve_the_other_batch(self):
+        for n in range(3, 10):
+            self.server.questions[f"m{n}"] = QUESTIONS["m0"] | {"message_id": f"m{n}"}
+        self.prepare_compare()
+        run = self.check_incomplete(1, ["m9"], "given tools", TOOLS='["Bash"]', TOOLS_ON="Refund me")
+        self.assertIn("30 tokens", run.stdout)
+        self.assertIn("8 selected turns without a confirmed save", run.stdout)
 
     def test_only_the_listed_customers_are_answered_and_a_corrected_list_takes_one_back_in(self):
         would = lambda: {key: value["propose"]["would"] for key, value in self.server.kept.items()}

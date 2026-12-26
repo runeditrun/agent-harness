@@ -10,11 +10,12 @@ cannot have seen the real answer or anything later. Then it records the answer w
 `compare` sets each recorded answer beside the real one in another such session and records the verdict with
 happytohelp.switch_on.compare. Neither sends, drafts or changes anything a customer or a colleague would see.
 Receipts identify incoming turns only. Check earlier holds and uncertain saves in HappyToHelp before another run.
-Words stay in HappyToHelp and in the model sessions: this command
-keeps only message ids and what it used, in work/replay/. Each run ends with what it used of your plan.
-Exit: 0 done, 1 stopped or something could not be recorded, 2 a usage error.
+Write resumes the saved sample IDs. Changing the customer list does not select more IDs. --sample N replaces
+the selection and --all covers the current eligible listing. Only sample IDs and run totals stay in work/replay/.
+Exit: 0 selected work complete (there may be more outside the sample), 1 stopped or incomplete, 2 a usage error.
 """
 import argparse, concurrent.futures, datetime, importlib.util, json, os, re, shlex, subprocess, sys, tempfile, threading, time, uuid
+from itertools import islice
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +77,10 @@ class Held(Exception):
 
 
 class NoAccess(Exception):
+    pass
+
+
+class ToolsEnabled(Exception):
     pass
 
 
@@ -216,10 +221,10 @@ class Model:
                 command += ['--effort', self.options.effort] if self.options.effort else []
             done = subprocess.run(command, input=given, cwd=empty, capture_output=True, text=True, timeout=600,
                                   env={**os.environ, 'CLAUDE_CODE_DISABLE_AUTO_MEMORY': '1'})
-        answer = done.stdout if self.options.writer else self.read(done)
         with self.lock:
             self.used['sessions'] += 1
             self.used['seconds'] += time.monotonic() - began
+        answer = done.stdout if self.options.writer else self.read(done)
         start, end = answer.find('{'), answer.rfind('}')
         if done.returncode or start < 0:
             raise RuntimeError(' '.join((answer or done.stderr or 'no answer').split())[:300])
@@ -227,13 +232,15 @@ class Model:
 
     def read(self, done):
         answer = ''
+        tools = False
         for line in done.stdout.splitlines():
             try:
                 event = json.loads(line)
             except ValueError:
                 continue
             if event.get('type') == 'system' and event.get('subtype') == 'init' and (event.get('tools') or event.get('mcp_servers')):
-                stop('the session was given tools, so it could have read the real answer. Nothing was recorded from it.')
+                # The session already ran. Count its usage but never return its answer.
+                tools = True
             if event.get('type') == 'rate_limit_event':
                 windows = (event.get('rate_limit_info') or {}).get('unifiedWindows') or {}
                 with self.lock:
@@ -248,6 +255,8 @@ class Model:
                     self.used['tokens_in'] += sum(usage.get(key) or 0 for key in ('input_tokens', 'cache_creation_input_tokens', 'cache_read_input_tokens'))
                     self.used['tokens_out'] += usage.get('output_tokens') or 0
                     self.used['usd_at_api_prices'] += event.get('total_cost_usd') or 0
+        if tools:
+            raise ToolsEnabled
         return answer
 
 
@@ -271,26 +280,34 @@ def pages(door, view, days, *more, issues):
 
 
 def in_parallel(options, items, work):
-    """Runs work over items, and stops asking once three in a row have failed: a plan at its limit fails every time."""
+    """Stop starting work on a tool-enabled session or three failures in a row. Collect every job already started."""
     done, failed, row, began = 0, [], 0, time.monotonic()
+    unstarted = len(items)
     with concurrent.futures.ThreadPoolExecutor(options.parallel) as pool:
-        waiting = {pool.submit(work, item): item for item in items}
-        for job in concurrent.futures.as_completed(waiting):
-            if job.cancelled():
-                continue
-            try:
-                count, problem = job.result()
-            except Exception:
-                count, problem = 0, 'could not confirm the work'
-            done += count  # A batch can have both confirmed saves and a failure.
-            row = row + 1 if problem else 0
-            if problem:
-                failed.append(problem)
-                if row == 3:
-                    for other in waiting:
-                        other.cancel()
-            if (done + len(failed)) % 25 == 0:
-                print(f'  {done} done, {len(failed)} failed, {(time.monotonic() - began) / 60:.1f} minutes', flush=True)
+        jobs = (pool.submit(work, item) for item in items)
+        waiting = set(islice(jobs, options.parallel))
+        while waiting:
+            ready, waiting = concurrent.futures.wait(waiting, return_when=concurrent.futures.FIRST_COMPLETED)
+            unstarted -= len(ready)
+            for job in ready:
+                try:
+                    count, problem = job.result()
+                except ToolsEnabled:
+                    jobs.close()
+                    count, problem = 0, 'the session was given tools, so it could have read the real answer. Nothing was recorded from it.'
+                except Exception:
+                    count, problem = 0, 'could not confirm the work'
+                done += count  # A batch can have both confirmed saves and a failure.
+                row = row + 1 if problem else 0
+                if problem:
+                    failed.append(problem)
+                    if row == 3:
+                        jobs.close()
+                if (done + len(failed)) % 25 == 0:
+                    print(f'  {done} done, {len(failed)} failed, {(time.monotonic() - began) / 60:.1f} minutes', flush=True)
+            waiting.update(islice(jobs, len(ready)))
+    if unstarted:
+        print(f'Worker jobs never started: {unstarted} of {len(items)}.')
     return done, failed, time.monotonic() - began
 
 
@@ -316,7 +333,7 @@ def matching_context(turn, context):
             and all(messages[-1].get(key, turn['message_id']) == turn['message_id'] for key in ('id', 'message_id')))
 
 
-def only_customers(options, door, rows, looked_at, issues):
+def only_customers(options, door, rows, looked_at, issues, counts):
     """Leaves out, on the owner's page too, whoever is not in the list of today's customers. HappyToHelp cannot know who still pays."""
     try:
         given = Path(options.customers).read_text(encoding='utf-8-sig').lower()
@@ -336,11 +353,13 @@ def only_customers(options, door, rows, looked_at, issues):
     before = pages(door, 'left_out', options.days, PEOPLE, issues=issues)[0]
     # Also what was written before the owner gave the list.
     written = pages(door, 'looked', options.days, PEOPLE, issues=issues)[0] if looked_at else []
-    out, wanted = [], []
+    out, wanted, returning = [], [], set()
     for view, row in distinct_turns(issues, not_looked=rows, looked=written, left_out=before):
         if known(row):
             if view != 'looked':
                 wanted.append(row)
+            if view == 'left_out':
+                returning.add(row['message_id'])
         elif view != 'left_out':
             out.append(row)
 
@@ -349,20 +368,51 @@ def only_customers(options, door, rows, looked_at, issues):
         return record(door, 'happytohelp.switch_on.propose', row, fields, 'exclusion save')
     done, failed, _ = in_parallel(options, out, leave) if out else (0, [], 0)
     issues.extend(failed)
+    counts.update(exclusions=done, unconfirmed_exclusions=len(out) - done)
     unknown = sum(not (row.get('requester') or {}).get('email') for row in wanted)
     excluded = '1 message is left out' if done == 1 else f'{done} messages are left out'
     print(f"{excluded} by confirmed saves this run. Unconfirmed exclusions: {len(out) - done}. "
           f"Previously listed as left out: {len(before)} rows. Checked {len(listed)} addresses in {options.customers}."
           + (f' {unknown} messages have no address and stay in.' if unknown else ''), flush=True)
-    return sorted(wanted, key=lambda row: row['created_at'])
+    return sorted(wanted, key=lambda row: row['created_at']), returning
 
 
-def write(options, door, model, kept):
+def select_turns(options, rows, returning, kept, counts):
+    """A saved sample fixes the IDs, even when none of them are eligible now."""
+    if options.all:
+        scope, todo = 'All eligible turns', rows
+    else:
+        chosen = kept.get('chosen')
+        if chosen is None or options.sample is not None:
+            # Evenly over the days, so that quiet and bad weeks count as they came.
+            size = min(options.sample or 40, len(rows))
+            chosen = kept['chosen'] = [rows[int((i + 0.5) * len(rows) / size)]['message_id'] for i in range(size)]
+            scope = 'New sample'
+        else:
+            scope = 'Saved sample'
+        scope += f' of {len(chosen)}'
+        by_id = {turn['message_id']: turn for turn in rows}
+        todo = [by_id[one] for one in dict.fromkeys(chosen) if one in by_id]
+
+    counts.update(eligible=len(rows), selected=len(todo))
+    outside = '' if options.all else f', {len(rows) - len(todo)} outside the sample'
+    print(f'{scope}. Current listing for {options.days} days: {len(rows)} eligible, {len(todo)} selected{outside}.')
+    if options.customers:
+        missed = len(returning.difference(turn['message_id'] for turn in todo))
+        counts.update(eligible_left_out=len(returning), left_out_outside_sample=missed)
+        print(f'Eligible turns listed as left out before this run: {len(returning)}. Selected from those: {len(returning) - missed}.')
+        if missed:
+            print(f'Selection gap: the sample skips {missed} of the eligible turns still listed as left out.', file=sys.stderr)
+    return todo
+
+
+def write(options, door, model, kept, counts):
     issues = []
+    returning = set()
     try:
         rows, report = pages(door, 'not_looked', options.days, *[PEOPLE] if options.customers else [], issues=issues)
         if options.customers:
-            rows = only_customers(options, door, rows, report['totals']['looked_at'], issues)
+            rows, returning = only_customers(options, door, rows, report['totals']['looked_at'], issues, counts)
     except Exception as error:
         print('0 answers recorded (confirmed this run).')
         return issues + [failure('write page read', error)], 0, 0, {}
@@ -374,20 +424,14 @@ def write(options, door, model, kept):
     else:
         rows = [row for _, row in distinct_turns(issues, not_looked=rows)]
         if isinstance(report.get('totals'), dict) and not report['totals'].get('left_out'):
-            print('HappyToHelp does not know who still pays. Use --customers FILE to limit the selection to current customers.')
-    by_id = {turn['message_id']: turn for turn in rows}
-    chosen = kept.get('chosen') if not options.all else None
-    if not options.all and (not chosen or options.sample):
-        # Evenly over the days, so that quiet and bad weeks count as they came.
-        size = min(options.sample or 40, len(rows))
-        chosen = kept['chosen'] = [rows[int((i + 0.5) * len(rows) / size)]['message_id'] for i in range(size)]
-    todo = rows if options.all else [by_id[one] for one in dict.fromkeys(chosen) if one in by_id]
+            print('HappyToHelp does not know who still pays. No customer list was supplied.')
+    todo = select_turns(options, rows, returning, kept, counts)
     if not todo:
         print('0 answers recorded (confirmed this run). No selected turns in the current listing.')
         return issues, 0, 0, report
     rules = Path(options.rules).read_text() if options.rules else ''
     system = WRITER + ('\nThe owner\'s own rules, which come before everything else:\n' + rules if rules else '')
-    print(f'{len(todo)} of {len(rows)} messages not looked at yet, from the last {options.days} days, {options.parallel} at a time.', flush=True)
+    print(f'Writing up to {options.parallel} at a time.', flush=True)
 
     def one(turn):
         try:
@@ -466,7 +510,7 @@ def failure(action, error):
     return action + ' outcome uncertain'
 
 
-def compare(options, door, model, _kept):
+def compare(options, door, model, counts):
     issues = []
     try:
         rows, report = pages(door, 'to_compare', options.days, issues=issues)
@@ -474,6 +518,7 @@ def compare(options, door, model, _kept):
         print('0 verdicts recorded (confirmed this run).')
         return [failure('comparison page read', error) + ', no saves attempted'], 0, 0, {}
     turns = list(comparison_turns(rows, issues))
+    counts['selected'] = len(turns)
     totals = report.get('totals') if isinstance(report.get('totals'), dict) else {}
     total, looked, pending = (totals.get(key) for key in ('turns', 'looked_at', 'to_compare'))
     print(f'Comparison uses the rows returned by to_compare for {options.days} days, independent of the write sample.')
@@ -503,6 +548,8 @@ def compare(options, door, model, _kept):
             return 0, failure('context read', error)
         try:
             verdicts = model.ask(JUDGE, {'items': items})['verdicts']
+        except ToolsEnabled:
+            raise
         except (Exception, SystemExit):
             return 0, 'could not get a judgment'
         if not isinstance(verdicts, list):
@@ -531,8 +578,8 @@ def main():
     parser.add_argument('step', choices=('write', 'compare'))
     parser.add_argument('--days', type=int, default=90, choices=range(1, 91), metavar='1-90')
     size = parser.add_mutually_exclusive_group()
-    size.add_argument('--sample', type=int, help='write only, how many messages, spread evenly over the days (40 the first time)')
-    size.add_argument('--all', action='store_true', help='write all remaining messages')
+    size.add_argument('--sample', type=int, metavar='N', help='write only, replace the saved selection with up to N eligible turns spread over the days (default: resume the saved IDs, or choose 40 the first time)')
+    size.add_argument('--all', action='store_true', help='write every currently eligible turn without replacing the saved sample')
     parser.add_argument('--customers', help="a file with the addresses of today's customers, such as the active subscriptions exported from billing; messages from anybody else are left out")
     parser.add_argument('--rules', help='a file with rules the owner gave you, never what you learned from the old answers')
     parser.add_argument('--parallel', type=int, default=4)
@@ -540,16 +587,28 @@ def main():
     parser.add_argument('--effort')
     parser.add_argument('--writer', help='another command for the sessions: it gets the task on standard input and prints JSON. It must have no tools')
     options = parser.parse_args()
+    if options.sample is not None and options.sample < 1:
+        parser.error('--sample must be positive')
+    if options.parallel < 1:
+        parser.error('--parallel must be positive')
     folder = Path('work/replay')
     folder.mkdir(parents=True, exist_ok=True)
     state = folder / 'state.json'
     kept = json.loads(state.read_text()) if state.exists() else {}
     door = Door(legacy=options.step == 'write')
     model = Model(options)
-    failed, done, seconds, report = {'write': write, 'compare': compare}[options.step](options, door, model, kept)
-    used = {'step': options.step, 'done': done, 'minutes': round(seconds / 60, 1), **{key: round(value, 2) for key, value in model.used.items()},
+    counts = {}
+    if options.step == 'write':
+        failed, done, seconds, report = write(options, door, model, kept, counts)
+    else:
+        failed, done, seconds, report = compare(options, door, model, counts)
+    used = {'step': options.step, 'done': done, **counts, 'issues': len(failed),
+            'minutes': round(seconds / 60, 1), **{key: round(value, 2) for key, value in model.used.items()},
             'plan': {name: round(100 * (last - first), 1) for name, (first, last, _) in model.plan.items()}}
-    kept.setdefault('runs', []).append(used)
+    # Older runs recorded usage but cannot tell us whether any save was held or uncertain.
+    runs = kept.setdefault('runs', [])
+    earlier_gaps = any(run.get('issues') != 0 for run in runs)
+    runs.append(used)
     state.write_text(json.dumps(kept, indent=1))
     if options.writer and used['sessions']:
         print(f"Used: {used['minutes']} minutes. Token usage and cost unavailable for --writer.")
@@ -557,10 +616,12 @@ def main():
         cost = (f"Used: {used['minutes']} minutes, {used['tokens_in'] + used['tokens_out']:,} tokens, {used['usd_at_api_prices']:.2f} USD at API prices"
                 + ''.join(f', {share:g} points of your {name.replace("_", "-")} limit' for name, share in used['plan'].items()))
         totals = report.get('totals') if isinstance(report.get('totals'), dict) else {}
-        total, excluded = totals.get('turns'), totals.get('left_out', 0)
+        total, excluded = totals.get('turns'), totals.get('left_out', None if options.customers else 0)
+        returning = counts.get('eligible_left_out', 0)
         if (options.step == 'write' and done and not failed and type(total) is int
-                and type(excluded) is int and 0 <= excluded <= total - done):
-            everything = total - excluded
+                and type(excluded) is int and returning <= excluded <= total
+                and total - excluded + returning >= counts['eligible']):
+            everything = total - excluded + returning
             scale = everything / done
             cost += f". All {everything} messages would take about {scale:.1f} times this" + ''.join(f', {share * scale:.0f} points of the {name.replace("_", "-")} limit' for name, share in used['plan'].items() if share)
         print(cost + ". Anything else you run on the same plan at the same time is in those points.")
@@ -570,7 +631,13 @@ def main():
     page = report.get('page_url')
     if isinstance(page, str) and re.fullmatch(r'https?://[a-zA-Z0-9.-]+(:[0-9]+)?(/[^\s?#]*)?', page):
         print(f"The owner's page: {page}")
-    print('A changed listing cannot settle an earlier save. Check its status in HappyToHelp before another run.')
+    print('A changed listing cannot settle an earlier save. Check HappyToHelp before another run. Do not repeat unresolved saves.')
+    if earlier_gaps:
+        print('Earlier runs reported issues or lack issue counts. Check approvals and what actually ran, even for turns no longer listed.')
+    elif not failed and options.step == 'write' and counts['selected'] < counts['eligible']:
+        selection = 'write --customers FILE' if options.customers else 'write'
+        print(f'Once earlier outcomes are settled and the budget allows, {selection} --sample N selects up to N eligible turns afresh. '
+              'Keep the same filters and rules. Use --all only for the whole eligible listing.')
     if failed:
         step = 'Comparison' if options.step == 'compare' else 'Write'
         print(f'{step} coverage incomplete or inconsistent. Check HappyToHelp without repeating the save.', file=sys.stderr)
