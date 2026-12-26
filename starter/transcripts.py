@@ -81,18 +81,11 @@ def note_path(company, path, found):
     return here
 
 
-def records(company):
-    for name in ("record", "operations"):
-        root = company / name
-        if not root.is_symlink() and root.is_dir():
-            yield root
-
-
 def note_names(text, found, complete=True):
     for match in re.finditer(r"work/([\w.:@+-]+)", text):
         if complete or match.end() < len(text):
             found.add(match[1].rstrip(".:"))
-    found.update(name for pair in re.findall(rf"work/({PASS_ID})|({PASS_ID})/", text) for name in pair)
+    found.update(re.findall(rf"(?<=work/){PASS_ID}|{PASS_ID}(?=/)", text))
 
 
 def note_page(company, path, found):
@@ -113,27 +106,34 @@ def note_page(company, path, found):
             for match in re.finditer(r"work/[\w.:@+/-]+", text):
                 if remaining and match.end() == len(text):
                     continue  # A partial path could name a different alias.
-                reference = match[0]
-                if len(reference) <= MAX_REFERENCE:
-                    note_path(company, company / reference.rstrip(".:"), found)
+                if len(match[0]) <= MAX_REFERENCE:
+                    note_path(company, company / match[0].rstrip(".:"), found)
             tail = text[-MAX_REFERENCE:]
 
 
-def named(company):
-    """Every entry of work/ that the company's record names by its path. A pass id alone, as in a heading, names no folder."""
-    found = set()
-    for record in records(company):
+def named(company, *, require_page=False):
+    """Work named by path in either record. A pass id alone, as in a heading, names no folder.
+    For automatic expiry, return None without a top-level markdown page: the record may have moved."""
+    found, has_page = set(), False
+    for record in (company / "record", company / "operations"):
+        # os.walk follows a link at its starting point. Skipping it would give both callers an incomplete list.
+        if record.is_symlink():
+            raise OSError(errno.ELOOP, "Cannot scan a linked record", record)
+        if not record.is_dir():
+            continue
         for folder, folders, files in os.walk(record, onerror=fail):
+            folder = Path(folder)
             folders[:] = [name for name in folders if name != ".git"]
             for name in folders + files:
-                path = Path(folder) / name
-                target = path
+                path = folder / name
                 if path.is_symlink():
                     note_names(os.readlink(path), found)
-                    target = note_path(company, path, found)
-                if target is not None and path.is_file():
-                    note_page(company, target, found)
-    return found
+                    path = note_path(company, path, found)
+                if path is not None and path.is_file():
+                    note_page(company, path, found)
+                    if folder == record and name.endswith(".md"):
+                        has_page = True
+    return found if has_page or not require_page else None
 
 
 def clear(passes):
@@ -197,9 +197,8 @@ def clear_work(passes, since, before, unfinished):
                 goes.append(entry)
         except (OSError, ValueError):
             pass
-    # A record that is missing or empty names nothing, but may only have been moved away.
-    if goes and any(page.is_file() for record in records(company) for page in record.glob("*.md")):
-        keep = named(company)
+    keep = named(company, require_page=True) if goes else None
+    if keep is not None:
         for entry in goes:
             if entry.name not in keep:
                 shutil.rmtree(entry.path, ignore_errors=True)

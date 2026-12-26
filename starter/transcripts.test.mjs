@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { lutimes, mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { lutimes, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ago = days => new Date(Date.now() - days * 86_400_000), at = days => ago(days).toISOString().slice(0, 19) + 'Z';
+const agent = fileURLToPath(new URL('agent_pool.py', import.meta.url));
+const clear = fileURLToPath(new URL('../skills/clear-customer-text/clear.py', import.meta.url));
 
 test('a company’s first session deletes nothing old, a later one only transcripts and their sessions’ own folders from since then and past the owner’s number of days', async t => {
  const folder = await mkdtemp(join(tmpdir(), 'transcripts-')), passes = join(folder, 'passes'), rule = join(passes, 'transcripts.json');
@@ -16,7 +18,7 @@ test('a company’s first session deletes nothing old, a later one only transcri
  await writeFile(join(folder, 'starter.json'), JSON.stringify({ folder, agent: { kind: 'claude', bin: join(folder, 'claude') }, env: {} }));
  const old = async (name, days) => { await writeFile(join(passes, name), 'x'); await utimes(join(passes, name), ago(days), ago(days)); };
  let count = 0;
- const session = () => execFileSync('python3', ['-I', fileURLToPath(new URL('agent_pool.py', import.meta.url)), join(folder, 'starter.json'), join(passes, `new-${count++}`), '--setup'], { input: '' });
+ const session = () => execFileSync('python3', ['-I', agent, join(folder, 'starter.json'), join(passes, `new-${count++}`), '--setup'], { input: '' });
  const left = async () => (await readdir(passes)).filter(name => /^(2026|setup)/.test(name)).sort();
  const all = ['20260101T000000Z-claude.log', '20260301T000000Z-codex.log', '20260302T000000Z-claude.log', '20260401T000000Z-claude.log', 'setup-one-claude.log'];
  for (const [i, days] of [60, 40, 40, 20, 40].entries()) await old(all[i], days);
@@ -87,12 +89,13 @@ test('a company’s first session deletes nothing old, a later one only transcri
  assert.deepEqual(await readdir(join(folder, 'elsewhere')), ['kept']);
 });
 
-test('a returning manager can still open files the record names through local work links', async t => {
+async function company(t) {
  const root = await mkdtemp(join(tmpdir(), 'record-links-')), folder = join(root, 'company');
  t.after(() => rm(root, { recursive: true, force: true }));
- const passes = join(folder, 'passes'), work = join(folder, 'work'), record = join(folder, 'record'), operations = join(folder, 'operations');
- for (const path of [passes, join(work, 'evidence'), record, operations]) await mkdir(path, { recursive: true });
+ const passes = join(folder, 'passes'), work = join(folder, 'work'), settings = join(folder, 'starter.json');
+ for (const name of ['passes', 'work', 'pack', 'record', 'operations']) await mkdir(join(folder, name), { recursive: true });
  await writeFile(join(passes, 'transcripts.json'), JSON.stringify({ keep_days: 30, since: at(60), work_since: at(60) }));
+ await writeFile(settings, JSON.stringify({ folder, agent: { kind: 'claude', bin: '/bin/cat' }, env: {} }));
  const own = async (seat, days, text) => {
   const name = seat + '-' + at(days).replace(/[-:]/g, ''), path = join(work, name);
   await mkdir(path);
@@ -100,6 +103,22 @@ test('a returning manager can still open files the record names through local wo
   for (const part of [join(path, 'note'), path]) await utimes(part, ago(days), ago(days));
   return name;
  };
+ let count = 0;
+ const session = async (...paths) => {
+  const prefix = join(passes, `return-${count++}`);
+  const run = spawnSync('python3', ['-I', agent, settings, prefix, '--', '/bin/cat', ...paths],
+   { cwd: folder, env: { HOME: folder, PATH: process.env.PATH, RER_SESSION_MODE: 'manager' }, input: '', timeout: 10_000 });
+  const log = await readFile(prefix + '-claude.log', 'utf8');
+  assert.equal(run.status, 0, log + 'Left in work: ' + (await readdir(work)).join(', '));
+  return log;
+ };
+ return { root, folder, work, own, session };
+}
+
+test('a returning manager can still open files the record names through local work links', async t => {
+ const { root, folder, work, own, session } = await company(t);
+ const record = join(folder, 'record'), operations = join(folder, 'operations');
+ await mkdir(join(work, 'evidence'));
  const summary = await own('manager', 40), detail = await own('specialist', 41), receipt = await own('manager', 42);
  const done = await own('manager', 43), other = await own('specialist', 44);
  await symlink(`../${summary}/note`, join(work, 'evidence/summary'));
@@ -136,14 +155,49 @@ test('a returning manager can still open files the record names through local wo
  const expected = `${summary}\n${detail}\n${receipt}\n${plan}\n${invoice}\n${draft}\n`;
  assert.equal((await Promise.all(paths.map(path => readFile(join(folder, path), 'utf8')))).join(''), expected);
 
- const settings = join(folder, 'starter.json'), prefix = join(passes, 'return');
- await writeFile(settings, JSON.stringify({ folder, agent: { kind: 'claude', bin: '/bin/cat' }, env: {} }));
- const agent = fileURLToPath(new URL('agent_pool.py', import.meta.url));
- const session = spawnSync('python3', ['-I', agent, settings, prefix, '--', '/bin/cat', ...paths],
-  { cwd: folder, env: { HOME: folder, PATH: process.env.PATH, RER_SESSION_MODE: 'manager' }, input: '', timeout: 10_000 });
- const log = await readFile(prefix + '-claude.log', 'utf8');
- const left = (await readdir(work)).sort();
- assert.equal(session.status, 0, log + 'Left in work: ' + left.join(', '));
- assert.equal(log, expected);
- assert.deepEqual(left, ['current', 'evidence', summary, detail, receipt, plan, invoice, draft, index].sort());
+ assert.equal(await session(...paths), expected);
+ assert.deepEqual((await readdir(work)).sort(), ['current', 'evidence', summary, detail, receipt, plan, invoice, draft, index].sort());
+});
+
+for (const [linked, plain] of [['record', 'operations'], ['operations', 'record']]) {
+ test(`work stays while ${linked} is a directory link, even with a page in ${plain}`, async t => {
+  const { folder, work, own, session } = await company(t);
+  const evidence = await own('manager', 40), done = await own('specialist', 41);
+  const log = join(folder, 'passes/setup-old-claude.log');
+  await writeFile(log, 'Old transcript');
+  await utimes(log, ago(40), ago(40));
+  await writeFile(join(folder, plain, 'week.md'), 'This week');
+  await writeFile(join(folder, linked, 'orders.md'), `See work/${evidence}/note.`);
+  await rename(join(folder, linked), join(folder, 'notes'));
+  await symlink('notes', join(folder, linked));
+
+  const dry = spawnSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+  await session();
+  assert.deepEqual((await readdir(work)).sort(), [evidence, done], dry.stdout);
+  await assert.rejects(readFile(log), { code: 'ENOENT' });
+  assert.equal(dry.status, 2, dry.stderr);
+  assert.ok(dry.stderr.includes(`nothing is deleted: ${join(folder, linked)} cannot be read`), dry.stderr);
+
+  await rm(join(folder, linked));
+  await rename(join(folder, 'notes'), join(folder, linked));
+  const listed = execFileSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+  assert.ok(listed.includes(`Stays: work/${evidence}: the record names it`), listed);
+  assert.ok(listed.split('\n')[0].endsWith(`: ${done}.`), listed);
+  assert.equal(await session(`work/${evidence}/note`), evidence + '\n');
+  assert.deepEqual(await readdir(work), [evidence]);
+ });
+}
+
+test('only a local linked page can serve as the sole markdown page for expiry', async t => {
+ const { root, folder, work, own, session } = await company(t);
+ const evidence = await own('manager', 40), done = await own('specialist', 41);
+ await writeFile(join(root, 'outside'), `work/${done}/note`);
+ await symlink('../../outside', join(folder, 'record/week.md'));
+ await session();
+ assert.deepEqual((await readdir(work)).sort(), [evidence, done]);
+
+ await writeFile(join(folder, 'orders'), `work/${evidence}/note`);
+ await symlink('../orders', join(folder, 'operations/orders.md'));
+ await session();
+ assert.deepEqual(await readdir(work), [evidence]);
 });
