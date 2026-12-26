@@ -186,6 +186,12 @@ $(head -c 12000 "$record/company.md" 2>/dev/null || echo 'not written yet')"
   export RER_AGENT_PAGE="$here/../../roles/customer-messages.md"
   mode=messages
 fi
+# Each attempt starts with the same prompt. Only its fingerprint travels in the environment.
+unset RER_OWNER_SEEN
+if [ "$trigger" = --wake ] || [ "$trigger" = --messages ]; then
+  RER_OWNER_SEEN=$(python3 -I -B "$here/owner_update.py" --initial <<< "$open_now")
+  export RER_OWNER_SEEN
+fi
 attempt=(/bin/bash "$here/run-agent.sh" "$company" "$record" "$pass_id")
 status=0
 if [ -n "$starter_settings" ]; then
