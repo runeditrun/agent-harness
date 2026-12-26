@@ -1,4 +1,4 @@
-"""A replay in one sitting against a small HappyToHelp door on this computer, with a stand-in for the model session."""
+"""Replay across CLI invocations against a small HappyToHelp door on this computer, with a stand-in for the model session."""
 import http.server
 import json
 import os
@@ -19,15 +19,26 @@ SESSION = """#!%s
 import json, os, sys
 given = sys.stdin.read()
 open(os.environ["SEEN"], "a").write(json.dumps({"given": given, "folder": os.listdir("."), "args": sys.argv[1:], "memory": os.environ.get("CLAUDE_CODE_DISABLE_AUTO_MEMORY")}) + "\\n")
-items = json.loads(given).get("items")
+plain = sys.argv[1:] == ["plain"]
+items = json.loads(given.splitlines()[-1] if plain else given).get("items")
 answer = {"verdicts": [{"n": item["n"], "verdict": "wrong", "why": "It says something else."} for item in items]} if items else {"would": "reply", "reply": "Mine", "action": "", "needs": ""}
 if items and os.environ.get("MISSING"):
     answer["verdicts"].pop()
 if not items and os.environ.get("WOULD"):
     answer["would"] = os.environ["WOULD"]
+if plain:
+    print(json.dumps(answer))
+    sys.exit()
 tools = json.loads(os.environ.get("TOOLS", "[]")) if os.environ.get("TOOLS_ON", "") in given else []
-print(json.dumps({"type": "system", "subtype": "init", "tools": tools, "mcp_servers": []}))
-print(json.dumps({"type": "result", "result": json.dumps(answer), "usage": {"input_tokens": 10, "output_tokens": 5}, "total_cost_usd": 0.01}))
+if "BEFORE" in os.environ:
+    print(os.environ["BEFORE"])
+print(json.dumps({"type": "system", "subtype": "init", "tools": tools, "mcp_servers": json.loads(os.environ.get("MCP", "[]"))}))
+metrics = {"usage": {"input_tokens": 10, "output_tokens": 5}, "total_cost_usd": 0.01}
+if "METRICS" in os.environ and os.environ.get("METRICS_ON", "") in given:
+    metrics = json.loads(os.environ["METRICS"])
+print(json.dumps({"type": "result", "result": json.dumps(answer), **metrics}))
+if "AFTER" in os.environ:
+    print(os.environ["AFTER"])
 """
 
 
@@ -554,6 +565,104 @@ class OneReplay(unittest.TestCase):
         self.assertEqual(self.state()["chosen"], [])
         self.assertNotIn("m3", self.server.kept)
 
+    def check_no_expansion(self, run):
+        self.assertNotRegex(run.stdout + run.stderr, r"--(?:sample|all)\b|\b[0-9]+[.][0-9]+ (?:times|x)\b")
+
+    def test_rules_checked_before_exclusions_and_sample_changes(self):
+        (self.company / "active").write_text("m0@studio.example")
+        write = ("write", "--customers", "active", "--rules", "rules")
+        rules = self.company / "rules"
+        for contents in (None, b"REAL-private\xff", b"REAL-private\0"):
+            if contents:
+                rules.write_bytes(contents)
+            run = self.run_step(*write)
+            self.assertEqual(run.returncode, 2)
+            self.assertNotRegex(run.stderr + run.stdout, "Traceback|REAL-")
+            self.assertFalse(self.server.calls)
+            self.assertFalse((self.company / "seen").exists())
+            self.assertFalse((self.company / "work/replay/state.json").exists())
+
+        rules.write_text("REAL-rule")
+        run = self.run_step(*write)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("REAL-rule", " ".join(json.loads((self.company / "seen").read_text())["args"]))
+        saved = self.state()
+        self.assertEqual((saved["chosen"], saved["runs"][0]["exclusions"]), (["m0"], 2))
+        self.assertNotIn("REAL-rule", run.stdout + run.stderr + json.dumps(saved))
+        self.server.calls.clear()
+        rules.unlink()
+        self.assertEqual(self.run_step(*write, "--sample", "1").returncode, 2)
+        self.assertEqual(self.state(), saved)
+        self.assertFalse(self.server.calls)
+
+    def test_interruption_between_save_and_receipt_keeps_the_bounded_sample(self):
+        checkpoints = []
+
+        def at_save(reply):
+            checkpoints.append(self.state())
+            return reply
+
+        self.server.persisted.add(("propose", "m1"))
+        self.server.replies["propose", "m1"] = (200, at_save)
+        first = self.run_step("write", "--sample", "1")
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertRegex(first.stdout, r"\b3[.]0\b")
+        self.assertIn("--sample", first.stdout)
+        self.assertIn("--all", first.stdout)
+        [checkpoint] = checkpoints
+        self.assertEqual(checkpoint["chosen"], ["m1"])
+        self.assertTrue(checkpoint["runs"][0]["interrupted"])
+        self.assertNotIn("done", checkpoint["runs"][0])
+        self.assertNotIn("interrupted", self.state()["runs"][0])
+
+        # Restore exactly what was on disk when the service had saved but had not replied.
+        (self.company / "work/replay/state.json").write_text(json.dumps(checkpoint))
+        self.server.calls.clear()
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([name for name, _ in self.server.calls], ["read"])
+        self.assertEqual(self.state()["chosen"], ["m1"])
+        self.assertEqual(self.state()["runs"][0], checkpoint["runs"][0])
+        self.assertIn("#1", later.stdout)
+        self.check_no_expansion(later)
+
+    def test_plain_writer_and_missing_usage_never_imply_free_sessions(self):
+        for step, *args in (("write", "--sample", "1"), ("compare",)):
+            run = self.run_step(step, *args, "--writer", "claude plain")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            saved = self.state()["runs"][-1]
+            self.assertEqual((saved["step"], saved["done"], saved["sessions"]), (step, 1, 1))
+            self.assertIsNone(saved["usd_at_api_prices"])
+            self.assertIsNone(saved["tokens_in"])
+            self.assertIsNone(saved["tokens_out"])
+            self.assertFalse(saved["usage_complete"])
+            self.assertNotIn("USD", run.stdout)
+            self.check_no_expansion(run)
+        self.assertEqual(self.server.kept["m1"]["compare"]["verdict"], "wrong")
+        later = self.run_step("write", "--sample", "1")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertTrue(self.state()["runs"][-1]["usage_complete"])
+        self.check_no_expansion(later)
+
+    def test_partial_usage_preserves_receipts_and_only_reported_amounts(self):
+        bad = {"usage": {"input_tokens": True, "output_tokens": "REAL-private"}, "total_cost_usd": -1}
+        run = self.run_step("write", "--sample", "2", METRICS=json.dumps(bad), METRICS_ON="Thanks")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        saved = self.state()["runs"][0]
+        self.assertEqual((saved["sessions"], saved["done"], saved["issues"]), (2, 2, 0))
+        self.assertEqual((saved["token_sessions"], saved["cost_sessions"]), (1, 1))
+        self.assertEqual((saved["tokens_in"], saved["tokens_out"], saved["usd_at_api_prices"]), (10, 5, 0.01))
+        self.assertFalse(saved["usage_complete"])
+        self.assertNotIn("REAL-", run.stdout + run.stderr + json.dumps(self.state()))
+        self.check_no_expansion(run)
+        self.assertEqual(set(self.server.kept), {"m0", "m2"})
+        self.server.calls.clear()
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([name for name, _ in self.server.calls], ["read"])
+        self.assertEqual(self.state()["runs"][0], saved)
+        self.check_no_expansion(later)
+
     def check_interrupted_write(self, workers):
         listed = self.company / "active.txt"
         listed.write_text("m0@studio.example m1@studio.example")
@@ -561,16 +670,16 @@ class OneReplay(unittest.TestCase):
         write = ("write", "--customers", "active.txt")
         run = self.run_step(*write, "--parallel", workers, TOOLS='["Bash"]', TOOLS_ON="Refund me")
         self.assertEqual(run.returncode, 1)
-        self.assertIn("exclusion save held for approval", run.stderr)
-        self.assertIn("given tools", run.stderr)
-        self.assertIn("1 answers recorded", run.stdout)
-        self.assertIn("1 selected turns without a confirmed save", run.stdout)
-        self.assertIn("30 tokens", run.stdout)
-        self.assertNotIn("All 3 messages", run.stdout)
+        self.assertTrue(run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertRegex(run.stdout, r"\b30\b")
         self.assertEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], ["m2", "m0"])
         self.assertEqual(self.state()["chosen"], ["m0", "m1"])
         saved = self.state()["runs"][-1]
-        self.assertEqual((saved["done"], saved["sessions"], saved["unconfirmed_exclusions"]), (1, 2, 1))
+        self.assertEqual((saved["done"], saved["sessions"], saved["unconfirmed"]), (1, 2, 1))
+        self.assertEqual((saved["exclusions_held"], saved["unconfirmed_exclusions"], saved["tools_enabled"]), (1, 1, 1))
+        self.assertEqual((saved["issues"], saved["tokens_in"], saved["tokens_out"]), (2, 20, 10))
+        self.assertEqual((saved["saves_attempted"], saved["exclusions_attempted"]), (1, 1))
         for private in ("REAL-", "Refund me", "studio.example", "Mine", "Bash"):
             self.assertNotIn(private, run.stdout + run.stderr + json.dumps(self.state()))
 
@@ -581,13 +690,14 @@ class OneReplay(unittest.TestCase):
         self.server.calls.clear()
         later = self.run_step(*write)
         self.assertEqual(later.returncode, 0, later.stderr)
-        self.assertIn("2 eligible, 1 selected, 1 outside the sample", later.stdout)
+        first, current = self.state()["runs"]
+        self.assertEqual(first, saved)
+        self.assertEqual((current["eligible"], current["selected"], current["done"]), (2, 1, 1))
         self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1"])
-        self.assertIn("earlier", later.stdout)
+        self.assertIn("#1", later.stdout)
         for result in (run, later):
-            self.assertIn("Do not repeat", result.stdout)
-            self.assertNotIn("--sample", result.stdout + result.stderr)
-            self.assertNotIn("--all", result.stdout + result.stderr)
+            self.assertIn("HappyToHelp", result.stdout)
+            self.check_no_expansion(result)
 
     def test_tools_after_a_save_and_held_exclusion(self):
         self.check_interrupted_write("1")
@@ -596,21 +706,63 @@ class OneReplay(unittest.TestCase):
         self.check_interrupted_write("2")
 
     def test_tools_stop_queued_work_without_losing_the_selection(self):
-        run = self.run_step("write", "--parallel", "1", TOOLS='["Bash"]', TOOLS_ON="Refund me")
+        run = self.run_step("write", "--parallel", "1", TOOLS='["Bash"]', TOOLS_ON="Refund me", AFTER="null")
         self.assertEqual(run.returncode, 1)
-        self.assertIn("Worker jobs never started: 1 of 3", run.stdout)
-        self.assertIn("2 selected turns without a confirmed save", run.stdout)
         self.assertEqual(self.state()["chosen"], list(QUESTIONS))
-        self.assertEqual(self.state()["runs"][-1]["sessions"], 2)
+        saved = self.state()["runs"][0]
+        self.assertEqual((saved["tools_enabled"], saved["unstarted_turns"], saved["unconfirmed"]), (1, 1, 2))
+        self.assertEqual((saved["sessions"], saved["done"], saved["usd_at_api_prices"]), (2, 1, 0.02))
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "read" and "message_id" in a], ["m0", "m1"])
         self.assertEqual(list(self.server.kept), ["m0"])
+        self.server.calls.clear()
+        self.server.questions["m3"] = QUESTIONS["m1"] | {"message_id": "m3"}
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertCountEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1", "m2"])
+        self.assertEqual(self.state()["runs"][0], saved)
+        self.assertEqual(self.state()["chosen"], list(QUESTIONS))
+        self.check_no_expansion(later)
 
     def test_tools_in_one_comparison_batch_preserve_the_other_batch(self):
         for n in range(3, 10):
             self.server.questions[f"m{n}"] = QUESTIONS["m0"] | {"message_id": f"m{n}"}
         self.prepare_compare()
-        run = self.check_incomplete(1, ["m9"], "given tools", TOOLS='["Bash"]', TOOLS_ON="Refund me")
-        self.assertIn("30 tokens", run.stdout)
-        self.assertIn("8 selected turns without a confirmed save", run.stdout)
+        noise = 'null\n{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":[null]}}'
+        run = self.run_step("compare", TOOLS='["Bash"]', TOOLS_ON="Refund me", BEFORE=noise, AFTER="null")
+        self.assertEqual(run.returncode, 1)
+        self.assertTrue(run.stderr)
+        self.assertNotIn("REAL-", run.stdout + run.stderr + json.dumps(self.state()))
+        self.check_no_expansion(run)
+        self.assertEqual([args["message_id"] for name, args in self.server.calls if name == "compare"], ["m9"])
+        saved = self.state()["runs"][0]
+        self.assertEqual((saved["done"], saved["saves_attempted"], saved["issues"]), (1, 1, 1))
+        self.assertEqual((saved["sessions"], saved["tools_enabled"], saved["unconfirmed"]), (2, 1, 8))
+        self.assertEqual((saved["tokens_in"], saved["tokens_out"]), (20, 10))
+        self.assertRegex(run.stdout, r"\b30\b")
+        self.assertEqual(self.server.kept["m9"]["compare"]["verdict"], "wrong")
+
+    def test_mcp_with_malformed_usage_stops_before_the_next_batch(self):
+        for n in range(3, 10):
+            self.server.questions[f"m{n}"] = QUESTIONS["m0"] | {"message_id": f"m{n}"}
+        self.prepare_compare()
+        run = self.run_step("compare", "--parallel", "1", MCP='["REAL-mcp"]',
+                            METRICS='{"usage":["REAL-bad"],"total_cost_usd":NaN}', AFTER="null")
+        self.assertEqual(run.returncode, 1)
+        self.assertFalse(any(name == "compare" or args.get("message_id") == "m9" for name, args in self.server.calls))
+        saved = self.state()["runs"][0]
+        self.assertEqual((saved["sessions"], saved["tools_enabled"], saved["unstarted_turns"]), (1, 1, 1))
+        self.assertEqual(saved["saves_attempted"], 0)
+        self.assertEqual((saved["selected"], saved["done"], saved["unconfirmed"]), (9, 0, 9))
+        self.assertIsNone(saved["usd_at_api_prices"])
+        self.assertNotIn("REAL-", run.stdout + run.stderr + json.dumps(self.state()))
+        self.server.calls.clear()
+        later = self.run_step("compare", "--parallel", "1")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual(self.state()["runs"][0], saved)
+        self.assertEqual(self.state()["runs"][1]["done"], 9)
+        self.assertCountEqual([a["message_id"] for n, a in self.server.calls if n == "compare"],
+                              [mid for mid in self.server.questions if mid != "m2"])
+        self.assertIn("#1", later.stdout)
 
     def test_only_the_listed_customers_are_answered_and_a_corrected_list_takes_one_back_in(self):
         would = lambda: {key: value["propose"]["would"] for key, value in self.server.kept.items()}

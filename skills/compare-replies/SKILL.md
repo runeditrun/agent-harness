@@ -23,9 +23,11 @@ the company folder:
 2. `compare` then sets each beside the real answer in another such session and records `well`, `different` or `wrong`, with one
    sentence for the owner. What you would have left to the owner is not judged. HappyToHelp marks by itself every answer that
    says something about money that the real one does not, whatever the verdict is.
-3. Tell the owner what each step used and show them Reports, Before you switch on. A successful `write` can estimate
-   the cost of the whole set when it has usage figures and reliable totals. `compare` reads all turns waiting for
-   comparison, regardless of the write sample. Report any gaps alongside the counts.
+3. Tell the owner what each step used and show them Reports, Before you switch on. `compare` reads all turns waiting
+   for comparison, regardless of the write sample. Report any gaps alongside the counts. Token and API price figures
+   cover only sessions that reported them. Missing figures, including those for `--writer`, leave the total unknown.
+   Replay withholds advice to expand and estimates for the whole set when this or an earlier run has unresolved
+   issues or incomplete usage. A cost estimate also needs reliable listing totals.
 
 **What counts.** Each run counts a save only when HappyToHelp returns `recorded.id` and `recorded.message_id`
 matching the original conversation and incoming message. `write` reports exclusions separately from answers.
@@ -35,9 +37,14 @@ These receipts identify the turn. They cannot prove the exact answer pair, deliv
 **Before another run**, check earlier gaps in HappyToHelp, even if the list has changed or emptied. Leave a held
 call for approval and check what actually ran after the decision. Respect a refusal. For a lost, missing or
 mismatched receipt, check the original turn without repeating the save. If you cannot establish the outcome,
-leave it open and stop before any run that might repeat it. Replay keeps sample IDs and run totals only.
-It cannot reconcile earlier approvals or prevent a new run picking up the same turn with a new idempotency key.
-A turn disappearing from the list does not confirm its save.
+leave it open and stop before any run that might repeat it. Replay keeps sample IDs and run totals only in
+`work/replay/state.json`. Its warning cannot reconcile approvals or prevent a new invocation picking up the same
+turn with a new idempotency key. A turn disappearing from the list does not confirm its save.
+
+Before starting sessions or saving exclusions, replay saves the selection and marks the run unfinished. If that
+mark remains, even the number of completed saves is unknown. Otherwise check the run's attempted and confirmed
+saves, holds, refusals and uncertain outcomes, with exclusions counted separately. Unconfirmed turns include
+those never started. One comparison session can cover eight turns and save only some of them.
 
 **Returning to a sample.** Plain `write` keeps the same IDs, even an empty selection. It reports how many turns
 are eligible in today's listing, how many it selected and how many fall outside the sample. Exit 0 applies to
@@ -70,7 +77,8 @@ is wrong; say so where you see it. `before` is what the customer had already bee
 - **Do not write or correct these answers yourself.** You can read the tickets, so you may know how they ended. An answer that
   is recorded again is marked on the page.
 - **Rules the owner gives you now** (refund days, what may be promised) go in a file: `--rules FILE`. Never put there what you
-  learned from the old answers: that would show the sessions what came later.
+  learned from the old answers: that would show the sessions what came later. `write` reads the file as UTF-8
+  before any calls. If it cannot read the rules it exits 2 and leaves the sample and exclusions alone.
 - **Which model.** `--model` takes the one that will answer customers later; without it, `claude`'s usual one. `--parallel` is 4.
 - **Another agent than Claude Code**: `--writer 'COMMAND'` gets the task on standard input and prints the JSON. It must have no tools:
   a session that can open files or call the door is not blind, and the command cannot check that for you.
