@@ -113,7 +113,11 @@ class OneReplay(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         access = json.dumps({"access_token": "t", "resource": f"http://127.0.0.1:{self.server.server_port}/mcp"})
-        for name, text in (("rer", f"#!/bin/sh\necho '{access}'\n"), ("claude", SESSION % sys.executable)):
+        rer = f"""#!/bin/sh
+case "$*" in *conversations.draft*) test -z "$DENY_DRAFT" || exit 1;; esac
+echo '{access}'
+"""
+        for name, text in (("rer", rer), ("claude", SESSION % sys.executable)):
             (tools / name).write_text(text)
             (tools / name).chmod(0o755)
         self.env = {"PATH": f"{tools}:{os.environ.get('PATH', '/usr/bin:/bin')}", "HOME": folder.name, "TMPDIR": folder.name, "SEEN": str(self.company / "seen")}
@@ -148,12 +152,18 @@ class OneReplay(unittest.TestCase):
     def state(self):
         return json.loads((self.company / "work/replay/state.json").read_text())
 
+    def fresh_company(self):
+        # Independent response cases need independent histories as well as a fresh listing.
+        self.company = Path(tempfile.mkdtemp(dir=self.env["HOME"]))
+        self.env["SEEN"] = str(self.company / "seen")
+        self.server.kept.clear()
+
     def prepare_compare(self):
         self.server.kept = {mid: {"propose": {"would": "reply", "reply": "Mine"}} for mid in self.server.questions}
 
-    def check_incomplete(self, confirmed, calls, reason, **env):
+    def check_incomplete(self, confirmed, calls, reason, *options, **env):
         self.server.calls.clear()
-        run = self.run_step("compare", **env)
+        run = self.run_step("compare", *options, **env)
         self.assertEqual(run.returncode, 1, run.stderr)
         self.assertIn(f"{confirmed} verdicts recorded", run.stdout)
         self.assertIn(reason, run.stderr.lower())
@@ -195,6 +205,7 @@ class OneReplay(unittest.TestCase):
             ("bad metadata", lambda r: r | {"result": r["result"] | {"_meta": ["REAL-meta"]}}),
         ]:
             with self.subTest(bad=bad):
+                self.fresh_company()
                 self.prepare_compare()
                 self.server.replies["compare", "m1"] = (200, change)
                 run = self.check_incomplete(1, ["m0", "m1"], "uncertain")
@@ -211,9 +222,11 @@ class OneReplay(unittest.TestCase):
         self.server.replies["compare", "m0"] = (200, lambda r: b'\n\ndata: '.join([json.dumps(r).encode()] * 2))
         self.check_incomplete(0, ["m0"], "uncertain")
         self.server.replies["compare", "m0"] = (200, lambda r: b'{"jsonrpc":"2.0","method":"progress","error":{}}\n\ndata: ' + json.dumps(r).encode())
-        self.check_incomplete(0, ["m0"], "uncertain")
+        self.assertNotIn("compare", self.server.kept["m0"])
+        self.check_incomplete(0, ["m0"], "uncertain", "--reviewed", "2:1")
+        self.assertNotIn("compare", self.server.kept["m0"])
         self.server.replies.clear()
-        run = self.run_step("compare")
+        run = self.run_step("compare", "--reviewed", "2:1", "--reviewed", "3:1")
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(self.state()["runs"][-1]["done"], 2)
 
@@ -245,6 +258,7 @@ class OneReplay(unittest.TestCase):
             (200, rpc(-32000), "uncertain"), (200, rpc("REAL-code"), "uncertain"),
         ]:
             with self.subTest(status=status, change=change):
+                self.fresh_company()
                 self.prepare_compare()
                 self.server.replies["compare", "m0"] = (status, change)
                 run = self.check_incomplete(0, ["m0"], reason)
@@ -257,6 +271,7 @@ class OneReplay(unittest.TestCase):
         for change in [{}, {"isError": False}, {"isError": 1}, {"resultType": "incomplete"},
                        {"structuredContent": {"recorded": {"id": "c1", "message_id": "m1"}}}]:
             with self.subTest(change=change):
+                self.fresh_company()
                 self.prepare_compare()
                 self.server.replies["compare", "m1"] = (200, lambda r: r | {"result": result | change})
                 run = self.check_incomplete(1, ["m0", "m1"], "uncertain" if change else "refused")
@@ -269,6 +284,7 @@ class OneReplay(unittest.TestCase):
             ({"code": "policy_denied"}, "refused"), ("REAL-malformed", "uncertain"),
         ]:
             with self.subTest(problem=problem):
+                self.fresh_company()
                 self.prepare_compare()
                 result = {"isError": True, "content": [{"text": "REAL-details"}], "_meta": {"com.runeditrun/error": problem}}
                 self.server.replies["compare", "m1"] = (200, lambda r: r | {"result": result})
@@ -279,12 +295,13 @@ class OneReplay(unittest.TestCase):
                     self.assertNotIn("uncertain", run.stderr)
 
     def test_uncertain_is_neither_a_receipt_nor_a_refusal(self):
-        self.prepare_compare()
         for status, result in [(200, {}), (200, complete({})), (503, {"isError": True})] + [
             (200, complete({"recorded": receipt})) for receipt in
             [None, {}, [], {"id": "c0"}, {"message_id": "m0"}, {"id": "c0 ", "message_id": "m0"},
              {"id": "c0", "message_id": "M0"}, {"id": 0, "message_id": "m0"}, {"id": "c0", "message_id": 0}]]:
             with self.subTest(status=status, result=result):
+                self.fresh_company()
+                self.prepare_compare()
                 self.server.replies["compare", "m0"] = (status, lambda r: r | {"result": result})
                 run = self.check_incomplete(0, ["m0"], "uncertain")
                 self.assertNotIn("refused", run.stderr.lower())
@@ -380,7 +397,7 @@ class OneReplay(unittest.TestCase):
         for data in [{}, {"recorded": None}, {"recorded": {}}, {"recorded": {"message_id": "m1"}},
                      {"recorded": {"id": "c0", "message_id": "m1"}}, {"recorded": {"id": "c1", "message_id": "m0"}}]:
             with self.subTest(data=data):
-                self.server.kept.clear()
+                self.fresh_company()
                 self.server.replies["propose", "m1"] = (200, lambda r: r | {"result": complete(data)})
                 run = self.check_write("uncertain")
                 self.assertEqual(set(self.server.kept), {"m0", "m2"})
@@ -397,19 +414,19 @@ class OneReplay(unittest.TestCase):
             (200, lambda r: r | {"result": r["result"] | held(r)["result"]}, "uncertain"),
         ]:
             with self.subTest(status=status, reason=reason):
-                self.server.kept.clear()
+                self.fresh_company()
                 self.server.replies["propose", "m1"] = (status, change)
                 run = self.check_write(reason)
                 for other in {"held", "refused", "uncertain"} - {reason.split()[0]}:
                     self.assertNotIn(other, run.stderr)
 
     def test_exclusion_needs_its_own_receipt_and_does_not_stop_independent_work(self):
-        (self.company / "customers.csv").write_text("m0@studio.example")
         uncertain = "outcome uncertain (missing or mismatched receipt)"
         for change, reason in [(held, "held for approval"), (lambda r: r | {"result": complete({})}, uncertain),
                                (lambda r: r | {"result": complete({"recorded": {"id": "c2", "message_id": "m2"}})}, uncertain)]:
             with self.subTest(reason=reason):
-                self.server.kept.clear()
+                self.fresh_company()
+                (self.company / "customers.csv").write_text("m0@studio.example")
                 self.server.replies["propose", "m1"] = (200, change)
                 run = self.check_write("exclusion save " + reason, "--customers", "customers.csv", answers=1)
                 self.assertNotIn("refused", run.stderr)
@@ -594,6 +611,155 @@ class OneReplay(unittest.TestCase):
         self.assertEqual(self.run_step(*write, "--sample", "1").returncode, 2)
         self.assertEqual(self.state(), saved)
         self.assertFalse(self.server.calls)
+
+    def kill_during_save(self, target, *options):
+        received, release = threading.Event(), threading.Event()
+
+        def wait_for_kill(_):
+            received.set()
+            release.wait(30)
+            return None
+
+        self.server.replies[target] = (200, wait_for_kill)
+        with subprocess.Popen([sys.executable, "-I", str(COMMAND), *options], cwd=self.company, env=self.env,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as process:
+            try:
+                self.assertTrue(received.wait(15))
+            finally:
+                process.kill()
+                release.set()
+                del self.server.replies[target]
+            self.assertLess(process.wait(timeout=10), 0)
+        [run] = self.state()["runs"]
+        self.assertTrue(run["interrupted"])
+        self.assertFalse(run["usage_complete"])
+        return run
+
+    def test_killed_proposal_stays_blocked_through_disappearance_and_return(self):
+        first = self.kill_during_save(("propose", "m1"), "write", "--sample", "1")
+        self.assertEqual(first["turns"], [dict(message_id="m1", conversation_id="c1", kind="answer", outcome="in_flight")])
+        self.assertEqual((first["sessions"], first["tokens_in"], first["tokens_out"]), (1, 10, 5))
+        self.assertFalse(self.server.kept)
+        self.server.calls.clear()
+        self.assertEqual(self.run_step("write").returncode, 1)
+        self.assertEqual([n for n, _ in self.server.calls], ["read"])
+        self.assertEqual(self.state()["runs"][-1]["turns"][0]["outcome"], "blocked")
+        del self.server.questions["m1"]
+        self.assertEqual(self.run_step("write").returncode, 0)
+        self.server.questions["m1"] = QUESTIONS["m1"]
+        self.assertEqual(self.run_step("write", "--all").returncode, 1)
+        self.assertCountEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m0", "m2"])
+        self.assertEqual(self.state()["chosen"], ["m1"])
+        self.server.calls.clear()
+        self.assertEqual(self.run_step("write", "--reviewed", "1").returncode, 2)
+        self.assertFalse(self.server.calls)
+        self.server.questions["m1"] = QUESTIONS["m1"] | {"conversation_id": "changed"}
+        self.assertEqual(self.run_step("write", "--reviewed", "1:1").returncode, 1)
+        self.assertFalse(any(n == "propose" for n, _ in self.server.calls))
+        self.server.questions["m1"] = QUESTIONS["m1"]
+        self.assertNotIn("m1", self.server.kept)
+        later = self.run_step("write", "--reviewed", "1:1")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1"])
+        self.assertEqual(self.state()["runs"][0], first)
+        self.check_no_expansion(later)
+
+    def test_killed_comparison_preserves_receipt_and_unattempted_tail(self):
+        self.server.questions["m3"] = QUESTIONS["m0"] | {"message_id": "m3"}
+        self.prepare_compare()
+        first = self.kill_during_save(("compare", "m1"), "compare", "--writer", "claude plain")
+        self.assertEqual([(t["message_id"], t["outcome"]) for t in first["turns"]],
+                         [("m0", "confirmed"), ("m1", "in_flight"), ("m3", "not_attempted")])
+        self.assertEqual(first["sessions"], 1)
+        self.assertIsNone(first["usd_at_api_prices"])
+        self.server.calls.clear()
+        later = self.run_step("compare")
+        self.assertEqual(later.returncode, 1)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "compare"], ["m3"])
+        previous, current = self.state()["runs"]
+        self.assertEqual(previous, first)
+        self.assertEqual((current["selected"], current["done"], current["saves_attempted"]), (2, 1, 1))
+        for private in ("REAL-", "It says something else", "Mine", "Where is it?", "idempotency_key"):
+            self.assertNotIn(private, json.dumps(self.state()) + later.stdout + later.stderr)
+
+    def test_exclusions_retain_individual_decisions_when_the_list_changes(self):
+        for held_mid, refused_mid in [("m1", "m2"), ("m2", "m1")]:
+            with self.subTest(held=held_mid):
+                self.fresh_company()
+                listed = self.company / "active"
+                listed.write_text("m0@studio.example")
+                self.server.replies = {("propose", held_mid): (200, held), ("propose", refused_mid): (403, lambda r: r)}
+                write = ("write", "--all", "--customers", "active")
+                self.assertEqual(self.run_step(*write).returncode, 1)
+                first = self.state()["runs"][0]
+                self.assertEqual({t["message_id"]: (t["kind"], t["outcome"]) for t in first["turns"]},
+                                 {"m0": ("answer", "confirmed"), held_mid: ("exclusion", "held"), refused_mid: ("exclusion", "refused")})
+                self.server.replies.clear()
+                self.server.calls.clear()
+                self.assertEqual(self.run_step(*write).returncode, 1)
+                second = self.state()["runs"][1]
+                self.assertEqual((second["unconfirmed_exclusions"], second["exclusions_attempted"]), (2, 0))
+                listed.write_text("@studio.example")
+                self.assertEqual(self.run_step(*write).returncode, 1)
+                self.assertTrue(all(n == "read" and "message_id" not in a for n, a in self.server.calls))
+                self.assertEqual(self.state()["runs"][0], first)
+                for private in ("REAL-", "studio.example", "Mine", "Where is it?"):
+                    self.assertNotIn(private, json.dumps(self.state()))
+
+    def test_uncertain_save_cannot_be_retried_as_an_exclusion(self):
+        self.server.replies["propose", "m1"] = (200, lambda r: None)
+        self.assertEqual(self.run_step("write", "--sample", "1").returncode, 1)
+        self.assertEqual(self.state()["runs"][0]["turns"][0]["outcome"], "uncertain")
+        self.server.calls.clear()
+        (self.company / "active").write_text("m0@studio.example")
+        self.assertEqual(self.run_step("write", "--customers", "active").returncode, 1)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m2"])
+
+    def test_missing_save_access_leaves_the_selected_turn_safe_to_resume(self):
+        self.assertEqual(self.run_step("write", "--sample", "1", DENY_DRAFT="1").returncode, 1)
+        first = self.state()["runs"][0]
+        self.assertEqual((first["turns"][0]["outcome"], first["saves_attempted"]), ("no_access", 0))
+        self.assertFalse(self.server.kept)
+        self.assertEqual(self.run_step("write").returncode, 0)
+        self.assertEqual([a["message_id"] for n, a in self.server.calls if n == "propose"], ["m1"])
+
+    def test_damaged_save_history_stops_before_calls(self):
+        self.server.replies["propose", "m1"] = (200, held)
+        self.assertEqual(self.run_step("write", "--sample", "1").returncode, 1)
+        self.server.calls.clear()
+        state = self.company / "work/replay/state.json"
+        saved = self.state()
+        for outcome in ("unknown", "not_attempted"):
+            saved["runs"][0]["turns"][0]["outcome"] = outcome
+            state.write_text(json.dumps(saved))
+            self.assertEqual(self.run_step("write").returncode, 1)
+            self.assertEqual(self.state(), saved)
+            self.assertFalse(self.server.calls)
+
+    def test_legacy_interruption_requires_review_without_inventing_receipts(self):
+        state = self.company / "work/replay/state.json"
+        state.parent.mkdir(parents=True)
+        old = dict(step="write", selected=1, planned_exclusions=1, interrupted=True)
+        state.write_text(json.dumps(dict(chosen=["m0"], runs=[old])))
+        self.assertEqual(self.run_step("write").returncode, 1)
+        self.assertEqual(self.run_step("write", "--reviewed", "1:1").returncode, 2)
+        self.assertFalse(self.server.calls)
+        later = self.run_step("write", "--reviewed", "1")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual(list(self.server.kept), ["m0"])
+        self.assertEqual(self.state()["runs"][0], old)
+        self.check_no_expansion(later)
+
+    def test_legacy_usage_gap_alone_does_not_block_clean_work(self):
+        state = self.company / "work/replay/state.json"
+        state.parent.mkdir(parents=True)
+        old = dict(step="write", selected=1, done=1, issues=0, sessions=1, usage_complete=False)
+        state.write_text(json.dumps(dict(chosen=["m0"], runs=[old])))
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual(list(self.server.kept), ["m0"])
+        self.assertEqual(self.state()["runs"][0], old)
+        self.check_no_expansion(later)
 
     def test_interruption_between_save_and_receipt_keeps_the_bounded_sample(self):
         checkpoints = []

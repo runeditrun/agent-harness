@@ -11,7 +11,8 @@ cannot have seen the real answer or anything later. Then it records the answer w
 happytohelp.switch_on.compare. Neither sends, drafts or changes anything a customer or a colleague would see.
 Receipts identify incoming turns only. Check earlier holds and uncertain saves in HappyToHelp before another run.
 Write resumes the saved sample IDs. Changing the customer list does not select more IDs. --sample N replaces
-the selection and --all covers the current eligible listing. Only sample IDs and run totals stay in work/replay/.
+the selection and --all covers the current eligible listing. Local turn IDs and save outcomes stay in work/replay/.
+Replay skips unresolved turns unless explicitly reviewed. A review never establishes approval or a receipt.
 Exit: 0 selected work complete (there may be more outside the sample), 1 stopped or incomplete, 2 a usage error.
 """
 import argparse, concurrent.futures, datetime, importlib.util, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time, uuid
@@ -165,12 +166,14 @@ class Door:
     def no_access(words, code=2):
         raise NoAccess
 
-    def call(self, name, args, *scopes):
+    def call(self, name, args, *scopes, before_post=None):
         try:
             door = self.access(scopes)
         except (Exception, SystemExit) as error:
             raise NoAccess from error
         request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}
+        if before_post:
+            before_post()
         answer = self.how.post(door.address, door.token, request, decode=replay_response)
         result = rpc_result(answer, request['id'])
         meta, data = result.get('_meta', {}), result.get('structuredContent')
@@ -206,8 +209,8 @@ class Door:
 
 class Model:
     """One question, one new session that can read nothing but the question."""
-    def __init__(self, options):
-        self.options, self.lock = options, threading.Lock()
+    def __init__(self, options, progress):
+        self.options, self.progress = options, progress
         self.used = dict(sessions=0, seconds=0.0, token_sessions=0, cost_sessions=0,
                          tokens_in=0, tokens_out=0, usd_at_api_prices=0.0)
         self.plan = {}
@@ -229,10 +232,14 @@ class Model:
             except subprocess.TimeoutExpired as error:
                 # A timed-out session may already have reported tools or usage.
                 done = subprocess.CompletedProcess(command, 1, error.stdout or b'')
-        with self.lock:
+        with self.progress.lock:
             self.used['sessions'] += 1
             self.used['seconds'] += time.monotonic() - began
-        answer = done.stdout.decode() if self.options.writer else self.read(done.stdout)
+            try:
+                answer = done.stdout.decode() if self.options.writer else self.read(done.stdout)
+            finally:
+                # Other sessions may still be running. Keep reported amounts as lower bounds.
+                self.progress.checkpoint(**self.summary(interrupted=True))
         start, end = answer.find('{'), answer.rfind('}')
         if done.returncode or start < 0:
             raise RuntimeError('no usable answer')
@@ -259,11 +266,10 @@ class Model:
         # Count a terminal result once, including discarded sessions. Never choose
         # an answer or add up costs from competing terminal results.
         try:
-            with self.lock:
-                if len(results) == 1:
-                    self.measure(results[0])
-                for info in limits:
-                    self.track_limits(info)
+            if len(results) == 1:
+                self.measure(results[0])
+            for info in limits:
+                self.track_limits(info)
         finally:
             # Even a failure in optional accounting cannot downgrade the stop.
             if tools:
@@ -300,10 +306,10 @@ class Model:
                 if ends == reset:
                     self.plan[name] = (min(first, value), max(last, value), ends)
 
-    def summary(self):
+    def summary(self, *, interrupted=False):
         used = self.used.copy()
         used['seconds'] = round(used['seconds'], 2)
-        used['usage_complete'] = used['sessions'] == used['token_sessions'] == used['cost_sessions']
+        used['usage_complete'] = not interrupted and used['sessions'] == used['token_sessions'] == used['cost_sessions']
         if used['sessions'] and not used['token_sessions']:
             used['tokens_in'] = used['tokens_out'] = None
         if used['sessions'] and not used['cost_sessions']:
@@ -378,17 +384,21 @@ def in_parallel(options, items, work, counts, *, exclusions=False):
     return done, failed, time.monotonic() - began
 
 
-def record(door, name, turn, fields, action):
+def record(door, progress, name, turn, fields, action):
     """Only the receipt for the original incoming turn confirms a save."""
     ids = {'id': turn['conversation_id'], 'message_id': turn['message_id']}
     try:
-        result = door.call(name, {**fields, **ids, 'idempotency_key': str(uuid.uuid4())}, DRAFT)
+        result = door.call(name, {**fields, **ids, 'idempotency_key': str(uuid.uuid4())}, DRAFT,
+                           before_post=lambda: progress.mark(turn, 'in_flight'))
     except Exception as error:
         outcome = {Held: 'held', Refused: 'refused', NoAccess: 'no_access'}.get(type(error), 'uncertain')
+        progress.mark(turn, outcome)
         return 0, SaveIssue(outcome, failure(action, error))
     receipt = result.get('recorded')
     if not isinstance(receipt, dict) or any(receipt.get(key) != value for key, value in ids.items()):
+        progress.mark(turn, 'uncertain')
         return 0, SaveIssue('uncertain', action + ' outcome uncertain (missing or mismatched receipt)')
+    progress.mark(turn, 'confirmed')
     return 1, None
 
 
@@ -439,15 +449,16 @@ def only_customers(options, door, rows, looked_at, issues):
     return wanted, returning, out
 
 
-def exclude(options, door, out, issues, counts):
+def exclude(options, door, progress, out, issues, counts):
     def leave(row):
         fields = {'would': 'left_out', 'action': f"The address is not in the customer list of {datetime.date.today():%-d %B %Y}."}
-        return record(door, 'happytohelp.switch_on.propose', row, fields, 'exclusion save')
+        return record(door, progress, 'happytohelp.switch_on.propose', row, fields, 'exclusion save')
     done, failed, _ = in_parallel(options, out, leave, counts, exclusions=True)
     issues.extend(failed)
-    counts.update(exclusions=done, unconfirmed_exclusions=len(out) - done)
+    unconfirmed = progress.run['planned_exclusions'] - done
+    counts.update(exclusions=done, unconfirmed_exclusions=unconfirmed)
     excluded = '1 message is left out' if done == 1 else f'{done} messages are left out'
-    print(f"{excluded} by confirmed saves this run. Unconfirmed exclusions: {len(out) - done}.", flush=True)
+    print(f"{excluded} by confirmed saves this run. Unconfirmed exclusions: {unconfirmed}.", flush=True)
 
 
 def select_turns(options, rows, returning, kept, counts):
@@ -479,7 +490,7 @@ def select_turns(options, rows, returning, kept, counts):
     return todo
 
 
-def write(options, door, model, kept, counts):
+def write(options, door, model, progress, counts):
     issues = []
     returning, out = set(), []
     try:
@@ -493,19 +504,18 @@ def write(options, door, model, kept, counts):
     except Exception as error:
         print('0 answers recorded (confirmed this run).')
         return issues + [failure('write page read', error)], 0, 0, {}
-    todo = select_turns(options, rows, returning, kept, counts)
+    todo = select_turns(options, rows, returning, progress.kept, counts)
     if todo and out and not shutil.which(options.writer[0] if options.writer else 'claude'):
         stop('cannot find the writer executable, no exclusions or answers saved', 2)
-    if todo or out:
-        checkpoint(kept, options.step, counts, len(out))
+    todo, out = progress.plan(todo, out, issues)
     if options.customers:
-        exclude(options, door, out, issues, counts)
+        exclude(options, door, progress, out, issues, counts)
         try:
             report = door.call('happytohelp.switch_on.read', {'view': 'not_looked', 'days': options.days}, READ)
         except Exception as error:
             issues.append(failure('updated totals read', error))
     if not todo:
-        print('0 answers recorded (confirmed this run). No selected turns in the current listing.')
+        print(f"0 answers recorded (confirmed this run). {counts['selected']} selected turns without a confirmed save.")
         return issues, 0, 0, report
     rules = options.rules
     system = WRITER + ('\nThe owner\'s own rules, which come before everything else:\n' + rules if rules else '')
@@ -526,9 +536,9 @@ def write(options, door, model, kept, counts):
         if not isinstance(said, dict) or said.get('would') not in ('reply', 'hold', 'act', 'none'):
             return 0, 'invalid proposed answer, no save attempted'
         fields = {key: said[key].strip() for key in ('reply', 'action', 'needs') if isinstance(said.get(key), str) and said[key].strip()}
-        return record(door, 'happytohelp.switch_on.propose', turn, {'would': said['would'], **fields}, 'draft save')
+        return record(door, progress, 'happytohelp.switch_on.propose', turn, {'would': said['would'], **fields}, 'draft save')
     done, failed, seconds = in_parallel(options, todo, one, counts)
-    print(f'{done} answers recorded (confirmed this run). {len(todo) - done} selected turns without a confirmed save, including any unattempted. No customer sees them.')
+    print(f"{done} answers recorded (confirmed this run). {counts['selected'] - done} selected turns without a confirmed save, including any unattempted. No customer sees them.")
     return issues + failed, done, seconds, report
 
 
@@ -588,7 +598,7 @@ def failure(action, error):
     return action + ' outcome uncertain'
 
 
-def compare(options, door, model, kept, counts):
+def compare(options, door, model, progress, counts):
     issues = []
     try:
         rows, report = pages(door, 'to_compare', options.days, issues=issues)
@@ -606,8 +616,9 @@ def compare(options, door, model, kept, counts):
         issues.append('missing or inconsistent service totals')
     if 'to_compare' in totals and (type(pending) is not int or pending != len(rows)):
         issues.append('comparison totals disagree with the rows returned')
-    batches = [turns[i:i + 8] for i in range(0, len(turns), 8)]
     print(f'{len(rows)} rows returned, {len(turns)} distinct turns selected.', flush=True)
+    turns, _ = progress.plan(turns, [], issues)
+    batches = [turns[i:i + 8] for i in range(0, len(turns), 8)]
 
     def one(batch):
         try:
@@ -638,17 +649,15 @@ def compare(options, door, model, kept, counts):
             said = matches[0] if len(matches) == 1 else {}
             if said.get('verdict') not in ('well', 'different', 'wrong') or not isinstance(said.get('why'), str) or not said['why'].strip():
                 return confirmed, 'missing, duplicate or invalid verdict'
-            count, problem = record(door, 'happytohelp.switch_on.compare', turn,
+            count, problem = record(door, progress, 'happytohelp.switch_on.compare', turn,
                                     {'verdict': said['verdict'], 'why': said['why']}, 'comparison save')
             if problem:
                 return confirmed, problem
             confirmed += count
         return confirmed, None
 
-    if batches:
-        checkpoint(kept, options.step, counts)
     done, failed, seconds = in_parallel(options, batches, one, counts)
-    print(f'{done} verdicts recorded (confirmed this run). {len(turns) - done} selected turns without a confirmed save, including any unattempted.')
+    print(f"{done} verdicts recorded (confirmed this run). {counts['selected'] - done} selected turns without a confirmed save, including any unattempted.")
     print('Receipts identify the incoming turn only. The exact answer pair, delivery and readiness to send are unverified.')
     return issues + failed, done, seconds, report
 
@@ -662,11 +671,16 @@ def history():
         if not STATE.exists():
             return {'runs': []}
         kept = json.loads(STATE.read_text(encoding='utf-8'), object_pairs_hook=unique_fields)
-        if not isinstance(kept, dict) or not isinstance(kept.setdefault('runs', []), list):
+        if not isinstance(kept, dict) or not isinstance(kept.get('runs'), list):
             raise ValueError
         chosen = kept.get('chosen', [])
         if not isinstance(chosen, list) or not all(isinstance(mid, str) and mid.strip() for mid in chosen):
             raise ValueError
+        for run in kept['runs']:
+            if not isinstance(run, dict):
+                raise ValueError
+            if 'turns' in run:
+                check_turns(run)
         return kept
     except (OSError, ValueError, Uncertain, RecursionError):
         stop('Cannot read replay history safely. Check the saved selection and earlier outcomes before any work.')
@@ -676,7 +690,9 @@ def save_history(kept):
     pending = None
     try:
         with tempfile.NamedTemporaryFile(mode='w', dir=STATE.parent, delete=False) as pending:
-            json.dump(kept, pending, indent=1, allow_nan=False)
+            # The compact encoder keeps per-save checkpoints cheap for larger listings.
+            indent = None if kept['runs'][-1].get('interrupted') else 1
+            pending.write(json.dumps(kept, indent=indent, allow_nan=False))
         os.replace(pending.name, STATE)
     except (OSError, ValueError, RecursionError):
         if pending:
@@ -684,24 +700,113 @@ def save_history(kept):
         stop('Could not save replay history. Check HappyToHelp before proceeding. Do not repeat unresolved saves.')
 
 
-def checkpoint(kept, step, counts, exclusions=0):
-    # A hard interruption must not look like a first run or a completed selection.
-    pending = dict(step=step, selected=counts['selected'], planned_exclusions=exclusions, interrupted=True)
-    save_history({**kept, 'runs': [*kept['runs'], pending]})
+UNRESOLVED = ('in_flight', 'held', 'refused', 'uncertain')
 
 
-def review_history(runs):
+class Progress:
+    """One atomic snapshot shared by this invocation's workers. Never hold the lock across a call."""
+    def __init__(self, kept, step, earlier, reviewed):
+        self.kept, self.earlier, self.reviewed = kept, earlier, reviewed
+        self.lock = threading.Lock()
+        self.by_id = {}
+        self.run = dict(step=step, interrupted=True, usage_complete=False, planned_exclusions=0, turns=[])
+        if reviewed:
+            self.run['reviewed'] = sorted(reviewed)
+        kept['runs'].append(self.run)
+
+    def plan(self, selected, exclusions, issues):
+        def available(turns, kind):
+            todo = []
+            for turn in turns:
+                mid, cid = turn['message_id'], turn['conversation_id']
+                # The same proposal can return as an exclusion or vice versa.
+                # A changed conversation ID cannot release an earlier message.
+                blocked = any(ref not in self.reviewed or old != cid for ref, old in self.earlier.get(mid, []))
+                entry = dict(message_id=mid, conversation_id=cid, kind=kind,
+                             outcome='blocked' if blocked else 'not_attempted')
+                self.run['turns'].append(entry)
+                self.by_id[mid] = entry
+                if blocked:
+                    issues.append('save skipped for an unresolved earlier turn')
+                else:
+                    todo.append(turn)
+            return todo
+
+        todo = available(selected, 'answer' if self.run['step'] == 'write' else 'comparison')
+        out = available(exclusions, 'exclusion')
+        if selected or exclusions:
+            self.checkpoint(selected=len(selected), planned_exclusions=len(exclusions))
+        return todo, out
+
+    def mark(self, turn, outcome):
+        with self.lock:
+            self.by_id[turn['message_id']]['outcome'] = outcome
+            self.checkpoint()
+
+    def checkpoint(self, **fields):
+        self.run.update(fields)
+        save_history(self.kept)
+
+    def finish(self, used):
+        del self.run['interrupted']
+        self.checkpoint(**used)
+
+
+def check_turns(run):
+    """A damaged list must not silently release a save."""
+    turns = run['turns']
+    if not isinstance(turns, list) or run.get('step') not in ('write', 'compare'):
+        raise ValueError
+    kinds = ('answer', 'exclusion') if run['step'] == 'write' else ('comparison',)
+    seen = set()
+    counts = Counter()
+    for turn in turns:
+        if not isinstance(turn, dict) or set(turn) != {'conversation_id', 'message_id', 'kind', 'outcome'}:
+            raise ValueError
+        mid = turn['message_id']
+        if not all(isinstance(v, str) and v.strip() for v in turn.values()) or mid in seen:
+            raise ValueError
+        seen.add(mid)
+        if turn['kind'] not in kinds or turn['outcome'] not in (*UNRESOLVED, 'confirmed', 'no_access', 'blocked', 'not_attempted'):
+            raise ValueError
+        prefix = 'exclusions_' if turn['kind'] == 'exclusion' else 'saves_'
+        counts[prefix + turn['outcome']] += 1
+        counts[turn['kind']] += 1
+    if (counts['exclusion'] != run.get('planned_exclusions', 0)
+            or len(turns) - counts['exclusion'] != run.get('selected', 0)):
+        raise ValueError
+    if not run.get('interrupted'):
+        for prefix, done in (('saves_', 'done'), ('exclusions_', 'exclusions')):
+            attempts = counts[prefix + 'confirmed'] + sum(counts[prefix + outcome] for outcome in UNRESOLVED)
+            if (counts[prefix + 'confirmed'] != run.get(done, 0) or attempts != run.get(prefix + 'attempted', 0)
+                    or any(counts[prefix + outcome] != run.get(prefix + outcome, 0) for outcome in UNRESOLVED)):
+                raise ValueError
+
+
+def review_history(runs, reviewed):
     """Warn before work starts. Neither a new listing nor a later success resolves an old gap."""
-    gaps = False
+    gaps, earlier, reviewable, legacy = False, {}, set(), set()
     for number, run in enumerate(runs, 1):
-        if not isinstance(run, dict):
-            run = {}
         step = run.get('step')
         label = step if step in ('write', 'compare') else 'run'
         facts = {key: n for key, n in run.items() if type(n) is int and n >= 0}
         complete = (facts.get('issues') == 0 and 'done' in facts and facts['done'] == facts.get('selected')
-                    and not run.get('unconfirmed_exclusions') and not run.get('interrupted'))
-        measured = run.get('usage_complete') is True
+                    and not run.get('unconfirmed') and not run.get('unconfirmed_exclusions') and not run.get('interrupted')
+                    and run.get('saves_attempted', run['done']) == run['done']
+                    and run.get('exclusions_attempted', run.get('exclusions', 0)) == run.get('exclusions', 0)
+                    and not any(run.get(prefix + outcome) for prefix in ('saves_', 'exclusions_') for outcome in UNRESOLVED))
+        if 'turns' not in run and not complete:
+            legacy.add(str(number))
+            print(f'Earlier #{number} lacks per-turn evidence. Review the whole run in HappyToHelp.')
+        for position, turn in enumerate(run.get('turns', []), 1):
+            if turn['outcome'] in UNRESOLVED:
+                complete = False
+                ref = f'{number}:{position}'
+                reviewable.add(ref)
+                earlier.setdefault(turn['message_id'], []).append((ref, turn['conversation_id']))
+                print(f"Earlier {ref} {turn['kind']} save: {turn['outcome']}. Check work/replay/state.json.")
+        measured = (run.get('usage_complete') is True and 'sessions' in facts
+                    and facts['sessions'] == facts.get('token_sessions') == facts.get('cost_sessions'))
         if complete and measured:
             continue
         gaps = True
@@ -715,7 +820,7 @@ def review_history(runs):
             if key in facts:
                 details.append(f"{key.replace('_', ' ')} {facts[key]}")
         if run.get('interrupted'):
-            details.append('interrupted, outcomes unknown')
+            details.append('interrupted, final outcomes and usage totals unknown')
         if not measured:
             if 'sessions' not in facts or facts.get('token_sessions') != facts['sessions']:
                 details.append('token usage unknown')
@@ -724,7 +829,15 @@ def review_history(runs):
         print(f"Earlier {label} #{number}: " + ', '.join(details) + '.')
     if gaps:
         print('Check earlier approvals and outcomes in HappyToHelp. Do not repeat unresolved saves, even if the listing changed.', flush=True)
-    return gaps
+    if reviewed - (reviewable | legacy):
+        stop('Unknown review reference. Give an unresolved RUN:TURN or an incomplete legacy RUN.', 2)
+    if legacy - reviewed:
+        stop('Cannot rule out repeating an earlier save. Check every outcome before using --reviewed RUN.')
+    if reviewable - reviewed:
+        print('Leave unresolved turns blocked. Use --reviewed RUN:TURN only after verifying a fresh save is needed and permitted.')
+    if reviewed:
+        print('Review applies only to this invocation. It establishes neither approval nor a confirmed save.')
+    return gaps, earlier
 
 
 def report_usage(used, estimate):
@@ -776,6 +889,9 @@ def main():
     size.add_argument('--all', action='store_true', help='write every currently eligible turn without replacing the saved sample')
     parser.add_argument('--customers', help="a file with the addresses of today's customers, such as the active subscriptions exported from billing; messages from anybody else are left out")
     parser.add_argument('--rules', help='a file with rules the owner gave you, never what you learned from the old answers')
+    parser.add_argument('--reviewed', metavar='RUN:TURN', action='append', default=[],
+                        help='only after checking what ran and that a fresh save is permitted, allow this earlier turn '
+                             'for this invocation (repeatable, RUN alone for incomplete legacy history)')
     parser.add_argument('--parallel', type=int, default=4)
     parser.add_argument('--model', help='of the sessions; without it, your usual one')
     parser.add_argument('--effort')
@@ -803,18 +919,19 @@ def main():
             stop('empty --writer command', 2)
 
     kept = history()
-    earlier_gaps = review_history(kept['runs'])
+    reviewed = set(options.reviewed)
+    earlier_gaps, earlier = review_history(kept['runs'], reviewed)
+    progress = Progress(kept, options.step, earlier, reviewed)
     door = Door(legacy=options.step == 'write')
-    model = Model(options)
+    model = Model(options, progress)
     counts = Counter()
     run = write if options.step == 'write' else compare
-    failed, done, seconds, report = run(options, door, model, kept, counts)
+    failed, done, seconds, report = run(options, door, model, progress, counts)
     used = {'step': options.step, 'done': done, **counts, 'issues': len(failed),
             'minutes': round(seconds / 60, 1), **model.summary()}
     if 'selected' in counts:
         used['unconfirmed'] = counts['selected'] - done
-    kept['runs'].append(used)
-    save_history(kept)
+    progress.finish(used)
     can_expand = options.step == 'write' and not failed and not earlier_gaps and used['usage_complete']
     estimate = population(report, used, options.customers) if can_expand and done else None
     report_usage(used, estimate)

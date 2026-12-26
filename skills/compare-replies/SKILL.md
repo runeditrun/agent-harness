@@ -34,17 +34,38 @@ matching the original conversation and incoming message. `write` reports exclusi
 An answer with `would: hold` can have a confirmed save. A save held for approval stays unconfirmed.
 These receipts identify the turn. They cannot prove the exact answer pair, delivery or readiness to send.
 
-**Before another run**, check earlier gaps in HappyToHelp, even if the list has changed or emptied. Leave a held
-call for approval and check what actually ran after the decision. Respect a refusal. For a lost, missing or
-mismatched receipt, check the original turn without repeating the save. If you cannot establish the outcome,
-leave it open and stop before any run that might repeat it. Replay keeps sample IDs and run totals only in
-`work/replay/state.json`. Its warning cannot reconcile approvals or prevent a new invocation picking up the same
-turn with a new idempotency key. A turn disappearing from the list does not confirm its save.
+**Returning after a stop.** Use the same company folder and run just one replay there at a time. Keep
+`work/replay/state.json` private and intact. It holds the sample, usage, counts and a `turns` list for each new
+run. Each entry has the conversation and incoming message IDs, the kind of save (answer, exclusion or
+comparison) and the outcome. It contains no message, reply, verdict, approval details or request key.
 
-Before starting sessions or saving exclusions, replay saves the selection and marks the run unfinished. If that
-mark remains, even the number of completed saves is unknown. Otherwise check the run's attempted and confirmed
-saves, holds, refusals and uncertain outcomes, with exclusions counted separately. Unconfirmed turns include
-those never started. One comparison session can cover eight turns and save only some of them.
+Replay records the plan before work, then marks each save `in_flight` before sending it and records the result
+as it arrives. A comparison session can cover eight turns. If interrupted on the second save, the first can
+be `confirmed`, the second `in_flight` and the rest `not_attempted`. An interrupted run's session counts and
+reported usage cover only what reached disk. Its totals remain unknown.
+
+- `not_attempted` and `no_access` mean no save was sent. Eligible turns can resume normally.
+- `in_flight` means the call may have gone through. Treat it like `uncertain` (including a lost or mismatched
+  receipt). Check the original turn in HappyToHelp. For `held`, wait for the decision and check what actually
+  ran. Respect `refused`. Neither a decision nor a turn leaving the listing proves a save.
+- Replay skips these four outcomes on return, even across a change of sample, list or step. If such a message
+  is selected or due for exclusion, replay marks it `blocked`, continues independent work and exits 1.
+  `blocked` records no new attempt. Earlier gaps remain visible even on an empty listing or a later success.
+
+**After checking.** A reference such as `2:3` means the third entry in the second run's `turns`, counting
+from one. Inspect it locally with `python3 -I -m json.tool work/replay/state.json`. If the outcome is unknown,
+leave it blocked. If the save already ran, do not repeat it. Only if you established that a fresh save is
+needed and permitted, repeat the intended command with `--reviewed 2:3`, keeping the filters and rules.
+This allows work on that same message and conversation for this invocation only. It can make a fresh call
+with a new key. Give one flag per unresolved attempt on that turn. Review grants no approval, supplies no
+receipt and never clears earlier outcomes or usage gaps.
+
+Older files have only totals and possibly a sample. Those cannot identify which saves ran, including
+exclusions. For an incomplete legacy run replay stops before calls. Only after independently accounting for
+the **whole** run and checking the intended work is safe, give its run number alone, such as `--reviewed 2`.
+If you cannot establish that, stop. Never delete history, restore a stale copy or change folders to resume.
+Older replay versions ignore the guard. If rolling back the code, keep the latest state and suspend replay
+until a version that understands it is back. Rolling back code cannot undo a save in HappyToHelp.
 
 **Returning to a sample.** Plain `write` keeps the same IDs, even an empty selection. It reports how many turns
 are eligible in today's listing, how many it selected and how many fall outside the sample. Exit 0 applies to
