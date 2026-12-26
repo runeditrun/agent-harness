@@ -109,17 +109,48 @@ class OwnerUpdate(unittest.TestCase):
             self.assertEqual(self.scheduled(company, pending, [now]), [""])
             self.assertIn(words, (company / "prompt").read_text())
 
+    def test_pause_defers_requests_until_resume_in_business_order(self):
+        company = self.company()
+        says = "The owner pressed Pause. Finish only tool-free work.\nReport and end this session."
+        requests = [{"id": name, "state": "open", "asked_at": "2026-12-26T10:00:00Z", "words": f"Check {name}."}
+                    for name in ("z", "a")]
+        paused = {"stopped": None, "starts_paused": {"says": says}, "requests": requests}
+        running = {"stopped": False, "requests": requests}
+        changes = [paused, paused, running, running, paused, running, {**running, "requests": requests[::-1]},
+                   {**paused, "stopped": True}]
+        turns = self.scheduled(company, {}, changes)
+        self.assertEqual(turns[:2], [says, ""])
+        self.assertEqual(turns[3:5], ["", says])
+        for index in (2, 5, 6):
+            self.assertEqual(json.loads(turns[index].split("\n", 1)[1])["requests"], changes[index]["requests"])
+        self.assertEqual(turns[7], "The owner pressed Stop. End now.")
+        self.assertEqual((company / "calls").read_text().splitlines(),
+                         ["business call read_handover --json"] * (len(turns) + 1))
+
+    def test_pause_does_not_depend_on_request_fields(self):
+        says = "Finish without tools, report and end."
+        paused = {"stopped": None, "starts_paused": {"says": says}}
+        changes = [{"starts_paused": {"says": says}}, {"stopped": None}, {"stopped": None, "starts_paused": []},
+                   {**paused, "requests": [{"id": "broken"}]}, paused,
+                   {**paused, "stopped": False, "requests": [{"id": "one", "words": "Wait."}]}]
+        self.assertEqual(self.scheduled(self.company(), {}, changes, "--messages"), ["", "", "", says, "", ""])
+
     def test_bad_reads_do_not_clear_requests_and_large_updates_are_never_cut_in_half(self):
         pending = {"requests": [{"id": "one", "words": "Check the totals."}]}
         now = {**pending, "stopped": False}
         large = {"stopped": None, "starts_paused": {}, "sessions": [],
                  "requests": [{"id": "one", "words": "Review " * 2000 + "only the last case."}]}
         malformed = {"stopped": False, "requests": [{"id": "one"}]}
-        turns = self.scheduled(self.company(), pending, [malformed, now, large, large])
+        resumed = {"stopped": False, "requests": large["requests"]}
+        changes = [malformed, now, large, large, {**large, "starts_paused": {"says": ["Review"]}}, resumed, resumed]
+        turns = self.scheduled(self.company(), pending, changes)
         self.assertEqual(turns[:2], ["", ""])
-        self.assertIn("rer business call read_handover --json", turns[2])
-        self.assertNotIn("Review", turns[2])
-        self.assertEqual(turns[3], "")
+        self.assertIn("paused", turns[2])
+        self.assertNotIn("read_handover", turns[2])
+        self.assertEqual(turns[3:5], ["", ""])
+        self.assertIn("rer business call read_handover --json", turns[5])
+        self.assertNotIn("Review", str(turns))
+        self.assertEqual(turns[6], "")
 
 
 if __name__ == "__main__":

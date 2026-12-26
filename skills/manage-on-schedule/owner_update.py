@@ -10,6 +10,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from session_close import call, launcher
 
+MAX_UPDATE_BYTES = 8000
+
 
 def snapshot(handover):
     # As in starter/open-now.mjs, leave another computer's work to it. Only the owner's
@@ -26,28 +28,37 @@ def snapshot(handover):
         if not isinstance(direction["words"], str):
             raise ValueError
         direction = {key: direction[key] for key in ("revision", "words") if key in direction}
-    requests.sort(key=lambda row: (row.get("asked_at") or "", row["id"]))
     current = {"standing_direction": direction, "requests": requests}
     text = json.dumps(current, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest(), text
 
 
 def changed(handover, seen):
-    if handover["stopped"] is True:
+    stopped = handover["stopped"]
+    if stopped is True:
         return "The owner pressed Stop. End now."
-    paused = handover["stopped"] is None and isinstance(handover.get("starts_paused"), dict)
-    if handover["stopped"] is not False and not paused:
+    pause = handover.get("starts_paused")
+    if isinstance(pause, dict) and (stopped is None or stopped is False):
+        text = pause.get("says")
+        if not isinstance(text, str) or not text.strip() or len(text.encode()) > MAX_UPDATE_BYTES:
+            text = "The owner paused new sessions. Finish only work that needs no tools, report and end."
+        # Compare only the notice during Pause. Resume must show even unchanged requests.
+        digest = hashlib.sha256(b"pause\0" + text.encode()).hexdigest()
+    elif stopped is False and pause is None:
+        digest, text = snapshot(handover)
+    else:
         return
-    digest, text = snapshot(handover)
     if seen.read() == digest:
         return
     seen.seek(0)
     seen.write(digest)
     seen.truncate()
+    if pause is not None:
+        return text
     # Never give the manager a partial instruction.
-    if len(text.encode()) > 8000:
+    if len(text.encode()) > MAX_UPDATE_BYTES:
         text = "Run rer business call read_handover --json for the full update."
-    return ("The owner's direction or open requests changed. Here is the current view for this computer. "
+    return ("Here are the owner's current direction and open requests for this computer. "
             "Reconsider affected work under the existing policy. Ask if unclear. Keep unrelated work moving. "
             "Never infer approval or repeat completed actions.\n" + text)
 
