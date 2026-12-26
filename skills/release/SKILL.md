@@ -60,9 +60,14 @@ checks the tag, signed notice and proof runs again. If that check fails, keep th
 details when verification is available.
 
 Check the decision command's exit status. A successful pass can acknowledge delivery without recording a hold or
-finish. It won't wake you again just for that omission. Keep the reviewed details in the tool's page and check
-`--daily-intake` at the next sitting. A newer release can hide an undecided one. If a tag moved, the publisher
-changed or the records disagree, review the original evidence and what actually ran before acting again.
+finish. It won't wake you again just for that omission. Keep the reviewed details in the tool's page. A later
+delivery preserves the earlier undecided commit for an exact offline decision. At the next sitting, check
+`--daily-intake` for outstanding deliveries that still verify, including older ones. Check what actually ran
+before acting on any of them.
+
+If a tag moved, the publisher changed or the records disagree, keep the evidence. Use
+`python3 -I pack/skills/manage-on-schedule/release-watch.py . --review-state` to read it offline.
+Follow [Returning to a disputed release](review.md) before reopening anything or mixing pack versions.
 
 **rer.** Use the `rer` on PATH. `npm view @runeditrun/rer version` names the newest: in the weekly sitting, or for a fault
 as above, put that version number alone in `work/rer-update` as the last thing you do. The starter installs it between
