@@ -9,7 +9,8 @@ conversation up to that message and what the company knew by then, as HappyToHel
 cannot have seen the real answer or anything later. Then it records the answer with happytohelp.switch_on.propose.
 `compare` sets each recorded answer beside the real one in another such session and records the verdict with
 happytohelp.switch_on.compare. Neither sends, drafts or changes anything a customer or a colleague would see.
-Run either again and it goes on where it stopped. Words stay in HappyToHelp and in the model sessions: this command
+Comparison receipts identify incoming turns only. Check an uncertain save in HappyToHelp before taking further action.
+Words stay in HappyToHelp and in the model sessions: this command
 keeps only message ids and what it used, in work/replay/. Each run ends with what it used of your plan.
 Exit: 0 done, 1 stopped or something could not be recorded, 2 a usage error.
 """
@@ -66,6 +67,10 @@ class Refused(Exception):
     pass
 
 
+class Uncertain(Exception):
+    pass
+
+
 class Door:
     """HappyToHelp's door through door-call.py, with one short access kept for the minutes it lasts."""
     def __init__(self):
@@ -87,13 +92,19 @@ class Door:
         except SystemExit as ended:  # door-call has printed the reason
             raise Refused(f'door-call ended with {ended.code}, its reason is above') from ended
         except self.how.Refused as error:
-            raise Refused(str(error)) from error
-        result = answer.get('result') or {}
-        if 'error' in answer or result.get('isError'):
-            told = answer.get('error') or (result.get('_meta') or {}).get('com.runeditrun/error') or result.get('content')
-            raise Refused(json.dumps(told, ensure_ascii=False)[:400])
+            # The transport also raises Refused on a lost response or a server error.
+            if (error.status or '').startswith('4') and error.status != '408':
+                raise Refused(f'HTTP {error.status}') from error
+            raise Uncertain('no reliable response from the door') from error
+        result = answer.get('result', {}) if isinstance(answer, dict) else None
+        if not isinstance(result, dict):
+            raise Uncertain('invalid response from the door')
+        if self.how.held(result):
+            raise Uncertain('the door held the call')
+        if 'error' in answer or result.get('isError') or (result.get('_meta') or {}).get('com.runeditrun/error'):
+            raise Refused('the door returned an error')
         if not isinstance(result.get('structuredContent'), dict):
-            raise Refused('it waits for the owner: ' + json.dumps(result.get('content'), ensure_ascii=False)[:300])
+            raise Uncertain('no structured result from the door')
         return result['structuredContent']
 
 
@@ -151,12 +162,21 @@ class Model:
         return answer
 
 
-def pages(door, view, days, *more):
+def pages(door, view, days, *more, issues=None):
     """Every row of a view, read before anything is recorded: a recorded message leaves it."""
     page, rows, first = 1, [], None
     while page:
         report = door.call('happytohelp.switch_on.read', {'view': view, 'days': days, 'page': page}, READ, *more)
-        rows, first, page = rows + report['turns'], first or report, report.get('next_page')
+        next_page = report.get('next_page')
+        if issues is not None:
+            if not isinstance(report.get('turns'), list):
+                raise Uncertain('missing or invalid comparison page')
+            if first and first.get('totals') != report.get('totals'):
+                issues.append('page totals changed during comparison')
+            if next_page is not None and (type(next_page) is not int or next_page != page + 1):
+                raise Uncertain('inconsistent next page')
+        rows.extend(report['turns'])
+        first, page = first or report, next_page
     return rows, first
 
 
@@ -169,10 +189,13 @@ def in_parallel(options, items, work):
             if job.cancelled():
                 continue
             try:
-                done, row = done + job.result(), 0
-            except Exception as error:  # one message that fails must not end the others; each is named below
-                row += 1
-                failed.append(f'{type(error).__name__}: {error}')
+                count, problem = job.result()
+            except Exception as error:
+                count, problem = 0, f'{type(error).__name__}: {error}'
+            done += count  # A batch can have both confirmed saves and a failure.
+            row = row + 1 if problem else 0
+            if problem:
+                failed.append(problem)
                 if row == 3:
                     for other in waiting:
                         other.cancel()
@@ -208,7 +231,7 @@ def only_customers(options, door, rows, looked_at):
     def leave(row):
         record(door, 'happytohelp.switch_on.propose', {'id': row['conversation_id'], 'message_id': row['message_id'], 'would': 'left_out',
                'action': f"The address is not in the customer list of {datetime.date.today():%-d %B %Y}."})
-        return 1
+        return 1, None
     done, failed, _ = in_parallel(options, out, leave) if out else (0, [], 0)
     if failed:
         raise Refused(failed[0])
@@ -249,33 +272,103 @@ def write(options, door, model, kept):
         said = model.ask(system, {'it_is_now': then['created_at'], 'subject': then['subject'], 'conversation': [{k: m[k] for k in ('from', 'created_at', 'content', 'attachments')} for m in then['messages']], 'known': then['known']})
         record(door, 'happytohelp.switch_on.propose', {'id': turn['conversation_id'], 'message_id': turn['message_id'], 'would': said['would'],
                **{key: said[key].strip() for key in ('reply', 'action', 'needs') if isinstance(said.get(key), str) and said[key].strip()}})
-        return 1
+        return 1, None
     done, failed, seconds = in_parallel(options, todo, one)
     print(f'{done} answers recorded. No customer sees them.')
     return failed, done, seconds, report
 
 
+def comparison_turns(rows, issues):
+    """The context read takes message_id alone. Never choose between conflicting copies of it."""
+    seen = {}
+    for turn in rows:
+        mid = turn.get('message_id') if isinstance(turn, dict) else None
+        if not isinstance(mid, str) or not mid.strip():
+            issues.append('invalid incoming message ID')
+        elif mid in seen:
+            if seen[mid] != turn:
+                seen[mid] = None
+                issues.append('conflicting rows for one incoming message')
+            else:
+                issues.append('duplicate comparison row')
+        else:
+            seen[mid] = turn
+
+    for turn in seen.values():
+        if turn is None:
+            continue
+        cid = turn.get('conversation_id')
+        if not isinstance(cid, str) or not cid.strip():
+            issues.append('invalid conversation ID')
+        elif not isinstance(turn.get('manager'), dict):
+            issues.append('missing proposed answer')
+        elif any(source.get(key) is not None for source in (turn, *turn.values()) if isinstance(source, dict)
+                 for key in ('better', 'verdict')):
+            # Saving just a verdict replaces an existing better judgment too.
+            issues.append('existing judgment left unchanged')
+        else:
+            yield turn
+
+
 def compare(options, door, model, _kept):
-    rows, report = pages(door, 'to_compare', options.days)
-    if not rows:
-        print('Nothing left to compare.')
-        return [], 0, 0, report
-    batches = [rows[i:i + 8] for i in range(0, len(rows), 8)]
-    print(f'{len(rows)} answers to set beside the real ones.', flush=True)
+    issues = []
+    try:
+        rows, report = pages(door, 'to_compare', options.days, issues=issues)
+    except Refused:
+        return ['comparison page read refused before any saves'], 0, 0, {}
+    except (Uncertain, OSError, ValueError, subprocess.SubprocessError):
+        return ['incomplete comparison pages, no saves attempted'], 0, 0, {}
+    turns = list(comparison_turns(rows, issues))
+    totals = report.get('totals') if isinstance(report.get('totals'), dict) else {}
+    total, looked, pending = (totals.get(key) for key in ('turns', 'looked_at', 'to_compare'))
+    print(f'Comparison uses the rows returned by to_compare for {options.days} days, independent of the write sample.')
+    if type(total) is int and type(looked) is int and len(turns) <= looked <= total:
+        print(f'First page reported {total} turns, {looked} looked at.')
+    else:
+        issues.append('missing or inconsistent service totals')
+    if 'to_compare' in totals and (type(pending) is not int or pending != len(rows)):
+        issues.append('comparison totals disagree with the rows returned')
+    batches = [turns[i:i + 8] for i in range(0, len(turns), 8)]
+    print(f'{len(rows)} rows returned, {len(turns)} distinct turns selected.', flush=True)
 
     def one(batch):
-        before = [door.call('happytohelp.switch_on.read', {'message_id': turn['message_id']}, READ)['turn']['messages'][:-1] for turn in batch]
-        items = [{'n': n, 'before': [{key: message[key] for key in ('from', 'content')} for message in before[n - 1]], 'customer': turn['customer'], 'agent': {key: turn['manager'][key] for key in ('would', 'reply', 'action')},
-                  'really_answered': ((turn['actual'].get('reply') or {}).get('text') or (turn['actual'].get('outside') or {}).get('text'))} for n, turn in enumerate(batch, 1)]
-        said = {verdict.get('n'): verdict for verdict in model.ask(JUDGE, {'items': items})['verdicts']}
+        try:
+            items = []
+            for n, turn in enumerate(batch, 1):
+                before = door.call('happytohelp.switch_on.read', {'message_id': turn['message_id']}, READ)['turn']['messages'][:-1]
+                items.append({'n': n, 'before': [{key: message[key] for key in ('from', 'content')} for message in before],
+                              'customer': turn['customer'], 'agent': {key: turn['manager'][key] for key in ('would', 'reply', 'action')},
+                              'really_answered': (turn['actual'].get('reply') or {}).get('text') or (turn['actual'].get('outside') or {}).get('text')})
+            verdicts = model.ask(JUDGE, {'items': items})['verdicts']
+        except Refused:
+            return 0, 'context read refused'
+        except (Exception, SystemExit):
+            return 0, 'could not read the context or get a judgment'
+        if not isinstance(verdicts, list):
+            return 0, 'invalid verdict list'
+        confirmed = 0
         for n, turn in enumerate(batch, 1):
-            if n not in said:
-                raise RuntimeError('a verdict is missing; run compare again')
-            record(door, 'happytohelp.switch_on.compare', {'id': turn['conversation_id'], 'message_id': turn['message_id'], 'verdict': said[n]['verdict'], 'why': said[n]['why']})
-        return len(batch)
+            matches = [v for v in verdicts if isinstance(v, dict) and type(v.get('n')) is int and v['n'] == n]
+            said = matches[0] if len(matches) == 1 else {}
+            if said.get('verdict') not in ('well', 'different', 'wrong') or not isinstance(said.get('why'), str) or not said['why'].strip():
+                return confirmed, 'missing, duplicate or invalid verdict'
+            ids = {'id': turn['conversation_id'], 'message_id': turn['message_id']}
+            try:
+                result = record(door, 'happytohelp.switch_on.compare', {**ids, 'verdict': said['verdict'], 'why': said['why']})
+            except Refused:
+                return confirmed, 'comparison save refused'
+            except Exception:
+                return confirmed, 'comparison save outcome uncertain'
+            receipt = result.get('recorded') if isinstance(result, dict) else None
+            if not isinstance(receipt, dict) or any(receipt.get(key) != value for key, value in ids.items()):
+                return confirmed, 'comparison save outcome uncertain (missing or mismatched receipt)'
+            confirmed += 1
+        return confirmed, None
+
     done, failed, seconds = in_parallel(options, batches, one)
-    print(f'{done} verdicts recorded.')
-    return failed, done, seconds, report
+    print(f'{done} verdicts recorded (confirmed this run). {len(turns) - done} selected turns without a confirmed save, including any unattempted.')
+    print('Receipts identify the incoming turn only. The exact answer pair, delivery and readiness to send are unverified.')
+    return issues + failed, done, seconds, report
 
 
 def main():
@@ -283,8 +376,8 @@ def main():
     parser.add_argument('step', choices=('write', 'compare'))
     parser.add_argument('--days', type=int, default=90, choices=range(1, 91), metavar='1-90')
     size = parser.add_mutually_exclusive_group()
-    size.add_argument('--sample', type=int, help='how many messages, spread evenly over the days (40 the first time)')
-    size.add_argument('--all', action='store_true')
+    size.add_argument('--sample', type=int, help='write only, how many messages, spread evenly over the days (40 the first time)')
+    size.add_argument('--all', action='store_true', help='write all remaining messages')
     parser.add_argument('--customers', help="a file with the addresses of today's customers, such as the active subscriptions exported from billing; messages from anybody else are left out")
     parser.add_argument('--rules', help='a file with rules the owner gave you, never what you learned from the old answers')
     parser.add_argument('--parallel', type=int, default=4)
@@ -299,25 +392,34 @@ def main():
     door, model = Door(), Model(options)
     try:
         failed, done, seconds, report = {'write': write, 'compare': compare}[options.step](options, door, model, kept)
+    except Uncertain as error:
+        stop(f'Outcome uncertain. {error}')
     except Refused as told:
         stop(f'HappyToHelp refused: {told}')
     used = {'step': options.step, 'done': done, 'minutes': round(seconds / 60, 1), **{key: round(value, 2) for key, value in model.used.items()},
             'plan': {name: round(100 * (last - first), 1) for name, (first, last, _) in model.plan.items()}}
     kept.setdefault('runs', []).append(used)
     state.write_text(json.dumps(kept, indent=1))
-    if done:
-        # What is left to write counts from this run; a comparison covers what has been written.
-        everything = report['totals']['turns'] - report['totals'].get('left_out', 0)
-        scale = everything / (done if options.step == 'write' else report['totals']['looked_at'])
-        print(f"Used: {used['minutes']} minutes, {used['tokens_in'] + used['tokens_out']:,} tokens, {used['usd_at_api_prices']:.2f} USD at API prices"
-              + ''.join(f', {share:g} points of your {name.replace("_", "-")} limit' for name, share in used['plan'].items())
-              + f". All {everything} messages would take about {scale:.1f} times this" + ''.join(f', {share * scale:.0f} points of the {name.replace("_", "-")} limit' for name, share in used['plan'].items() if share)
-              + ". Anything else you run on the same plan at the same time is in those points.")
+    if options.writer and options.step == 'compare' and used['sessions']:
+        print(f"Used: {used['minutes']} minutes. Token usage and cost unavailable for --writer.")
+    elif done or used['sessions']:
+        cost = (f"Used: {used['minutes']} minutes, {used['tokens_in'] + used['tokens_out']:,} tokens, {used['usd_at_api_prices']:.2f} USD at API prices"
+                + ''.join(f', {share:g} points of your {name.replace("_", "-")} limit' for name, share in used['plan'].items()))
+        if options.step == 'write' and done:
+            everything = report['totals']['turns'] - report['totals'].get('left_out', 0)
+            scale = everything / done
+            cost += f". All {everything} messages would take about {scale:.1f} times this" + ''.join(f', {share * scale:.0f} points of the {name.replace("_", "-")} limit' for name, share in used['plan'].items() if share)
+        print(cost + ". Anything else you run on the same plan at the same time is in those points.")
+    label = 'comparison issue' if options.step == 'compare' else 'not done'
     for words in sorted(set(failed)):
-        print(f'not done ({failed.count(words)}): {words}', file=sys.stderr)
-    print(f"The owner's page: {report['page_url']}")
+        print(f'{label} ({failed.count(words)}): {words}', file=sys.stderr)
+    if report.get('page_url'):
+        print(f"The owner's page: {report['page_url']}")
     if failed:
-        print('Run the same command again to go on with what is left.', file=sys.stderr)
+        if options.step == 'compare':
+            print('Comparison coverage incomplete or inconsistent. Check HappyToHelp without repeating the save.', file=sys.stderr)
+        else:
+            print('Run the same command again to go on with what is left.', file=sys.stderr)
     return 1 if failed else 0
 
 
