@@ -101,7 +101,7 @@ process.stdout.write(tool === 'read_handover' ? readFileSync('handover.json') : 
  assert.deepEqual(new Set((await readFile(calls, 'utf8')).trim().split('\n')), new Set(['read_handover', 'installations.list']));
 });
 
-test('an answer wakes a session unless one that ran dealt with it, or its tool carried the call out and nobody waits for that', { timeout: 60_000 }, async t => {
+test('an answer wakes a session unless one that ran dealt with it, or its tool carried the call out and nobody waits for that', { timeout: 120_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-meanwhile-'));
  const folder = join(root, 'company'), bin = join(root, 'bin');
  const settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
@@ -116,6 +116,7 @@ test('an answer wakes a session unless one that ran dealt with it, or its tool c
  await mkdir(join(folder, 'passes'));
  await mkdir(bin);
  const held = ['b3315d39-4d7b-4348-9306-3d11a5151ae5', '0c52a7de-9e14-4f0b-8a66-71d2f3b4c5d6'], more = ['3a64b0a8-bfaa-48e1-a6e1-bf58ff1130ae', '7b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d', '5e0d9c1a-2b3c-4d5e-8f60-718293a4b5c6'];
+ const named = 'adec7813-e41f-420b-a452-ebfa738f0159', unnamed = '63bb414b-5a38-432b-b8df-5656034c1d66';
  const baseline = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [],
   open_asks: held.map(id => ({ class: 'company_review', session: 'first', reference: `first/review in happytohelp ${id.replaceAll('-', ' ')}`, asked_at: new Date().toISOString() })) };
  await writeFile(handoverPath, JSON.stringify(baseline));
@@ -140,7 +141,15 @@ const yes = () => change(now => ({ open_asks: now.open_asks.slice(1) }));
 if (session === 1) { answer('Answer 7'); setTimeout(yes, 800); }
 if (session === 2) answer('Answer 7 again');
 if (session === 3) yes();
-setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7 ${held[0]}\n' + (session === 5 ? 'waiting ${more[2]}\n' : '')), 1800);
+// Each rejection first appears already answered. Only the sixth session names it. The seventh names just the ordinary answer.
+if (session === 6 || session === 7) change((now, at) => ({
+ independent_owner_answer_at: at,
+ held_call_answers: [{ approval_id: session === 6 ? '${named}' : '${unnamed}', outcome: 'rejected', at: new Date(Date.parse(at) + 1).toISOString() }, ...now.held_call_answers],
+ ...(session === 7 && { open_asks: [], decision_answers: [...now.decision_answers,
+  { id: 9, class: 'refund', session: 'order', at: new Date(Date.parse(at) - 20).toISOString() }] }),
+}));
+const answered = session === 6 ? '${named}' : session === 7 ? '9' : '7 ${held[0]}';
+setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered ' + answered + '\n' + (session === 5 ? 'waiting ${more[2]}\n' : '')), 1800);
 `, { mode: 0o755 });
  await writeFile(settings, JSON.stringify({
   folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
@@ -151,7 +160,7 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  exited = new Promise(resolve => service.once('close', resolve));
  const prompts = async () => (await readFile(join(folder, 'prompts'), 'utf8')).split('\n\u0000\n').filter(Boolean);
  const settled = async count => {
-  await until(async () => (await prompts()).length === count && Date.parse(JSON.parse(await readFile(join(root, 'starter-wakes.json'), 'utf8')).nextWakeAt) > Date.now()
+  await until(async () => (await prompts()).length >= count && Date.parse(JSON.parse(await readFile(join(root, 'starter-wakes.json'), 'utf8')).nextWakeAt) > Date.now()
    && !JSON.parse(await readFile(eventFile, 'utf8')).pending.length, t.signal);
   await delay(2000, undefined, { signal: t.signal });
   assert.equal((await prompts()).length, count);
@@ -166,10 +175,10 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
 
  // From here on the Business says what became of each held call, and moves a second time for all but those carried out.
  let independent = JSON.parse(await readFile(handoverPath, 'utf8')).wake[0].at;
- const became = async (id, outcome) => {
+ const became = async (id, outcome, open_asks = []) => {
   const now = JSON.parse(await readFile(handoverPath, 'utf8')), at = new Date().toISOString();
   if (outcome !== 'executed') independent = at;
-  await writeFile(handoverPath + '.new', JSON.stringify({ ...now, wake: [{ reason: 'owner_answer', at }], independent_owner_answer_at: independent,
+  await writeFile(handoverPath + '.new', JSON.stringify({ ...now, open_asks, wake: [{ reason: 'owner_answer', at }], independent_owner_answer_at: independent,
    held_call_answers: [{ approval_id: id, tool: 'happytohelp.conversations.reply', outcome, at }, ...now.held_call_answers ?? []] }));
   await rename(handoverPath + '.new', handoverPath);
  };
@@ -181,6 +190,9 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  await settled(6);
  const [, , , , fifth, sixth] = await prompts();
  assert.ok(fifth.includes(`"approval_id":"${more[1]}","tool":"happytohelp.conversations.reply","outcome":"rejected"`) && sixth.includes(`"waited_for":"${more[2]}"`));
+ await became('5bc763ae-5f64-4d73-bd18-0f5f11de5e6a', 'uncertain', [{ class: 'refund', session: 'order', reference: '9', asked_at: new Date().toISOString() }]);
+ await settled(8);
+ assert.ok((await prompts())[7].includes(unnamed));
 });
 
 test('a session its plan’s limit cut off goes on by itself once the plan has room, though what woke it is over by then', { timeout: 60_000 }, async t => {

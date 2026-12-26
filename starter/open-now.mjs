@@ -46,6 +46,7 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
 const moving = new Set(['wake', 'independent_new_work_at', 'legacy_new_work_at', 'independent_owner_answer_at', 'held_call_answers', 'sessions', 'requests', 'open_asks', 'stranded_needs',
  'decision_answers', 'decision_questions', 'number_reports', 'number_report_types', 'catalogue_receipt', 'instruction']);
 const answerKey = row => `${row.id} ${row.at}`;
+const heldKey = row => `held ${row.approval_id} ${row.at}`;
 const askKey = (row, reference) => JSON.stringify([row.class, row.session, reference]);
 const asks = handover => new Map(list(handover.open_asks).map(row => [askKey(row, row.reference), row.asked_at]));
 // A call that a tool holds for the owner's yes is an ask under the tool's own approval id, the one door-call.py names. Answered at the
@@ -60,7 +61,8 @@ const questions = handover => [...list(handover.decision_questions), ...list(han
 
 export function handoverSeen(handover) {
  const rest = Object.keys(handover).filter(key => !moving.has(key)).sort().map(key => [key, handover[key]]);
- return { answers: new Set(list(handover.decision_answers).map(answerKey)), questions: new Set(questions(handover)),
+ const answers = new Set([...list(handover.decision_answers).map(answerKey), ...list(handover.held_call_answers).map(heldKey)]);
+ return { answers, questions: new Set(questions(handover)),
   asks: asks(handover), wake: ownerAnsweredAt(handover), fresh: new Map(), late: [], rest: createHash('sha256').update(JSON.stringify(rest)).digest('hex') };
 }
 
@@ -87,14 +89,20 @@ export function observeAnswers(seen, handover) {
   const explains = advanced && (row.at === wake || (matched && delay >= 0 && delay <= 5000));
   seen.fresh.set(key, { id: String(row.id), at, wakes: explains ? [wake] : [] });
  }
- const held = handover.held_call_answers, done = new Set(list(held).filter(row => row?.outcome === 'executed').map(row => row.approval_id));
+ // A call can open and end between reads. The Business lists its answer together with the wake, even when their
+ // stamps differ. Only a call the tool carried out leaves the independent wake alone.
+ for (const row of list(handover.held_call_answers)) {
+  const key = heldKey(row);
+  if (row.outcome === 'executed' || seen.answers.has(key) || seen.fresh.has(key)) continue;
+  seen.fresh.set(key, { id: row.approval_id, at: Date.parse(row.at), wakes: advanced ? [wake] : [] });
+ }
  for (const key of closed) {
   const id = heldId(key);
-  // One its tool carried out woke nobody, so there is nothing to name.
-  if (id && !open.has(key) && !done.has(id)) {
+  // On an older Business only the disappearance tells us, and the wake can come one read later.
+  if (!handover.held_call_answers && id && !open.has(key)) {
    const row = { id, read: Date.now(), wakes: advanced ? [wake] : [] };
    seen.fresh.set(key, row);
-   if (!held) seen.late.push(row);
+   seen.late.push(row);
   }
   if (id || JSON.parse(key)[0] === 'cannot_wait') closed.delete(key);
  }
