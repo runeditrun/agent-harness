@@ -159,6 +159,47 @@ test('a returning manager can still open files the record names through local wo
  assert.deepEqual((await readdir(work)).sort(), ['current', 'evidence', summary, detail, receipt, plan, invoice, draft, index].sort());
 });
 
+function checkDryRun(folder, stays, goes) {
+ const listed = execFileSync('python3', ['-I', clear, folder], { encoding: 'utf8' });
+ for (const name of stays) assert.ok(listed.includes(`Stays: work/${name}: the record names it`), listed);
+ assert.ok(listed.split('\n')[0].endsWith(`: ${goes.join(', ')}.`), listed);
+}
+
+test('a page reached by coming back into the company names work through every local link', async t => {
+ const { root, folder, work, own } = await company(t);
+ const first = await own('manager', 40), middle = await own('manager', 41), last = await own('specialist', 42);
+ const done = await own('manager', 43), outside = await own('specialist', 44);
+ const alias = join(root, 'company alias'), orders = join(folder, 'record/orders.md');
+ await symlink(folder, alias);
+ await writeFile(join(folder, 'record/week.md'), `Finished: ${done}.`);
+ await writeFile(join(folder, 'orders'), `See work/${first}/receipt.`);
+ await symlink(join(alias, 'work', middle, 'order'), join(work, first, 'receipt'));
+ await symlink(`../../../company/work/${last}/note`, join(work, middle, 'order'));
+ await writeFile(join(root, 'other'), `work/${outside}/note`);
+ await symlink(`${alias}/../other`, join(folder, 'operations/other.md'));
+
+ for (const target of ['../../company/orders', join(alias, 'orders')]) {
+  await symlink(target, orders);
+  assert.equal(await readFile(orders, 'utf8'), `See work/${first}/receipt.`);
+  assert.equal(await readFile(join(work, first, 'receipt'), 'utf8'), last + '\n');
+  checkDryRun(folder, [first, middle, last], [done, outside]);
+  await rm(orders);
+ }
+});
+
+test('short paths and names with spaces keep the linked work without keeping a shorter alias', async t => {
+ const { folder, work, own } = await company(t);
+ const pass = await own('manager', 40), short = await own('specialist', 41), full = await own('specialist', 42);
+ const quoted = await own('manager', 43), unused = await own('manager', 44);
+ await symlink(`../${short}/note`, join(work, pass, 'invoice'));
+ await symlink(`../${full}/note`, join(work, pass, 'signed receipt'));
+ await symlink(`../${quoted}/note`, join(work, pass, 'order copy'));
+ await symlink(`../${unused}/note`, join(work, pass, 'order'));
+ await writeFile(join(folder, 'record/week.md'), `Read \`work/${pass}/order `.padStart(65536) +
+  `copy\`. Check ${pass}/invoice and work/${pass}/signed receipt today.`);
+ checkDryRun(folder, [pass, short, full, quoted], [unused]);
+});
+
 for (const [linked, plain] of [['record', 'operations'], ['operations', 'record']]) {
  test(`work stays while ${linked} is a directory link, even with a page in ${plain}`, async t => {
   const { folder, work, own, session } = await company(t);
