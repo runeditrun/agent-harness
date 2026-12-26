@@ -12,44 +12,27 @@ const keep = 32;
 // An identity is a sha256 hex digest, as harnessWatch makes it; anything else in a record or a read is no identity.
 const identity = id => typeof id === 'string' && /^[0-9a-f]{64}$/.test(id);
 
-async function walk(root, folder = '', rows = []) {
- const entries = (await readdir(join(root, folder), { withFileTypes: true })).filter(entry => !skipped(entry.name))
-  .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
- for (const entry of entries) {
-  const path = folder ? folder + '/' + entry.name : entry.name;
-  const info = await lstat(join(root, path));
-  if (info.isDirectory()) await walk(root, path, rows);
-  else if (info.isFile() || info.isSymbolicLink()) rows.push({ path, info });
- }
- return rows;
-}
-
-// Two equal reads, one poll apart, make an identity stable; a read that fails (a pack being replaced or unreadable) is no
-// identity. Unchanged metadata reuses the last digest, so a quiet poll reads no file contents.
+// Only a setup or ordinary manager session consumes the identity. Read the installed files then, in the same order
+// on every machine. A pack that cannot be read (including one being replaced) gives no identity.
 export function harnessWatch(root) {
- let last = null, seen = null;
- return async () => {
-  let id = null;
-  try {
-   const rows = await walk(root);
-   const shape = JSON.stringify(rows.map(({ path, info }) =>
-    [path, info.mode, info.size, info.ino, info.mtimeMs, info.ctimeMs]));
-   if (last?.shape === shape) ({ id } = last);
-   else {
-    const hash = createHash('sha256');
-    for (const { path, info } of rows) {
-     const body = info.isSymbolicLink() ? Buffer.from(await readlink(join(root, path)))
-      : await readFile(join(root, path));
-     hash.update(JSON.stringify([path, info.isSymbolicLink() ? 'link' : info.mode & 0o100 ? 'exec' : 'file', body.length]));
-     hash.update(body);
-    }
-    id = hash.digest('hex');
-    last = { shape, id };
+ async function visit(hash, folder = '') {
+  for (const name of (await readdir(join(root, folder))).filter(name => !skipped(name)).sort()) {
+   const path = folder ? folder + '/' + name : name;
+   const file = join(root, path), info = await lstat(file);
+   if (info.isDirectory()) await visit(hash, path);
+   else if (info.isFile() || info.isSymbolicLink()) {
+    const link = info.isSymbolicLink(), body = link ? Buffer.from(await readlink(file)) : await readFile(file);
+    hash.update(JSON.stringify([path, link ? 'link' : info.mode & 0o100 ? 'exec' : 'file', body.length]));
+    hash.update(body);
    }
-  } catch { last = null; }
-  const stable = id !== null && id === seen;
-  seen = id;
-  return { id, stable };
+  }
+ }
+ return async () => {
+  const hash = createHash('sha256');
+  try {
+   await visit(hash);
+   return { id: hash.digest('hex') };
+  } catch { return { id: null }; }
  };
 }
 

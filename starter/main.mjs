@@ -567,8 +567,6 @@ async function run(file) {
      const firstManagement = previous?.firstManagementPending || (!previous && !setup);
      const pending = events.pending.filter(row => row.reason !== 'tool_event' && (row.reason !== 'release' || (watchConfigured && !firstManagement)));
      const releasePending = watchConfigured && events.pending.some(row => row.reason === 'release');
-     // Read before the stop check: a TERM during the walk starts nothing.
-     const installed = await harnessIdentity();
      if (stop.signal.aborted) break;
      // The second look at what has failed for a minute, just before its session.
      const stands = standing(events.alerts ?? [], previous?.alerts);
@@ -610,8 +608,13 @@ async function run(file) {
      // Messages alone get a session of their own kind. What else a session is told waits for the next ordinary one.
      const messages = alone && onlyMessages(people);
      if (people.length) reasons.push(peopleReason(people, alone && next.nextWakeAt));
-     // A new installation rides on the next session about to start; it never starts one by itself (a quiet turnover).
-     if (!setup && !firstManagement && !messages && (event || reasons.length) && newInstall(installs, installed)) reasons.push(installReason);
+     // Only setup and the ordinary manager acknowledge a pack. Read it here, once a session is due and before the
+     // stop check, so a quiet poll, a message session and the release watcher need no walk of the installation.
+     let installed;
+     if (setup || (!messages && event?.reason !== 'release' && (event || reasons.length))) {
+      installed = await harnessIdentity();
+      if (!setup && !firstManagement && newInstall(installs, installed)) reasons.push(installReason);
+     }
      // Whatever starts it, a session is told everything that failed since the last one that worked.
      if (!messages && (event || reasons.length)) {
       next.alerts = acknowledgedAlerts(events.alerts ?? [], previous?.alerts);
