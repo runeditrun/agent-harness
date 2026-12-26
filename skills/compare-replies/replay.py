@@ -71,7 +71,7 @@ class Uncertain(Exception):
     pass
 
 
-class Held(Uncertain):
+class Held(Exception):
     pass
 
 
@@ -124,7 +124,37 @@ def unique_fields(pairs):
     return fields
 
 
-def comparison_result(answer, request_id):
+def comparison_response(text, status, kind):
+    # Only an access rejection tells us from HTTP alone that the door refused the call.
+    if status in ('401', '403'):
+        raise Refused
+    kind = kind.partition(';')[0].strip().lower()
+    if status != '200' or kind not in ('application/json', 'text/event-stream'):
+        raise Uncertain
+
+    def invalid_number(_):
+        raise Uncertain
+
+    decode = json.JSONDecoder(object_pairs_hook=unique_fields, parse_constant=invalid_number).decode
+    if kind == 'application/json':
+        return decode(text)
+
+    # Allow notifications, but never pick a winner between two responses.
+    replies = []
+    for event in text.split('\n\n'):
+        data = '\n'.join(line[5:] for line in event.split('\n') if line.startswith('data:'))
+        if not data.strip():
+            continue
+        reply = decode(data)
+        if (isinstance(reply, dict) and reply.get('jsonrpc') == '2.0' and isinstance(reply.get('method'), str)
+                and not reply.keys() & {'id', 'result', 'error'}):
+            continue
+        replies.append(reply)
+    [answer] = replies
+    return answer
+
+
+def rpc_result(answer, request_id):
     """A receipt only counts inside a complete response to this request."""
     if (not isinstance(answer, dict) or 'method' in answer or answer.get('jsonrpc') != '2.0'
             or type(answer.get('id')) is not int or answer['id'] != request_id):
@@ -138,27 +168,9 @@ def comparison_result(answer, request_id):
             raise Refused
         raise Uncertain
     result = answer.get('result')
-    if not isinstance(result, dict) or not isinstance(result.get('_meta', {}), dict):
+    if not isinstance(result, dict) or 'error' in result or not isinstance(result.get('_meta', {}), dict):
         raise Uncertain
-    meta, data = result.get('_meta', {}), result.get('structuredContent')
-    if 'com.runeditrun/error' in meta:
-        problem = meta['com.runeditrun/error']
-        if not isinstance(problem, dict):
-            raise Uncertain
-        code, approval = problem.get('code'), problem.get('approval')
-        if code == 'approval_required' and isinstance(approval, dict) and approval.get('id'):
-            raise Held
-        # An unknown service failure may occur after the save. Never classify it from its text.
-        if code not in ('access_denied', 'permission_denied', 'forbidden', 'policy_denied', 'invalid_arguments', 'invalid_input', 'not_found'):
-            raise Uncertain
-    if result.get('isError') is True or 'com.runeditrun/error' in meta:
-        if result.get('resultType', 'complete') != 'complete' or (isinstance(data, dict) and 'recorded' in data):
-            raise Uncertain
-        raise Refused
-    if (result.get('resultType') != 'complete' or result.get('isError') is not False
-            or not isinstance(data, dict) or 'error' in result or 'error' in data):
-        raise Uncertain
-    return data
+    return result
 
 
 class ComparisonDoor(Door):
@@ -178,32 +190,32 @@ class ComparisonDoor(Door):
         except (Exception, SystemExit) as error:
             raise NoAccess from error
         request = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name, 'arguments': args}}
-        # tool_door.post discards the status below 400, including redirects and 202 Accepted.
-        # Keep its single POST, protocol and private inputs, but require a final response.
-        from tool_door import PROTOCOL
-        with tempfile.NamedTemporaryFile('w', prefix='door-call-', suffix='.json') as staged:
-            json.dump(request, staged)
-            staged.flush()
-            done = subprocess.run(['curl', '-q', '-sS', '--globoff', '--max-time', '90', '-H', '@-', '-H', 'Content-Type: application/json',
-                                   '-H', 'Accept: application/json, text/event-stream', '-H', f'MCP-Protocol-Version: {PROTOCOL}',
-                                   '--data-binary', '@' + staged.name, '-w', '\n%{http_code}\n%{content_type}', '--', door.address],
-                                  input=f'Authorization: Bearer {door.token}\n', capture_output=True, text=True, timeout=120)
-        if done.returncode:
+        answer = self.how.post(door.address, door.token, request, decode=comparison_response)
+        result = rpc_result(answer, request['id'])
+        meta, data = result.get('_meta', {}), result.get('structuredContent')
+        complete = result.get('resultType') == 'complete'
+        if result.get('isError') is False:
+            if complete and 'com.runeditrun/error' not in meta and isinstance(data, dict) and 'error' not in data:
+                return data
             raise Uncertain
-        text, status, kind = done.stdout.rsplit('\n', 2)
-        if status.startswith('4') and status not in ('408', '499'):
+
+        # Older doors omit resultType on holds and refusals. A conflicting receipt settles neither.
+        if result.get('isError') is not True or ('resultType' in result and not complete) or data not in (None, {}):
+            raise Uncertain
+        if 'com.runeditrun/error' not in meta:
             raise Refused
-        kind = kind.partition(';')[0].strip().lower()
-        if status != '200' or kind not in ('application/json', 'text/event-stream'):
+        problem = meta['com.runeditrun/error']
+        if not isinstance(problem, dict):
             raise Uncertain
-        if kind == 'text/event-stream':
-            # Allow progress notifications, but never pick a winner between two responses.
-            events = ('\n'.join(line[5:] for line in event.splitlines() if line.startswith('data:')) for event in text.split('\n\n'))
-            replies = (json.loads(event, object_pairs_hook=unique_fields) for event in events if event.strip())
-            [answer] = [r for r in replies if not (isinstance(r, dict) and 'method' in r and 'id' not in r)]
-        else:
-            answer = json.loads(text, object_pairs_hook=unique_fields)
-        return comparison_result(answer, request['id'])
+        if self.how.held(result):
+            raise Held
+        code = problem.get('code')
+        if code == 'nothing_to_compare' and complete:
+            raise Refused
+        if code in ('access_denied', 'permission_denied', 'forbidden', 'policy_denied', 'invalid_arguments', 'invalid_input', 'not_found'):
+            raise Refused
+        # A service failure may occur after the save. Never classify it from its text.
+        raise Uncertain
 
 
 class Model:
@@ -422,7 +434,7 @@ def comparison_failure(action, error):
     if isinstance(error, Refused):
         return action + ' refused'
     if isinstance(error, Held):
-        return action + ' held for approval, outcome uncertain'
+        return action + ' held for approval'
     return action + ' outcome uncertain'
 
 

@@ -23,10 +23,12 @@ the company folder:
 2. `compare` then sets each beside the real answer in another such session and records `well`, `different` or `wrong`, with one
    sentence for the owner. What you would have left to the owner is not judged. HappyToHelp marks by itself every answer that
    says something about money that the real one does not, whatever the verdict is.
-3. Both end with what they used of the plan, what all messages would use, and the owner's page (Reports, Before you switch on).
-   Tell the owner those numbers and offer the rest. For more, run `write --sample 100` and `compare` again: recorded
-   messages are not done twice. Where the owner asked for all of it and the sample shows that it fits the plan, go on with `--all`.
-   After a stop or a plan limit the same command goes on where it was.
+3. Tell the owner what each step used and show them Reports, Before you switch on. Only `write` estimates the cost of
+   all messages. `compare` reads all turns waiting for comparison, regardless of the write sample, and counts only
+   incoming turns whose save it confirmed this run. If coverage is incomplete, check HappyToHelp before continuing.
+   Leave a held call for approval and never repeat a save with an uncertain outcome.
+   For a larger sample run `write --sample 100`, then `compare`. Where the owner asked for all of it and the sample
+   shows that it fits the plan, go on with `--all`.
 
 Read the page yourself before you hand it over: `happytohelp.switch_on.read` with `{"view":"wrong","days":90}`, then `money` and `hold`.
 Each answer stands beside your people's first reply, even where they corrected it later, so a real answer can be the one that

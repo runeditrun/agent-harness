@@ -63,6 +63,8 @@ class Door(http.server.BaseHTTPRequestHandler):
         if target in self.server.replies:
             status, change = self.server.replies[target]
             reply = change(reply)
+            if reply is None:  # Drop the connection after receiving the call.
+                return
         body = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
         if self.server.kind == "text/event-stream":
             body = b'data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\ndata: ' + body + b'\n\n'
@@ -157,6 +159,7 @@ class OneReplay(unittest.TestCase):
         for bad, change in [
             ("wrong id", lambda r: r | {"id": r["id"] + 1}),
             ("ambiguous id", lambda r: b'{"id":99,' + json.dumps(r).encode()[1:]),
+            ("invalid JSON number", lambda r: b'{"extra":NaN,' + json.dumps(r).encode()[1:]),
             ("incomplete", lambda r: r | {"result": r["result"] | {"resultType": "incomplete"}}),
             ("no id", lambda r: {"jsonrpc": "2.0", "result": r["result"]}),
             ("boolean id", lambda r: r | {"id": True}),
@@ -166,6 +169,8 @@ class OneReplay(unittest.TestCase):
             ("no flag", lambda r: r | {"result": {"resultType": "complete", "structuredContent": r["result"]["structuredContent"]}}),
             ("numeric flag", lambda r: r | {"result": r["result"] | {"isError": 0}}),
             ("error with receipt", lambda r: r | {"result": r["result"] | {"isError": True}}),
+            ("hold with receipt", lambda r: r | {"result": r["result"] | {"isError": True, "_meta": {
+                "com.runeditrun/error": {"code": "approval_required", "approval": {"id": "REAL-held"}}}}}),
             ("mixed", lambda r: r | {"error": {"code": -32602, "message": "REAL-params"}}),
             ("bad metadata", lambda r: r | {"result": r["result"] | {"_meta": ["REAL-meta"]}}),
         ]:
@@ -174,6 +179,7 @@ class OneReplay(unittest.TestCase):
                 self.server.replies["compare", "m1"] = (200, change)
                 run = self.check_incomplete(1, ["m0", "m1"], "uncertain")
                 self.assertNotIn("refused", run.stderr)
+                self.assertNotIn("held", run.stderr)
                 self.assertIn("15 tokens", run.stdout)
 
     def test_complete_event_stream_and_unexpected_content_type(self):
@@ -183,6 +189,8 @@ class OneReplay(unittest.TestCase):
         self.assertFalse((self.company / "seen").exists())
         self.server.kind = "text/event-stream"
         self.server.replies["compare", "m0"] = (200, lambda r: b'\n\ndata: '.join([json.dumps(r).encode()] * 2))
+        self.check_incomplete(0, ["m0"], "uncertain")
+        self.server.replies["compare", "m0"] = (200, lambda r: b'{"jsonrpc":"2.0","method":"progress","error":{}}\n\ndata: ' + json.dumps(r).encode())
         self.check_incomplete(0, ["m0"], "uncertain")
         self.server.replies.clear()
         run = self.run_step("compare")
@@ -208,8 +216,10 @@ class OneReplay(unittest.TestCase):
             return lambda r: {"jsonrpc": "2.0", "id": r["id"], "error": {"code": code, "message": "REAL-error"}}
 
         for status, change, reason in [
+            (200, lambda r: None, "uncertain"),
             (202, lambda r: r, "uncertain"), (307, lambda r: r, "uncertain"),
-            (403, lambda r: r, "refused"), (408, lambda r: r, "uncertain"), (502, lambda r: r, "uncertain"),
+            (401, lambda r: r, "refused"), (403, lambda r: r, "refused"), (408, lambda r: r, "uncertain"),
+            (409, lambda r: r, "uncertain"), (429, lambda r: r, "uncertain"), (502, lambda r: r, "uncertain"),
             (200, lambda r: b'{"REAL-cut-off', "uncertain"), (200, lambda r: {}, "uncertain"),
             (200, rpc(-32602), "refused"), (200, rpc(-32603), "uncertain"),
             (200, rpc(-32000), "uncertain"), (200, rpc("REAL-code"), "uncertain"),
@@ -219,6 +229,18 @@ class OneReplay(unittest.TestCase):
                 self.server.replies["compare", "m0"] = (status, change)
                 run = self.check_incomplete(0, ["m0"], reason)
                 self.assertNotIn("refused" if reason == "uncertain" else "uncertain", run.stderr)
+                self.assertNotIn("curl", run.stderr)
+
+    def test_nothing_to_compare_requires_an_unambiguous_refusal(self):
+        result = {"resultType": "complete", "isError": True, "content": [{"type": "text", "text": "REAL-details"}],
+                  "_meta": {"com.runeditrun/error": {"code": "nothing_to_compare"}}}
+        for change in [{}, {"isError": False}, {"isError": 1}, {"resultType": "incomplete"},
+                       {"structuredContent": {"recorded": {"id": "c1", "message_id": "m1"}}}]:
+            with self.subTest(change=change):
+                self.prepare_compare()
+                self.server.replies["compare", "m1"] = (200, lambda r: r | {"result": result | change})
+                run = self.check_incomplete(1, ["m0", "m1"], "uncertain" if change else "refused")
+                self.assertNotIn("refused" if change else "uncertain", run.stderr)
 
     def test_held_and_service_errors_are_distinct_and_do_not_expose_text(self):
         for problem, reason in [
@@ -233,6 +255,8 @@ class OneReplay(unittest.TestCase):
                 run = self.check_incomplete(1, ["m0", "m1"], reason)
                 if reason != "refused":
                     self.assertNotIn("refused", run.stderr)
+                if reason == "held":
+                    self.assertNotIn("uncertain", run.stderr)
 
     def test_uncertain_is_neither_a_receipt_nor_a_refusal(self):
         self.prepare_compare()

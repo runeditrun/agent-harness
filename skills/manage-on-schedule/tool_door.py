@@ -66,20 +66,22 @@ def answer(text, kind):
     return json.loads(text)
 
 
-def post(door, token, body):
-    """The bearer goes to curl on its standard input, never on a command line."""
+def post(door, token, body, *, decode=None):
+    """One POST with the bearer on stdin. A caller can check the raw reply with decode(text, status, kind)."""
     with tempfile.NamedTemporaryFile('w', prefix='door-call-', suffix='.json', delete=False) as staged:
         staged.write(json.dumps(body))
     try:
-        done = subprocess.run(['curl', '-q', '-sS', '--max-time', '90', '-H', '@-', '-H', 'Content-Type: application/json',
+        done = subprocess.run(['curl', '-q', '-sS', '--globoff', '--max-time', '90', '-H', '@-', '-H', 'Content-Type: application/json',
                                '-H', 'Accept: application/json, text/event-stream', '-H', f'MCP-Protocol-Version: {PROTOCOL}',
-                               '--data-binary', '@' + staged.name, '-w', '\n%{http_code}\n%{content_type}', door],
+                               '--data-binary', '@' + staged.name, '-w', '\n%{http_code}\n%{content_type}', '--', door],
                               input=f'Authorization: Bearer {token}\n', capture_output=True, text=True, timeout=120)
     finally:
         os.unlink(staged.name)
     if done.returncode != 0:
         raise Refused(f'curl exit {done.returncode}: {done.stderr.strip()[-300:]}')
     text, status, kind = done.stdout.rsplit('\n', 2)
+    if decode is not None:
+        return decode(text, status, kind)
     if not status.isdigit() or int(status) >= 400:
         code = re.search(r'"code"\s*:\s*"([a-z_]+)"', text)
         raise Refused(f'the door answered HTTP {status}: {" ".join(text.split())[:400]}', status, code and code[1])
