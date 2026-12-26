@@ -23,6 +23,8 @@ items = json.loads(given).get("items")
 answer = {"verdicts": [{"n": item["n"], "verdict": "wrong", "why": "It says something else."} for item in items]} if items else {"would": "reply", "reply": "Mine", "action": "", "needs": ""}
 if items and os.environ.get("MISSING"):
     answer["verdicts"].pop()
+if not items and os.environ.get("WOULD"):
+    answer["would"] = os.environ["WOULD"]
 print(json.dumps({"type": "system", "subtype": "init", "tools": json.loads(os.environ.get("TOOLS", "[]")), "mcp_servers": []}))
 print(json.dumps({"type": "result", "result": json.dumps(answer), "usage": {"input_tokens": 10, "output_tokens": 5}, "total_cost_usd": 0.01}))
 """
@@ -30,6 +32,11 @@ print(json.dumps({"type": "result", "result": json.dumps(answer), "usage": {"inp
 
 def complete(data):
     return {"resultType": "complete", "isError": False, "structuredContent": data}
+
+
+def held(reply):
+    problem = {"code": "approval_required", "approval": {"id": "REAL-approval"}}
+    return reply | {"result": {"isError": True, "content": [], "_meta": {"com.runeditrun/error": problem}}}
 
 
 class Door(http.server.BaseHTTPRequestHandler):
@@ -42,7 +49,7 @@ class Door(http.server.BaseHTTPRequestHandler):
         self.server.calls.append((name, args))
         target = (name, args.get("message_id", args.get("page")))
         if name != "read":
-            if target not in self.server.replies:
+            if target not in self.server.replies or target in self.server.persisted:
                 kept.setdefault(args["message_id"], {})[name] = args
             result = {"recorded": {key: args[key] for key in ("id", "message_id")}}
         elif "message_id" in args:
@@ -88,6 +95,7 @@ class OneReplay(unittest.TestCase):
         self.server.kind = "application/json"
         self.server.questions = QUESTIONS.copy()
         self.server.kept = {}
+        self.server.persisted = set()  # Save even when the response is lost.
         self.server.calls, self.server.pages, self.server.replies = [], [], {}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
@@ -340,6 +348,136 @@ class OneReplay(unittest.TestCase):
         self.assertEqual(self.state()["chosen"], ["m1"])
         self.assertEqual(self.state()["runs"][-1]["done"], 1)
         self.assertEqual([name for name, _ in self.server.calls], ["read", "read", "propose"])
+
+    def check_write(self, reason, *options, answers=2, attempts=("m0", "m1", "m2")):
+        self.server.calls.clear()
+        run = self.run_step("write", "--all", "--parallel", "1", *options)
+        self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+        self.assertIn(f"{answers} answers recorded", run.stdout)
+        self.assertIn(reason, run.stderr)
+        self.assertIn("Check HappyToHelp", run.stderr)
+        self.assertNotIn("again", run.stdout + run.stderr)
+        self.assertNotIn("All 3 messages", run.stdout)
+        self.assertCountEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], attempts)
+        state = self.state()
+        self.assertEqual(state["runs"][-1]["done"], answers)
+        self.assertNotIn("REAL-", run.stdout + run.stderr + json.dumps(state))
+        return run
+
+    def test_write_counts_only_receipts_for_the_listed_turn_and_keeps_other_answers(self):
+        for data in [{}, {"recorded": None}, {"recorded": {}}, {"recorded": {"message_id": "m1"}},
+                     {"recorded": {"id": "c0", "message_id": "m1"}}, {"recorded": {"id": "c1", "message_id": "m0"}}]:
+            with self.subTest(data=data):
+                self.server.kept.clear()
+                self.server.replies["propose", "m1"] = (200, lambda r: r | {"result": complete(data)})
+                run = self.check_write("uncertain")
+                self.assertEqual(set(self.server.kept), {"m0", "m2"})
+                self.assertIn("45 tokens", run.stdout)
+                self.assertEqual(self.state()["runs"][-1]["sessions"], 3)
+
+    def test_write_separates_pending_approval_refusal_and_unreliable_responses(self):
+        for status, change, reason in [
+            (200, held, "held for approval"),
+            (200, lambda r: r | {"result": {"isError": True, "content": [{"text": "REAL-refusal"}]}}, "refused"),
+            (200, lambda r: None, "uncertain"), (503, lambda r: r, "uncertain"),
+            (200, lambda r: r | {"id": True}, "uncertain"),
+            (200, lambda r: r | {"result": r["result"] | {"resultType": "incomplete"}}, "uncertain"),
+            (200, lambda r: r | {"result": r["result"] | held(r)["result"]}, "uncertain"),
+        ]:
+            with self.subTest(status=status, reason=reason):
+                self.server.kept.clear()
+                self.server.replies["propose", "m1"] = (status, change)
+                run = self.check_write(reason)
+                for other in {"held", "refused", "uncertain"} - {reason.split()[0]}:
+                    self.assertNotIn(other, run.stderr)
+
+    def test_exclusion_needs_its_own_receipt_and_does_not_stop_independent_work(self):
+        (self.company / "customers.csv").write_text("m0@studio.example")
+        uncertain = "outcome uncertain (missing or mismatched receipt)"
+        for change, reason in [(held, "held for approval"), (lambda r: r | {"result": complete({})}, uncertain),
+                               (lambda r: r | {"result": complete({"recorded": {"id": "c2", "message_id": "m2"}})}, uncertain)]:
+            with self.subTest(reason=reason):
+                self.server.kept.clear()
+                self.server.replies["propose", "m1"] = (200, change)
+                run = self.check_write("exclusion save " + reason, "--customers", "customers.csv", answers=1)
+                self.assertNotIn("refused", run.stderr)
+                self.assertIn("1 message is left out by confirmed saves this run", run.stdout)
+                self.assertIn("Unconfirmed exclusions: 1", run.stdout)
+                self.assertNotIn("2 messages are left out", run.stdout)
+                self.assertEqual({mid: value["propose"]["would"] for mid, value in self.server.kept.items()},
+                                 {"m0": "reply", "m2": "left_out"})
+                self.assertEqual(self.state()["runs"][-1]["sessions"], 1)
+
+    def test_write_rejects_a_changed_context_before_the_model_or_save(self):
+        def changed(reply):
+            reply["result"]["structuredContent"]["turn"]["conversation_id"] = "REAL-other"
+            return reply
+        self.server.replies["read", "m1"] = (200, changed)
+        self.check_write("context read uncertain", attempts=("m0", "m2"))
+        self.assertEqual(self.state()["runs"][-1]["sessions"], 2)
+
+    def test_model_can_propose_a_hold_but_cannot_exclude_a_customer(self):
+        run = self.run_step("write", "--sample", "1", WOULD="left_out")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertEqual(self.state()["runs"][-1]["done"], 0)
+        self.assertNotIn("propose", [name for name, _ in self.server.calls])
+        run = self.run_step("write", WOULD="hold")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.server.kept["m1"]["propose"]["would"], "hold")
+        self.assertEqual(self.state()["runs"][-1]["done"], 1)
+        self.assertNotIn("held for approval", run.stderr)
+
+    def test_duplicate_or_conflicting_listed_ids_cannot_inflate_the_write_count(self):
+        def changed(reply):
+            turns = reply["result"]["structuredContent"]["turns"]
+            turns.extend([turns[0], turns[1] | {"conversation_id": "REAL-other"}, {"message_id": " ", "conversation_id": "c0"}])
+            return reply
+        self.server.replies["read", 1] = (200, changed)
+        run = self.check_write("conflicting", attempts=("m0", "m2"))
+        self.assertIn("duplicate", run.stderr)
+        self.assertIn("invalid incoming message ID", run.stderr)
+
+    def test_lost_response_after_persistence_is_still_unconfirmed_on_return(self):
+        self.server.persisted.add(("propose", "m1"))
+        self.server.replies["propose", "m1"] = (200, lambda r: None)
+        run = self.run_step("write", "--sample", "3")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        self.assertIn("draft save outcome uncertain", run.stderr)
+        self.assertEqual(len(self.server.kept), 3)
+        self.assertCountEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], QUESTIONS)
+        self.server.questions["m3"] = QUESTIONS["m1"] | {"message_id": "m3"}
+        self.server.calls.clear()
+        later = self.run_step("write")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([name for name, _ in self.server.calls], ["read"])
+        self.assertEqual([run["done"] for run in self.state()["runs"]], [2, 0])
+        self.assertEqual(self.state()["chosen"], list(QUESTIONS))
+        self.assertIn("earlier", later.stdout)
+        self.assertNotIn("Nothing left", later.stdout)
+
+    def test_later_listing_cannot_settle_an_earlier_save(self):
+        self.server.replies["propose", "m1"] = (200, lambda r: r | {"result": complete({})})
+        self.check_write("uncertain")
+        del self.server.questions["m1"]
+        self.server.questions["m3"] = QUESTIONS["m1"] | {"message_id": "m3"}
+        self.server.calls.clear()
+        later = self.run_step("write", "--all")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([args["message_id"] for name, args in self.server.calls if name == "propose"], ["m3"])
+        self.assertEqual([run["done"] for run in self.state()["runs"]], [2, 1])
+        self.assertIn("confirmed this run", later.stdout)
+        self.assertIn("earlier", later.stdout)
+
+        self.server.replies["compare", "m3"] = (200, held)
+        self.check_incomplete(1, ["m0", "m3"], "held for approval")
+        # The turn leaves the window without a verdict. The next empty view proves no resolution.
+        del self.server.questions["m3"], self.server.kept["m3"]
+        self.server.calls.clear()
+        later = self.run_step("compare")
+        self.assertEqual(later.returncode, 0, later.stderr)
+        self.assertEqual([name for name, _ in self.server.calls], ["read"])
+        self.assertEqual([run["done"] for run in self.state()["runs"]], [2, 1, 1, 0])
+        self.assertIn("earlier", later.stdout)
 
     def test_changing_totals_without_duplicates_still_warn(self):
         self.prepare_compare()

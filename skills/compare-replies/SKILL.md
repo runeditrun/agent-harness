@@ -23,12 +23,22 @@ the company folder:
 2. `compare` then sets each beside the real answer in another such session and records `well`, `different` or `wrong`, with one
    sentence for the owner. What you would have left to the owner is not judged. HappyToHelp marks by itself every answer that
    says something about money that the real one does not, whatever the verdict is.
-3. Tell the owner what each step used and show them Reports, Before you switch on. Only `write` estimates the cost of
-   all messages. `compare` reads all turns waiting for comparison, regardless of the write sample, and counts only
-   incoming turns whose save it confirmed this run. If coverage is incomplete, check HappyToHelp before continuing.
-   Leave a held call for approval and never repeat a save with an uncertain outcome.
+3. Tell the owner what each step used and show them Reports, Before you switch on. Only a successful `write` with
+   usage figures estimates the cost of all messages. `compare` reads all turns waiting for comparison, regardless of
+   the write sample. Report any gaps alongside the counts.
    For a larger sample run `write --sample 100`, then `compare`. Where the owner asked for all of it and the sample
    shows that it fits the plan, go on with `--all`.
+
+**What counts.** Each run counts a save only when HappyToHelp returns `recorded.id` and `recorded.message_id`
+matching the original conversation and incoming message. `write` reports exclusions separately from answers.
+An answer with `would: hold` can have a confirmed save. A save held for approval stays unconfirmed.
+These receipts identify the turn. They cannot prove the exact answer pair, delivery or readiness to send.
+
+**Before another run**, check earlier gaps in HappyToHelp, even if the list has changed or emptied. Leave a held
+call for approval and check what actually ran after the decision. Respect a refusal. For a lost, missing or
+mismatched receipt, check the original turn without repeating the save. If you cannot establish the outcome,
+leave it open. Replay keeps sample IDs and run totals only. A new run can pick up the same turn with a new
+idempotency key, and a turn disappearing from the list does not confirm its save.
 
 Read the page yourself before you hand it over: `happytohelp.switch_on.read` with `{"view":"wrong","days":90}`, then `money` and `hold`.
 Each answer stands beside your people's first reply, even where they corrected it later, so a real answer can be the one that
@@ -40,7 +50,8 @@ is wrong; say so where you see it. `before` is what the customer had already bee
   `write --customers work/customers.csv`. Messages from anybody else, also people who only asked before buying, are
   left out, counted on the page and listed there under Left out. Tell the owner how many, from which list and day, and
   that a customer who writes from another address than the one that pays is among them. Add the address, or
-  `@company.example` for a whole company, run it again, and they are back in. A list that comes after the first run works too.
+  `@company.example` for a whole company, to include it in a future selection after checking any earlier gaps.
+  A list that comes after the first run works too.
 - **Do not write or correct these answers yourself.** You can read the tickets, so you may know how they ended. An answer that
   is recorded again is marked on the page.
 - **Rules the owner gives you now** (refund days, what may be promised) go in a file: `--rules FILE`. Never put there what you
