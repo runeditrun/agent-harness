@@ -161,15 +161,14 @@ async function websiteInquiries(call) {
 const failed = (reason, cause, code = cause?.code, reading = cause?.reading) => Object.assign(Error('The tool watch could not read its paired door.'),
  { reason, code, reading, ended: cause?.ended });
 
-// A door's short bearer is kept per tool and scope set: the watch asks one scope, the scoreboard every scope the door declares.
-const scopesOf = source => source.scopes ?? [source.scope];
-const held = source => `${source.app} ${scopesOf(source).join(' ')}`;
+// Keep a separate bearer for each tool and scope.
+const held = source => `${source.app} ${source.scope}`;
 
 async function access(source, business, cache, signal) {
  const key = held(source), kept = cache.get(key);
  if (kept && kept.until > Date.now()) return Object.assign(kept, { kept: true });
  cache.delete(key);
- const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: scopesOf(source) })], signal)
+ const granted = await business('app.access', ['--args', JSON.stringify({ seed: source.app, scopes: [source.scope] })], signal)
   .catch(error => { throw failed(signal.aborted ? 'timeout' : `access:${error.code ?? 'refused'}`, error, ownKeyCode(false, 0, error.code) ?? error.code); });
  let resource;
  try { resource = new URL(granted?.resource); } catch { throw failed('access:invalid'); }
