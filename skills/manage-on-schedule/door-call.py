@@ -9,9 +9,9 @@
 <tool> is the tool's catalogue listing (installations.list `listing`, agent-surface.json). Scopes are the ones the tool asks for.
 batch makes several calls in one command, in order: one JSON object a line, {"name": "...", "arguments": {...}}, on standard
 input or in FILE; {"forms": ["<call>", ...]} says how those calls are filled in, and {"business": "session.report",
-"arguments": {...}} calls the Business, only if nothing above it was refused, or held where the call had no ask_owner. What an
-answer above already said in the same words is not said again. Neither is what is null. Without --scopes it asks for the calls'
-own names, which are HappyToHelp's scopes.
+"arguments": {...}} calls the Business, only after success or an expected hold reported without uncertainty. Without
+--scopes, batch asks for the calls' names. Give --scopes when the tool uses different names. Forms show what this access
+can see and grant nothing. Batch keeps structured values intact and names the receipt without naming the people on it.
 Add --door ADDRESS to use an address you already hold: it must be the door the Business gives.
 It asks the Business for this computer's short access to the tool (`rer business call app.access`), which names the
 tool's door. Where the owner keeps a key of their own for the tool on this computer (pack/own-key), it uses that one and never
@@ -20,10 +20,9 @@ never printed) and prints the answer's result. The door applies the company's si
 and the owner's approval for a customer send. Where a session reads the answer itself, one a door gives twice, as text and
 as structuredContent, is printed once, as structuredContent, and `list` leaves out what a caller does not need (`rpc
 tools/list` prints it all). Into a program, a pipe or a file of its own it goes whole, as the door gave it. A call the door
-holds for the owner is put on their Today here, once, with the
-access that made it (a tool lets no other read it); what was done is said on standard error. --no-mail, or "no_mail": true beside
-"name" in a line of a batch, puts it there without a mail to them.
-Exit: 0 the result, 1 the Business, the door or the tool refused (its words are printed), 2 a usage error, 3 held for the owner's yes.
+holds for the owner is reported with the access that made it. Check standard error for the receipt.
+--no-mail, or "no_mail": true beside "name" in a batch, asks for Today without a mail.
+Exit: 0 the result, 1 a failure or uncertain receipt, 2 a usage error, 3 the tool held the call.
 """
 import argparse, json, os, shutil, subprocess, sys
 from collections import namedtuple
@@ -31,9 +30,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
-from tool_door import Refused, own_key, post
+from tool_door import Refused, origin_of, own_key, post
 
 HELD = 3
+UNRESOLVED_HOLD = object()  # A prepared report cannot assume what became of this call.
 
 
 class Door(namedtuple('Door', 'token address')):
@@ -128,10 +128,99 @@ def send(door, body):
         raise Refused(f'{error}\n{words}: pack/skills/set-up/own-key.md. Take no other road into {door.tool}')
 
 
+class ReportProblem(Exception):
+    """A failed command can still have saved the report."""
+
+    def __init__(self, given, outcome='receipt unknown'):
+        request = given['need'].get('request_id') if isinstance(given.get('need'), dict) else None
+        where = f"session {given.get('session', '(unnamed)')}" + (f', request {request}' if request else '')
+        super().__init__(f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.')
+
+
+def report_object(text):
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def same_ask(wanted, kept):
+    """Match the ask as the Business stores it. Older replies can omit everything except its key."""
+    key = 'request_id' if wanted.get('request_id') else 'action'
+    if not wanted.get(key) or key not in kept:
+        return False
+    expected = wanted.copy()
+    # Without a supplied decision ID, two different proposals can have the same button.
+    plain = ('action', 'words', 'because', 'default') if key == 'action' and wanted.get('kind') == 'decision' else ('action',)
+    for field in plain:
+        if isinstance(wanted.get(field), str) and wanted[field] != kept.get(field):
+            expected[field] = ' '.join(wanted[field].split())
+    # The Business supplies its own button for a bound policy proposal.
+    if wanted.get('class') == 'policy_revision' and wanted.get('policy_revision') and wanted['policy_revision'] == kept.get('policy_revision'):
+        expected.pop('action', None)
+    page = wanted.get('page')
+    if isinstance(page, str):
+        if origin_of(page) == page and kept.get('page') == page + '/':
+            expected['page'] = page + '/'
+        if '/native-approvals/' in page:
+            expected['native_reference'] = page.rsplit('/', 1)[-1]
+    fields = {'kind', 'class', 'request_id', *plain, 'page', 'rule', 'native_reference', 'policy_revision'}
+    return all(expected[k] == kept[k] for k in fields & expected.keys() & kept.keys())
+
+
+def report_receipt(done, given):
+    # Read only the Business envelope, never a code quoted in a message, tool result or customer text.
+    reply, diagnostic = report_object(done.stdout), report_object(done.stderr)
+    changed = False
+    for answer in (reply, diagnostic):
+        error = answer.get('error')
+        for part in (answer, error, error.get('data') if isinstance(error, dict) else None):
+            if not isinstance(part, dict):
+                continue
+            if part.get('code') == 'session_report_committed':
+                at = part.get('reported_at') or answer.get('reported_at')
+                when = f' at {at}' if at else ''
+                raise ReportProblem(given, f'was saved{when}. A later step failed (session_report_committed)')
+            changed |= part.get('code') == 'session_changed'
+    if changed:
+        raise Refused('session.report refused (session_changed)')
+    if done.returncode or any(row.get('isError') or row.keys() & {'error', 'status', 'http_status', 'code'} for row in (reply, diagnostic)):
+        raise ReportProblem(given)
+    if any(reply[key] != given[key] for key in ('session', 'state') if key in reply and key in given):
+        raise ReportProblem(given, 'receipt unknown (different session or state)')
+
+    # Older replies can echo the state or ask without a timestamp. A save alone doesn't confirm an ask.
+    wanted, kept, at = given.get('need'), reply.get('need'), reply.get('reported_at')
+    if not wanted:
+        if not kept and not reply.get('need_dropped') and (at or given.get('state') and given['state'] == reply.get('state')):
+            return reply
+        raise ReportProblem(given)
+    if isinstance(wanted, dict) and isinstance(kept, dict) and not reply.get('need_dropped') and same_ask(wanted, kept):
+        # Not now is explicit. Otherwise the same mail state can mean processing, executed or rejected.
+        mail = reply.get('owner_mail')
+        if not reply.get('put_away') and isinstance(mail, dict) and mail.get('state') == 'not_waiting':
+            when = f' at {at}' if at else ''
+            raise ReportProblem(given, f'was saved{when}. Today did not count this ask as waiting. '
+                                'Check open_asks and, for a held call, held_call_answers if available. '
+                                'If still unclear, check tool status only. Do not assume an answer or repeat the action')
+        return reply
+    if at:
+        raise ReportProblem(given, f'was saved at {at} without confirmation of this ask')
+    raise ReportProblem(given)
+
+
 def business(tool, arguments):
     """One call to the Business. The arguments go in on standard input: they can hold a customer's words."""
-    done = subprocess.run(['rer', 'business', 'call', tool, '--args-file', '-', '--json'], input=json.dumps(arguments),
-                          capture_output=True, text=True, timeout=90)
+    try:
+        done = subprocess.run(['rer', 'business', 'call', tool, '--args-file', '-', '--json'], input=json.dumps(arguments),
+                              capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        if tool != 'session.report':
+            raise
+        raise ReportProblem(arguments, f'receipt unknown ({type(error).__name__})') from error
+    if tool == 'session.report':
+        return report_receipt(done, arguments)
     if done.returncode != 0:
         raise Refused(f'{tool}: ' + ' '.join((done.stdout or done.stderr).split())[:600])
     return json.loads(done.stdout)
@@ -203,47 +292,58 @@ def mails_by_choice():
 def put_on_today(waiting, options, params, door, no_mail=False):
     """Goes on from a held call with the same access, and never makes that call again."""
     approval = waiting['approval']
-    print(f"door-call: HELD, not refused. This call waits for a yes (approval {approval['id']}). Do not make it again.",
+    print(f"door-call: HELD, not refused. The tool requested approval {approval['id']}. Do not make the call again.",
           file=sys.stderr)
     if door.own:
         # Only the owner's own sign-in in the tool answers this one: the Business cannot read what their own agent asked.
         print(f"door-call: it waits for the owner in the tool, at {approval['url']}. Say in your report that it waits there.", file=sys.stderr)
-        return
+        return False
     asked = need = None
     try:
         asked = ask(waiting, params, door)
+        if asked.get('id', approval['id']) != approval['id']:
+            print('door-call: The request names another approval. Check the original call’s status only.', file=sys.stderr)
+            return False
         found = business('native_approval.reference', asked)
+        if any(asked[k] != found[k] for k in ('business', 'installation', 'id') if k in asked and k in found):
+            print('door-call: The Business returned another reference. Check the original call’s status only.', file=sys.stderr)
+            return False
         need = found['need']
+        if not isinstance(need, dict) or not need:
+            raise Refused('native_approval.reference gave no ask')
         if no_mail and mails_by_choice():
             need = {**need, 'no_mail': True}
         elif no_mail:
-            print('door-call: this Business has no `no_mail` yet, so the owner may get a mail for it.', file=sys.stderr)
+            print('door-call: could not confirm support for `no_mail`. The Business may queue mail for this ask.', file=sys.stderr)
         session = options.session or os.environ.get('RER_SESSION') or next(
             (row['session'] for row in business('read_handover', {})['sessions'] if row['state'] in ('started', 'working')), None)
         if not session:
             raise Refused('no session of this computer is open to report it in')
         # session.report keeps each ask under its action, which names the approval: several held calls stand side by side.
-        words = f'Something I prepared in {options.tool} waits for your yes. It is on your Today.'
+        words = f'Something I prepared in {options.tool} was held for approval.'
         saved = business('session.report', {'session': session, 'state': 'working', 'words': words, 'need': need})
-        if not saved.get('need'):
-            raise Refused('session.report kept no ask: ' + json.dumps(saved)[:400])
+    except ReportProblem as error:
+        print(f"door-call: {error} Approval {approval['id']}.", file=sys.stderr)
+        return False
     except (Refused, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         words = str(error) if isinstance(error, Refused) else f'an answer that could not be used ({type(error).__name__})'
         print(f"door-call: putting it on the owner's Today did not go through: {words}", file=sys.stderr)
-        report = 'session.report under your own session, state working'
         if need:
-            left = f'pass this need, unchanged, to {report}: {json.dumps(need)}'
+            print(f'door-call: unfiled need: {json.dumps(need)}', file=sys.stderr)
         elif asked:
-            left = ('unless that says the approval is over, do any step it names, then pass these arguments, unchanged, to '
-                    f'native_approval.reference, and the need it returns to {report}: {json.dumps(asked)}')
-        else:
-            left = (f"if the owner must answer this one, ask them with {report}: a need of kind company_review, its page the tool's "
-                    'address in installations.list, its rule why the tool holds the call, its because where in the tool it waits')
-        print(f'door-call: {left}', file=sys.stderr)
-        return
-    print(f"door-call: it stands on the owner's Today now, reported in session {session}"
-          + (', with its exact words' if found.get('quote') else '') + (f", until {found['act_by']}" if found.get('act_by') else '')
-          + '. Nothing more is needed to ask for it.', file=sys.stderr)
+            print(f'door-call: native_approval.reference arguments: {json.dumps(asked)}', file=sys.stderr)
+        return False
+    mail = saved.get('owner_mail')
+    if saved.get('put_away'):
+        note = 'The owner chose Not now. This approves nothing. Go on without it and do not ask again.'
+    elif isinstance(mail, dict) and mail.get('state') in ('today_only', 'queued', 'already', 'uncertain'):
+        note = 'Today listed it as waiting when reported. This does not confirm mail delivery, approval or execution.'
+    else:
+        note = 'Check open_asks in read_handover before assuming it waits on Today.'
+    if found.get('act_by') and not saved.get('put_away'):
+        note += f" The reference gave a deadline of {found['act_by']}."
+    print(f'door-call: The Business saved the ask in session {session}. {note}', file=sys.stderr)
+    return True
 
 
 def main():
@@ -253,7 +353,7 @@ def main():
     parser.add_argument('name', nargs='?')
     parser.add_argument('--scopes', help='comma-separated scopes the tool asks for')
     parser.add_argument('--session', help="your session's name at the Business, for a held call; the runner's own is known")
-    parser.add_argument('--no-mail', action='store_true', help='a held call goes on their Today without a mail')
+    parser.add_argument('--no-mail', action='store_true', help='request no mail when reporting a held call')
     parser.add_argument('--door', help='an address you hold for this tool; it must be the door the Business gives')
     given = parser.add_mutually_exclusive_group()
     given.add_argument('--args')
@@ -266,22 +366,26 @@ def main():
         refuse('--scopes is needed')
     asked = options.scopes.split(',') if options.scopes else [row['name'] for row in rows if 'name' in row]
     method, params = request(options) if not rows else (None, None)
-    if rows and all('business' in row for row in rows):  # a report sent again by itself enters no tool
-        return max([to_business(row, '') for row in rows])
-    door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
-    if options.door and door_of(options.door) != door.address:
-        refuse(f'--door is not the door this company has for {options.tool} ({door.address})')
+    door = None
+    if not rows or any('business' not in row for row in rows):
+        door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))
+        if options.door and door_of(options.door) != door.address:
+            refuse(f'--door is not the door this company has for {options.tool} ({door.address})')
     if not rows:
         return one(options, method, params, door)
-    ended, said, stop = [], set(), ''
+    status, stop = 0, ''
     for row in rows:
-        ended.append(several(options, row, door, said) if 'business' not in row else to_business(row, stop))
+        code = to_business(row, stop) if 'business' in row else several(options, row, door)
         # The report was written before the answers: it knows of a yes to wait for only where the call itself asked for one.
-        if ended[-1] == 1:
-            stop = 'a call above was refused'
-        elif ended[-1] == HELD and not (row.get('arguments') or {}).get('ask_owner'):
-            stop = stop or "a call above waits for the owner's yes, and it did not ask for one. Say so in your report"
-    return next((code for code in (1, HELD) if code in ended), 0)
+        if code == 1:
+            status, stop = 1, 'check the preceding call before reporting'
+        elif code in (HELD, UNRESOLVED_HOLD):
+            status = status or HELD
+            if code is UNRESOLVED_HOLD:
+                stop = stop or "check the held call's status before reporting"
+            elif not stop and not (row.get('arguments') or {}).get('ask_owner'):
+                stop = "the tool held a call that did not ask for approval. Account for that in your report"
+    return status
 
 
 def one(options, method, params, door):
@@ -302,46 +406,31 @@ def one(options, method, params, door):
 
 
 def say(name, value):
-    print(f'## {name}\n{json.dumps(value, ensure_ascii=False)}', flush=True)
+    print(f'## {name}', json.dumps(value, ensure_ascii=False, separators=(',', ':')), sep='\n', flush=True)
 
 
 def to_business(row, stop):
+    given = row.get('arguments') or {}
     if stop:
         print(f"## {row['business']}\nnot sent: {stop}", flush=True)
+        if row['business'] == 'session.report' and isinstance(given.get('need'), dict):
+            say('unsent need', labels(given['need'], ('kind', 'class', 'request_id', 'action')))
         return 0
     try:
-        given = row.get('arguments') or {}
         saved = business(row['business'], given)
         say(row['business'], {key: value for key, value in saved.items() if key not in given or given[key] != value})
         return 0
-    except (Refused, ValueError) as error:
+    except (ReportProblem, Refused, ValueError) as error:
         print(f"## {row['business']}\ndoor-call: {error}", flush=True)
         return 1
 
 
-def new_only(value, said):
-    """The value without what an answer above already gave: a longer listed thing keeps its number or id, a longer text says so.
-    What is null is left out, and so is a time in milliseconds that stands beside itself in words (at, at_iso)."""
-    if isinstance(value, dict):
-        return {key: new_only(item, said) for key, item in value.items() if item is not None and not value.get(f'{key}_iso')}
-    if isinstance(value, str):
-        if len(value) <= 60 or value not in said:
-            said.add(value)
-            return value
-        return '(as above)'
-    if not isinstance(value, list):
-        return value
-    rows = []
-    for item in value:
-        name = next((key for key in ('number', 'id') if isinstance(item, dict) and key in item), None)
-        words = json.dumps(item, sort_keys=True) if name else ''
-        rows.append({name: item[name], 'as_above': True} if words and words in said else new_only(item, said))
-        if len(words) > 120:
-            said.add(words)
-    return rows
+def labels(source, keys, prefix=''):
+    """Keep only named text fields. Receipts also identify people and forms may carry private metadata."""
+    return {key: source[prefix + key] for key in keys if isinstance(source.get(prefix + key), str)}
 
 
-def several(options, row, door, said):
+def several(options, row, door):
     """One line of a batch, answered under its name: its structured content where it has one."""
     method, params = ('tools/list', {}) if 'forms' in row else ('tools/call', {'name': row['name'], 'arguments': row.get('arguments') or {}})
     try:
@@ -354,16 +443,32 @@ def several(options, row, door, said):
         say(row.get('name', 'forms'), reply.get('error'))
         return 1
     if 'forms' in row:
+        if result.get('isError'):
+            say('forms', result.get('content'))
+            return 1
+        missing = list(row['forms'])
         for tool in result.get('tools', []):
-            if tool['name'] in row['forms']:
-                say(tool['name'] + ', its form', {'does': tool.get('description'), 'takes': tool.get('inputSchema')})
+            if tool['name'] in missing:
+                fields = labels(tool.get('_meta') or {}, ('scope', 'proof', 'proof-kind'), 'com.runeditrun/')
+                say(tool['name'] + ', its form', {'does': tool.get('description'), 'takes': tool.get('inputSchema'), **fields})
+                missing = [name for name in missing if name != tool['name']]
+        if missing:
+            say('forms not listed', missing)
         return 0
     waiting = held(result)
     plain = not waiting and not result.get('isError') and 'structuredContent' in result
-    say(row['name'], new_only(result['structuredContent'], said) if plain else once(result))
+    meta = result.get('_meta') or {}
+    receipt = meta.pop('com.runeditrun/receipt', None)
+    # A repeated id, a null and the numeric time next to its ISO label can all be inputs to the next call.
+    value = result['structuredContent'] if plain else once(result)
+    if plain and meta.get('com.runeditrun/untrusted') and not (isinstance(value, dict) and value.get('_notice')):
+        say(row['name'] + ', untrusted', True)
+    say(row['name'], value)
+    if isinstance(receipt, dict):
+        say(row['name'] + ', receipt', labels(receipt, ('id', 'decision_id', 'approval_id', 'standing_approval', 'yes')))
     if waiting:
-        put_on_today(waiting, options, params, door, options.no_mail or row.get('no_mail') is True)
-        return HELD
+        resolved = put_on_today(waiting, options, params, door, options.no_mail or row.get('no_mail') is True)
+        return HELD if resolved else UNRESOLVED_HOLD
     return 1 if result.get('isError') else 0
 
 
