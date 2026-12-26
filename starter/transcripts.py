@@ -2,6 +2,7 @@
 folder of its own files, work/<pass id>/. passes/transcripts.json says after how many days without a new line (keep_days) and
 from when that counts: since for transcripts, work_since for folders. The first session that finds no such file or no
 work_since writes it, so nothing from before that session goes: a deletion cannot be undone. If any of it is odd, nothing goes."""
+import codecs
 from datetime import datetime, timezone
 import errno
 import json
@@ -14,6 +15,7 @@ import tempfile
 import time
 
 KEEP_DAYS = 30
+MAX_REFERENCE = 4096
 TIME = "%Y-%m-%dT%H:%M:%SZ"
 STAMP = "%Y%m%dT%H%M%SZ"
 # The names agent_pool.py and run-pass.sh give one.
@@ -42,7 +44,7 @@ def look(path):
 
 def note_path(company, path, found):
     """Keep each work entry needed to open this path, including the ones holding intermediate links.
-    Follow only these components, never a linked tree or a path outside the company."""
+    Return the local path, if any. Never follow a linked tree or a path outside the company."""
     work, here = company / "work", company
     parts = list(reversed(path.relative_to(company).parts))
     links = 0
@@ -76,6 +78,7 @@ def note_path(company, path, found):
                 return
             here = company
         parts.extend(reversed(target.parts))
+    return here
 
 
 def records(company):
@@ -83,6 +86,37 @@ def records(company):
         root = company / name
         if not root.is_symlink() and root.is_dir():
             yield root
+
+
+def note_names(text, found, complete=True):
+    for match in re.finditer(r"work/([\w.:@+-]+)", text):
+        if complete or match.end() < len(text):
+            found.add(match[1].rstrip(".:"))
+    found.update(name for pair in re.findall(rf"work/({PASS_ID})|({PASS_ID})/", text) for name in pair)
+
+
+def note_page(company, path, found):
+    """A linked page may be large. Scan at most its initial size, overlapping reads so a path can span two."""
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as page:
+        info = os.fstat(page.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            return
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        remaining, tail = info.st_size, ""
+        while remaining > 0:
+            block = page.read(min(remaining, 64 * 1024))
+            if not block:
+                raise OSError(errno.EIO, "Page shortened while reading", path)
+            remaining -= len(block)
+            text = tail + decoder.decode(block, final=not remaining)
+            note_names(text, found, complete=not remaining)
+            for match in re.finditer(r"work/[\w.:@+/-]+", text):
+                if remaining and match.end() == len(text):
+                    continue  # A partial path could name a different alias.
+                reference = match[0]
+                if len(reference) <= MAX_REFERENCE:
+                    note_path(company, company / reference.rstrip(".:"), found)
+            tail = text[-MAX_REFERENCE:]
 
 
 def named(company):
@@ -93,19 +127,12 @@ def named(company):
             folders[:] = [name for name in folders if name != ".git"]
             for name in folders + files:
                 path = Path(folder) / name
+                target = path
                 if path.is_symlink():
-                    # Keep the literal target as well as the work entries along it, without opening the linked file.
-                    text = os.readlink(path)
-                    note_path(company, path, found)
-                elif path.is_file():
-                    text = path.read_text(errors="replace")
-                    for reference in re.findall(r"work/[\w.:@+/-]+", text):
-                        if len(reference) <= 4096:
-                            note_path(company, company / reference.rstrip(".:"), found)
-                else:
-                    continue
-                found.update(name.rstrip(".:") for name in re.findall(r"work/([\w.:@+-]+)", text))
-                found.update(name for pair in re.findall(rf"work/({PASS_ID})|({PASS_ID})/", text) for name in pair)
+                    note_names(os.readlink(path), found)
+                    target = note_path(company, path, found)
+                if target is not None and path.is_file():
+                    note_page(company, target, found)
     return found
 
 

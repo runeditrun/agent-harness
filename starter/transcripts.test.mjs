@@ -93,10 +93,10 @@ test('a returning manager can still open files the record names through local wo
  const passes = join(folder, 'passes'), work = join(folder, 'work'), record = join(folder, 'record'), operations = join(folder, 'operations');
  for (const path of [passes, join(work, 'evidence'), record, operations]) await mkdir(path, { recursive: true });
  await writeFile(join(passes, 'transcripts.json'), JSON.stringify({ keep_days: 30, since: at(60), work_since: at(60) }));
- const own = async (seat, days) => {
+ const own = async (seat, days, text) => {
   const name = seat + '-' + at(days).replace(/[-:]/g, ''), path = join(work, name);
   await mkdir(path);
-  await writeFile(join(path, 'note'), name + '\n');
+  await writeFile(join(path, 'note'), text ?? name + '\n');
   for (const part of [join(path, 'note'), path]) await utimes(part, ago(days), ago(days));
   return name;
  };
@@ -110,14 +110,30 @@ test('a returning manager can still open files the record names through local wo
  await symlink(`../${receipt}/note`, join(work, 'evidence/receipt'));
  await writeFile(join(record, 'week.md'), `See work/evidence/receipt. Pass ${done} is finished.`);
 
+ // A linked page can name other work, even when the page itself lives in an old session.
+ const plan = await own('manager', 45), invoice = await own('specialist', 46), draft = await own('manager', 47);
+ // Split a reference across reads. Its prefix is a different, unused alias.
+ const index = await own('specialist', 48, 'work/evidence/in'.padStart(65536) + `voice and ${draft}/note.`);
+ const unused = await own('manager', 49), unrelated = await own('specialist', 50);
+ await mkdir(join(folder, 'notes'));
+ await writeFile(join(folder, 'notes/plan'), `Open work/${plan}/note.`);
+ await writeFile(join(folder, 'notes/unused'), `work/${unused}/note`);
+ await symlink('../notes/plan', join(record, 'plan.md'));
+ await symlink('../notes', join(record, 'archive')); // Do not walk the rest of the directory.
+ await symlink(`../${invoice}/note`, join(work, 'evidence/invoice'));
+ await symlink(`../${unrelated}/note`, join(work, 'evidence/in'));
+ await symlink(join(work, index, 'note'), join(folder, 'notes/index'));
+ await symlink('../notes/index', join(operations, 'orders'));
+
  await symlink('missing', join(record, 'broken'));
  await symlink('x'.repeat(300), join(record, 'too-long'));
  await symlink('cycle', join(operations, 'cycle'));
  await writeFile(join(root, 'outside'), `work/${other}/note`);
  await symlink('../../outside', join(record, 'outside'));
 
- const paths = ['record/summary', 'operations/detail', 'work/evidence/receipt'];
- const expected = `${summary}\n${detail}\n${receipt}\n`;
+ const paths = ['record/summary', 'operations/detail', 'work/evidence/receipt',
+  `work/${plan}/note`, 'work/evidence/invoice', `work/${draft}/note`];
+ const expected = `${summary}\n${detail}\n${receipt}\n${plan}\n${invoice}\n${draft}\n`;
  assert.equal((await Promise.all(paths.map(path => readFile(join(folder, path), 'utf8')))).join(''), expected);
 
  const settings = join(folder, 'starter.json'), prefix = join(passes, 'return');
@@ -129,5 +145,5 @@ test('a returning manager can still open files the record names through local wo
  const left = (await readdir(work)).sort();
  assert.equal(session.status, 0, log + 'Left in work: ' + left.join(', '));
  assert.equal(log, expected);
- assert.deepEqual(left, ['current', 'evidence', summary, detail, receipt].sort());
+ assert.deepEqual(left, ['current', 'evidence', summary, detail, receipt, plan, invoice, draft, index].sort());
 });
