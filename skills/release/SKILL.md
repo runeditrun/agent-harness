@@ -41,7 +41,8 @@ or a safe path, hold now and report what's missing and who can clear it.
   and backups and report it. Never force a switch or rewind data.
 
 Give the deploy the tool's pairing file again (`pack/skills/set-up/SKILL.md`, Pair and verify), then run
-`app.verify_owner` and check the tool from outside. Even on failure, wait for the signed checks and any required
+`app.verify_owner` immediately after each tool's own deploy, before starting the next tool, because signed access
+lasts 15 minutes, and check the tool from outside. Even on failure, wait for the signed checks and any required
 owner decisions before restoring the exact schedules and resuming work. Keep existing stops and holds.
 
 End each tool with `release-watch.py . --finish-release TOOL TAG COMMIT`. For a missing prerequisite, unsafe recovery
