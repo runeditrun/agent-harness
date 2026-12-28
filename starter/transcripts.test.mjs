@@ -12,7 +12,8 @@ test('a company’s first session deletes nothing old, a later one only transcri
  await mkdir(passes);
  await writeFile(join(folder, 'claude'), '#!/bin/bash\ncat > /dev/null\n', { mode: 0o700 });
  await writeFile(join(folder, 'starter.json'), JSON.stringify({ folder, agent: { kind: 'claude', bin: join(folder, 'claude') }, env: {} }));
- const ago = days => new Date(Date.now() - days * 86_400_000), at = days => ago(days).toISOString().slice(0, 19) + 'Z';
+ const fixtureTime = Date.now();
+ const ago = days => new Date(fixtureTime - days * 86_400_000), at = days => ago(days).toISOString().slice(0, 19) + 'Z';
  const old = async (name, days) => { await writeFile(join(passes, name), 'x'); await utimes(join(passes, name), ago(days), ago(days)); };
  let count = 0;
  const session = () => execFileSync('python3', ['-I', fileURLToPath(new URL('agent_pool.py', import.meta.url)), join(folder, 'starter.json'), join(passes, `new-${count++}`), '--setup'], { input: '' });
