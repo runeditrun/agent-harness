@@ -35,6 +35,8 @@ from tool_door import Refused, origin_of, own_key, post
 HELD = 3
 UNRESOLVED_HOLD = object()  # A prepared report cannot assume what became of this call.
 CODE, FIELD = re.compile(r'[a-z][a-z0-9_]{0,79}'), re.compile(r'[A-Za-z0-9_.\[\]]{1,80}')
+PLAIN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,79}')
+UNTAKEN = 'session.report did not take these arguments: '
 
 
 class Door(namedtuple('Door', 'token address')):
@@ -129,6 +131,22 @@ def send(door, body):
         raise Refused(f'{error}\n{words}: pack/skills/set-up/own-key.md. Take no other road into {door.tool}')
 
 
+def saved_check(given):
+    """The command that settles whether a report was saved, or None where nothing can. Both lists are whole: every question ever put to the
+    owner, answered and taken back ones too, which open_asks leaves out, and the newest state of each session of this computer."""
+    need = given.get('need')
+    if isinstance(need, dict):
+        call, rows, match = 'decision.inventory', 'needs', {key: need.get(key) for key in ('kind', 'request_id')}
+        if need.get('kind') == 'decision':  # One ticket can carry two questions, of different classes.
+            match['class'] = need.get('class')
+    else:
+        call, rows, match = 'read_handover', 'sessions', {key: given.get(key) for key in ('session', 'state')}
+    if not all(isinstance(value, str) and PLAIN.fullmatch(value) for value in match.values()):
+        return None
+    test = ' and '.join(f'x["{key}"]=="{value}"' for key, value in match.items())
+    return f"""rer business call {call} --json | python3 -I -c 'import json,sys; n=json.load(sys.stdin)["{rows}"]; print(len(n), [x for x in n if {test}])'"""
+
+
 class ReportProblem(Exception):
     """A failed command can still have saved the report."""
 
@@ -137,17 +155,16 @@ class ReportProblem(Exception):
         where = f"session {given.get('session', '(unnamed)')}" + (f', request {request}' if request else '')
         # A report door-call made itself, for a held call, has no words of the session's to say again.
         self.held = f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.'
-        if outcome.startswith('receipt unknown'):
-            super().__init__(f'session.report {outcome}: it may have been saved. Read read_handover for {where}: what it shows was saved, '
-                             'so send none of it again. What it does not show may be saved all the same: send that once more at most, '
-                             'word for word, under the same request_id.')
-        else:
-            super().__init__(self.held)
+        check = saved_check(given) if outcome.startswith('receipt unknown') else None
+        super().__init__(f'session.report {outcome}: it may have been saved. Before you send anything again, run\n{check}\n'
+                         'Something in the brackets: it was saved, so never send it again. A number and empty brackets: it was not, so send it '
+                         'once more, word for word. Neither: you cannot know, so send nothing.' if check else self.held)
 
 
 def refused_unsaved(done, reply):
     """The Business's own answer that it did not take the report: rer exits 1 and prints the tool's refusal, never with reported_at.
-    Only its code and the field it names are repeated, since its words can quote what was sent. Only a refusal of what was sent
+    Only its code and the fields it names are repeated, since its words can quote what was sent. rer drops the list of fields that
+    comes with invalid_arguments, so they are read from the start of each problem in its message. Only a refusal of what was sent
     can be mended: arguments its form does not take, or a refusal without the `reading` Platform gives every other (a matter
     taken back, a Pause, a request asked otherwise, this computer's access), which the same report would meet again."""
     if done.returncode != 1 or reply.get('status') not in ('refused', 'invalid_arguments', 'action_not_granted') or 'reported_at' in reply:
@@ -155,7 +172,12 @@ def refused_unsaved(done, reply):
     code, field = reply.get('code'), reply.get('path')
     if not isinstance(code, str) or not CODE.fullmatch(code):
         return None
-    named = f' at {field}' if isinstance(field, str) and FIELD.fullmatch(field) else ''
+    message = reply.get('message')
+    if reply['status'] == 'invalid_arguments' and isinstance(message, str) and message.startswith(UNTAKEN):
+        field = ', '.join(re.findall(rf'(?:^|; )({FIELD.pattern}): ', message[len(UNTAKEN):]))
+        named = f' at {field}' if field else ''
+    else:
+        named = f' at {field}' if isinstance(field, str) and FIELD.fullmatch(field) else ''
     if reply['status'] == 'invalid_arguments' or reply['status'] == 'refused' and 'reading' not in reply:
         return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. What you sent was not right: '
                        'mend what it names, or leave that out, and send it once more.', code=code)
