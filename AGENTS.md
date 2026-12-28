@@ -24,6 +24,8 @@ proposals worth a yes.
   A tone answer changes no permission and lifts no hold.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.
   Every run asks the Business for a new key. Group related work in one run, including the whole polling loop.
+  Keep the key out of command arguments, which other programs can read: `gh` finds it in its environment, and curl takes
+  the header on stdin, as in `-- bash -c 'printf "Authorization: Bearer %s" "$GH_TOKEN" | curl -sS -H @- URL'`.
   Where `read_handover` says `cloudflare.key` is `owner`, the owner keeps that key and there is no Cloudflare grant:
   deploy with plain `rer` on their login, which `rer cloudflare` shows.
 - **This computer**: its shell, the web, the company folder and helpers you can hand work to.
