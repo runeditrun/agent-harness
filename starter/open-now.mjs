@@ -4,13 +4,14 @@ import { ownerAnsweredAt } from './wakes.mjs';
 // What a manager session starts from, taken from the handover the starter just read, and which of the owner's answers a
 // finished session already dealt with.
 const list = value => Array.isArray(value) ? value : [];
-const recentMs = 3 * 24 * 3600_000, mostLength = 24_000;
+const recentMs = 3 * 24 * 3600_000, mostLength = 24_000, namesLength = 2_000;
 const filled = value => value != null && value !== false && !(Array.isArray(value) && !value.length);
 
 // The owner's words and what is still open, so that a session need not read the whole handover to find them. The prompt goes in
-// on stdin and nothing here is kept in a file. '' where the handover holds nothing open, or too much: the session reads it then.
-// The owner's rule and workflow for a tool reach every session, also one for messages alone. With `work`, also what a full session needs
-// to act: the grants to run under, the other tools the owner wants, and which replies the owner removed.
+// on stdin and nothing here is kept in a file. '' where the handover holds nothing open, or, for a full session, too much: it
+// reads the handover then. The owner's rule and workflow for a tool reach every session, also one for messages alone, where they
+// count as open by themselves. With `work`, also what a full session needs to act: the grants to run under, the other tools the
+// owner wants, and which replies the owner removed.
 export function openNow(handover, { work = false, now = Date.now() } = {}) {
  const answers = list(handover.decision_answers), recent = answers.filter(row => !(Date.parse(row.at) < now - recentMs));
  const mail = handover.company_mail;
@@ -29,7 +30,7 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
   company_mail: mail?.whose === 'manager' ? mail : undefined,
  };
  const some = Object.entries(open).filter(([, value]) => filled(value));
- if (!some.length) return '';
+ if (!some.length && (work || !list(handover.wanted).some(row => row.owner_rule || row.owner_workflow))) return '';
  some.push(...Object.entries({
   ...work && {
    grants: list(handover.grants).filter(row => row.state === 'approved').map(({ id, name, account_id }) => ({ id, name, account_id })),
@@ -39,7 +40,29 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
   wanted: list(handover.wanted).filter(row => work || row.owner_rule || row.owner_workflow).map(({ listing, name, words, beside, owner_rule, owner_workflow }) => ({ listing, name, words, beside, owner_rule, owner_workflow })),
  }).filter(([, value]) => filled(value)));
  const text = JSON.stringify(Object.fromEntries(some));
- return text.length > mostLength ? '' : text;
+ if (text.length <= mostLength) return text;
+ if (work) return '';
+ // Too much for a session for messages alone: the owner's standing words first, then each tool's rule, then the rest, each part
+ // whole or not at all, and what did not fit named, to be read in full before it writes anything. Past namesLength, the tools
+ // left out are counted, not named, so that the names alone never fill the prompt.
+ const parts = [...some.filter(([key]) => key === 'standing_direction'), ...list(Object.fromEntries(some).wanted).map(row => ['wanted', row]),
+  ...some.filter(([key]) => key !== 'standing_direction' && key !== 'wanted')];
+ const told = kept => {
+  const out = {}, missing = [];
+  let names = 0, more = 0;
+  for (const part of parts) {
+   const [key, value] = part, name = key === 'wanted' ? value.listing ?? value.name : key;
+   if (kept.has(part)) { if (key === 'wanted') (out.wanted ??= []).push(value); else out[key] = value; }
+   else if (key !== 'wanted') missing.push(key);
+   else if (typeof name === 'string' && (names += name.length + 9) <= namesLength) missing.push(`wanted ${name}`);
+   else more += 1;
+  }
+  if (more) missing.push(`the rules of ${more} more tools under wanted`);
+  return JSON.stringify({ ...out, left_out: `More is open than this prompt holds. Before you write anything, read these in full with rer business call read_handover --json: ${missing.join(', ')}` });
+ };
+ const kept = new Set();
+ for (const part of parts) if (told(new Set([...kept, part])).length <= mostLength) kept.add(part);
+ return told(kept);
 }
 
 // The Business sets its one owner_answer time for an answer, and also for a switch pressed, a connection made, a key saved and

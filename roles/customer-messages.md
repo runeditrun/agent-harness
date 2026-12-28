@@ -14,7 +14,7 @@ help articles that fit (`happytohelp.articles.read`) with earlier tickets by a w
 Where neither the rules, the earlier answers nor the notes in the record settle it, look at the company's own site.
 
 - **Read, draft or send.** Your prompt has the owner's words on what you may do, also each tool's `owner_rule` and
-  `owner_workflow` under `wanted`. Where they want a desk only read, write nothing in it: no reply, draft, private note,
+  `owner_workflow` under `wanted`. What it names under `left_out` did not fit: read that first. Where they want a desk only read, write nothing in it: no reply, draft, private note,
   question or learned rule, whatever this page or one it sends you to says, and also where a rule or the tool would take
   a note. Your report then says which ticket waits, what a person should do by when, and what you could not find out.
   Elsewhere, without a yes from them to send, you leave a draft for a person, also where the tool would let a reply go.

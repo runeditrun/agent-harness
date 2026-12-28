@@ -101,7 +101,7 @@ Everything else goes through the Business and the tools' doors, which apply the 
 
 Where customers' messages, in HappyToHelp's own inbox or in the help desk the owner keeps, are all that woke it
 (`messages.mjs`), the manager starts small: `roles/customer-messages.md` stands in for the CLI's own prompt, a shell for
-its tools, and the prompt has the owner's current words, their rule and workflow for each tool (`open-now.mjs`),
+its tools, and the prompt has the owner's current words, their rule and workflow for each tool (`open-now.mjs`; what does not fit is named, never cut),
 `company.md` and one command that reads every waiting message.
 It goes on as the full manager where a message needs more than an answer. Anything else that wakes the company at the
 same time makes it an ordinary session, and what an ordinary session is told (what failed, a new installation) waits for
