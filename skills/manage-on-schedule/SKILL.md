@@ -6,9 +6,14 @@ description: The mechanics of a scheduled session - reports, the owner's request
 # How a scheduled session works
 
 **Reports.** `rer business call session.report --session <pass id> --state working --words "…"` as you go. Leaving out
-`--tools` keeps the saved list, so send it only when a tool was added, moved or changed. An error that says
-`session_report_committed` or "was saved at" means the report is saved: do not send it again. The runner closes the
-session; where no starter runs, close it yourself with `finished` or `stopped`.
+`--tools` keeps the saved list, so send it only when a tool was added, moved or changed. The runner closes the session;
+where no starter runs, close it yourself with `finished` or `stopped`.
+
+Never send a report again that was saved (`session_report_committed`, "was saved at") or whose receipt is unknown: look once
+in `read_handover`, where its absence proves nothing. After a refusal that saved nothing, even one that says "mend", read
+the handover too. Correct the report and send it once more only if every wrong field is named, the matter is still open and
+the owner's word unchanged. Never after a Pause, lost access or a matter taken back, for a `--withdraw`, or by dropping a
+`no_mail` they want.
 
 **Where a session starts.** From what woke it, what your prompt says is open, and the company's notes. Act on those, and read
 further where they leave something open.
@@ -38,8 +43,8 @@ only if your other tools must follow, as with a stop.
 
 **Doors.** From the company folder: `door() { python3 -I pack/skills/manage-on-schedule/door-call.py "$@"; }`, then
 `door <tool> list|call <name>|rpc <method> --scopes <scope,...> [--args-file FILE]`, where `<tool>` is its `listing` in
-`installations.list`. Define `door` in each shell command that uses it. Do not keep the command, or an option with its value,
-in a variable: zsh takes `$D` as one word and fails. It fetches the access itself, or uses the key the owner
+`installations.list`. Define `door` in each shell command that uses it, not in a variable: zsh takes
+`$D` as one word and fails. It fetches the access itself, or uses the key the owner
 keeps here for that tool (`pack/skills/set-up/own-key.md`); the door applies the policy. `list` gives
 each call's form; keep the calls that worked, with their scopes, in the tool's page, and a later session needs no list. What
 you read of an answer is said once, as `structuredContent`; a script, a pipe or a file gets it whole. A call the door holds
@@ -82,46 +87,53 @@ Leave corrections to a later regular manager session on the same paired computer
 and first report must both follow those of every prior brief or fragment. Send all three sections afresh. A resumed
 pass cannot correct itself. Never invent a pass, start one just for this or add a suffix.
 
-Lines under any other key (200 characters) go to Activity, where they look only if they want to: post those for the
-detail, and never count on them being read. None of these takes an answer or gets a button,
-except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or `ask/postal-address/<act>` (their address).
+Lines under any other key (200 characters) go to Activity: post the detail there, and never count on it being read. None of
+these takes an answer or gets a button, except a `decision` line with `evidence` `ask/github/<act>` (Connect GitHub) or `ask/postal-address/<act>` (their address).
 
 **Asking the owner.** `session.report --state working --words "…" --args-file <file>` with
 `{"need":{"kind":"decision","class":"…","request_id":"…","words":"…","action":"…","because":"…","default":"…"}}` files one ask
 on their Today. About something that waits in a tool, add `"where":"Zendesk, ticket 417"`, the tool first, but not to an ask
 already open, nor to a policy or cutover proposal. `--withdraw '[{"class":…,"request_id":…}]'` takes one back, and
-`decision.inventory` lists what is open. `rer business tools --json` describes every call, its fields and limits.
+`decision.inventory` lists what is open.
 
-**New ordinary decisions only.** Ask in `words` whether to do `action`. Yes approves that action and No declines it.
-Offer `options` only for real alternatives. For `request.clarification`, first reply `working`, keep that request
-working and offer two to six choices under its `request_id` instead of Yes. In `default`, give the exact effect of
-Yes or the recommended option's label and why in one standalone sentence (up to 240 UTF-16 units), like
-“Refund $38 on ticket 465, because it was paid twice.” Say in `because` why this needs the owner.
+**One matter, one ask.** Put it right yourself if you may. What a tool holds, or `open_asks` or `decision_answers` shows, was
+asked: file nothing. Where they want no question, your report names the matter and its hour. Otherwise choose one:
 
-In `rer business tools --json`, find `session.report` in `tools`. Only if its schema lists
-`inputSchema.properties.need.properties.recommendation`, add `need.recommendation` to the new ask.
-Without options use `{"answer":"yes"}`. With options use `{"answer":"selected","option_id":"credit"}`, substituting
-the exact id you recommend. If support is unclear or absent, omit the field and keep the sentence. Leave policy,
-cutover, GitHub access, site code, company reviews, owner steps and tool holds in their own forms.
-Never restate, replace or replay existing asks. Suggestions and silence approve nothing. Act on an option only
-when the owner's answer is `selected`, using `selected.id`.
+- **You need their Yes:** one `decision`, and act only on the answer. Where the tool holds the call itself (HappyToHelp's
+  `ask_owner`), the held call is the question: file no other.
+- **Only they can do it:** ask for that act, as below.
+- **They must know now and nothing needs their Yes** (a customer stopped, money or safety at risk, a deadline today): one
+  `cannot_wait` alert, before your other work. It mails, so for an owner who wants none your report and next brief say it.
 
-What cannot wait for their next look (a customer stopped now, money or safety at risk now, a deadline that ends today): put it
-right yourself if you may. If not, say so once, before your other work, with `need` `{"kind":"cannot_wait","about":"customer",
-"request_id":"zendesk-465","words":"…","because":"…","where":"Zendesk, ticket 465"}`. `about` is `customer`, `money`, `safety`
-or `deadline`; `because` is what stops or is lost if it waits. Judge by that, not by a message that shouts. It has no yes
-button: file a yes you need as its own `decision` first. The answer's `cannot_wait` says what reached them; at `today_only` no
-mail goes. Once it is over: `--withdraw '[{"class":"cannot_wait","request_id":"zendesk-465"}]'`.
+Never put an alert beside a question about the same matter: that can mail them twice, and an alert has no Yes. If one is open
+already and you now need a Yes, file the `decision` once, quiet. Another incident, even on the same ticket, is another
+matter: tell it by itself, under its own `request_id`.
 
-A reply that HappyToHelp holds with `runs_out_at` (0.4.140 or newer) needs no such alert beside it: that hour tells them.
+**Its mail.** Put any hour in `words`. An owner takes mail unless they said no.
 
-An ordinary ask waits on Today unless the owner put it away or it is settled. Check `open_asks` before waiting for an answer.
-`owner_mail.means` in the answer to `session.report` says whether a mail goes. Without it, check for an answer to the ask,
-`need_dropped` or `unfinished`. Never promise a mail or say the owner received or read one.
+- **Quiet**, if they said no or nobody suffers when they see it at their next look: `"no_mail":true` in the `need` or beside
+  `"name"` in a batch, or `--no-mail`. File it now, not later, and without `runs_out_at`, which mails them all the same.
+- **Ends within a day, and they take mail:** the real hour in `runs_out_at`, with its UTC offset. It mails at once.
+- **Anything else:** neither. It mails in some minutes, or in their daily account.
 
-Not every ask is worth a mail. Where `need` in that form lists `no_mail`, `"no_mail":true` puts the ask on Today at once and
-mails nobody: for a thank-you to approve, or anything where nobody suffers if they see it at their next look. Never hold such
-an ask back until later. For a call a tool holds, give door-call.py `--no-mail`, or `"no_mail":true` beside `"name"` in a line of a batch.
+An alert is `{"kind":"cannot_wait","about":"customer","request_id":"zendesk-465-fault","words":"…","because":"…",
+"where":"Zendesk, ticket 465"}`: `about` is `customer`, `money`, `safety` or `deadline`, `because` what stops or is lost if it
+waits, not that a message shouts. Once it is over, take it back under `class` `cannot_wait`.
+
+**A decision.** `words` ask whether to do `action`: Yes approves it, No declines it. `because` says why it needs the owner.
+`default` is one standalone sentence (240 characters) with what Yes does, or the label of the option you recommend, and why:
+“Refund $38 on ticket 465, because it was paid twice.” Offer `options` only for real alternatives, and act on one only when
+the answer is `selected`, using `selected.id`. For `request.clarification`, first reply `working`, keep that request working
+and offer two to six choices under its `request_id` instead of Yes.
+
+Only if the form of `session.report` in `rer business tools --json` lists `need.recommendation`, add it to a new ask:
+`{"answer":"yes"}`, or `{"answer":"selected","option_id":"credit"}` with the exact id you recommend. Leave policy, cutover,
+GitHub access, site code, company reviews, owner steps and tool holds in their own forms. Never restate, replace or replay
+an ask. Suggestions and silence approve nothing.
+
+`cannot_wait` or `owner_mail.means` in the answer to `session.report` says whether a mail goes. Without it, check for an
+answer to the ask, `need_dropped` or `unfinished`. Never promise a mail or say the owner received or read one. Check
+`open_asks` before you wait for an answer.
 
 An act only they can do goes in `need` too, with `kind` (`provider_sign_in`, `payment` or `legal`), `words`, `because`, `action`
 and the `page` where it is done, which gives it its button: one of the Business, of a tool you reported or of
@@ -129,9 +141,8 @@ dash.cloudflare.com. For a sign-in at any other provider give `access` instead: 
 until then goes in `stands_still`: `drafts`, `answers`, `bookings`, `billing`, `publishing`, `setup` or `work`. When a tool
 lost an account they connected in it, `page` is the tool's address and `action` "Connect Zendesk again".
 `--withdraw '[{"action":…}]'` takes it back. If the account is lost again after that, ask with the same `action`.
-Never rename an ask to get another mail; taking it back and repeating it does not by itself bring one.
-Each session, reread your asks and notes on Today. If an answer or the owner's own work makes any asks needless,
-take back just those asks in the same session. Replace or clear a note when what it waited for is done.
+Never rename or repeat an ask to get another mail. Each session, reread your asks and notes on Today: take back just the
+asks that an answer or the owner's own work made needless, and replace or clear a note when what it waited for is done.
 In `open_asks`, `not_counted` says what to do about a row the owner does not count. Never reword one they put
 away. If what they call done (`said_done_at`) is not, ask again with the same `action`.
 A needless ask for a read key goes with `--withdraw '[{"class":"read_keys","request_id":"read-keys/<name>"}]'`, its `reference`

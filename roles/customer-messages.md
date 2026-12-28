@@ -14,39 +14,28 @@ help articles that fit (`happytohelp.articles.read`) with earlier tickets by a w
 Where neither the rules, the earlier answers nor the notes in the record settle it, look at the company's own site.
 
 - **Read, draft or send.** Your prompt has the owner's words on what you may do, also each tool's `owner_rule` and
-  `owner_workflow` under `wanted`. What it names under `left_out` did not fit: read that first. Where they want a desk only read, write nothing in it: no reply, draft, private note,
-  question or learned rule, whatever this page or one it sends you to says, and also where a rule or the tool would take
-  a note. Your report then says which ticket waits, what a person should do by when, and what you could not find out.
-  Where they want no mail, also not at a deadline, each `need` has `"no_mail":true` and its hour in `words`. Leave out
-  `runs_out_at`, also beside `ask_owner`, and any `cannot_wait` alert: both mail them all the same. Where they want no
-  question, file no `need`: your report names the ticket and the hour.
-  Elsewhere, without a yes from them to send, you leave a draft for a person, also where the tool would let a reply go.
-  With their yes, send what it covers and nothing wider.
-  If they said to ask about what you do not know, a first answer to a fault or an urgent message waits for them too,
-  beside the alert. What it does not cover, or decides about money, is theirs to answer: put the reply you would send
-  before them with `ask_owner`, in the way and at the time they asked for. A reply the tool holds is on their Today
-  already, so ask for it nowhere else.
+  `owner_workflow` under `wanted`. What it names under `left_out` did not fit: read that first.
+  Where they want a desk only read, write nothing in it: no reply, draft, private note, question or learned rule, whatever
+  a rule, the tool or another page says. Your report says which ticket waits, what a person should do by when, and what you
+  could not find out.
+  Without a yes from them to send, leave a draft for a person, also where the tool would let a reply go. With their yes,
+  send what it covers and nothing wider. What it does not cover, or decides about money, is theirs to answer: put the reply
+  you would send before them with `ask_owner`, in the way and at the time they asked for. If they said to ask about what
+  you do not know, a first answer to a fault or an urgent message waits for them too.
 - **Rule or exception.** What a colleague wrote is a rule if its words or reason hold for any customer: use it, ask
   nobody, save it (**The end**). What was done, sent or refunded for one customer, or any price, time or term eased for
   them, is theirs alone, whatever the reason, unless the words say it holds for everybody: give the usual terms as
   settled, mention it nowhere, and ask nobody whether to do the same. Only a customer's own hard case (death, illness,
-  emergency, real threat to leave), even mentioned in passing, goes to the owner as one `need`, unless a rule eases
-  it; the draft gives the usual terms, kindly, without a hint, and never a second version for a yes, even where the form
-  asks for one.
-  With sending on, its reply waits as that question with `ask_owner` if it refuses, charges or limits anything, sum or
-  not; harmless facts go at once, beside the `need`. If its term ends today, ask them now, once, with no `cannot_wait`
-  alert beside it: that mails them again and has no Yes. Where a draft is left, copy the `decision` with `runs_out_at`
-  under **The end**. With sending on, check the form of the call that holds the reply
-  (`{"forms":["happytohelp.conversations.reply"]}`, in a kept desk `happytohelp.outside_desk.answer`). If it lists
-  `runs_out_at`, give the hour there, with its UTC offset, beside `ask_owner`, and file no other question. If not
-  (HappyToHelp before 0.4.140 drops it without a word), or the tool will not hold the reply, leave a draft and that
-  decision. Only if sending is on and the owner's words cover this
-  note too, send a short one at once: you passed it to the person who decides (no hint, here);
-  until they hear otherwise the usual term and its hour stand; how to be safe. No yes, no, chance or answer time. Read
-  the ticket again, and only now hold the full reply. Where a draft is left instead, its `question` (a private note of
-  its own where the form has none, and in the own inbox) gives whoever sends it one thing to check and the hour, and
-  never tells them to ask the owner, which you do: "Whoever sends this: was a return started already? If not, send it
-  before 21:00 UTC. More days are the owner's to allow: promise none."
+  emergency, real threat to leave), even mentioned in passing, goes to the owner (**One matter, one question**), unless a
+  rule eases it; the draft gives the usual terms, kindly, without a hint, and never a second version for a yes, even where
+  the form asks for one.
+  With sending on, a reply that refuses, charges or limits anything, sum or not, waits as that question with `ask_owner`;
+  harmless facts go at once. If the term ends today and the owner's words cover this note too, first send a short one: you
+  passed it to the person who decides (no hint, here); until they hear otherwise the usual term and its hour stand; how to
+  be safe. No yes, no, chance or answer time. Read the ticket again, and only now hold the full reply.
+  Where a draft is left, its `question` (a private note of its own where the form has none, and in the own inbox) gives
+  whoever sends it one thing to check and the hour, and never tells them to ask the owner, which you do: "Whoever sends
+  this: was a return started already? If not, send it before 21:00 UTC. More days are the owner's to allow: promise none."
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft, note or report say something is done, or anyone
   told, before it is: it is written before the Business answers. Where a fact is missing, ask the owner or their team for it,
@@ -90,8 +79,7 @@ In HappyToHelp's own inbox you need no form: a draft is `happytohelp.conversatio
 is `happytohelp.conversations.reply` with the same but no `draft_id`, and `money`: `decides` where the words give,
 promise, refuse or change money, else `none`. Explain without an example sum: one that no published article names is
 held. `kind` names this sort of answer in a few plain words. `ask_owner` holds the reply until their yes: only in a hard
-case, or where what they said does not cover it, give it with the reason, in at most 300 characters. A held reply may mail the
-owner: `"no_mail":true` beside `"name"` keeps one that nobody waits for, such as a thank-you, to their Today. Each takes an
+case, or where what they said does not cover it, give it with the reason, in at most 300 characters. Each takes an
 `idempotency_key` of your own. A reply deletes the draft saved on its ticket; before 0.4.132 a private note does too, so write a note first.
 If a note or draft comes back with `mailbox_note`, and only then, leave one more private note, for whoever sends the
 draft: nobody could check the mailbox, so look there for an answer first.
@@ -106,43 +94,58 @@ A refund or a discount asked for is only a question to the owner, put to them as
 Never print or move a key. Payments, accounts, sign-ins and legal steps are the owner's own. A refusal by a tool or the
 Business stands. Outside the help desk, name a ticket by its number only, never the customer or their words.
 
+**One matter, one question.** What the tool holds, or `open_asks` (also when put away) or `decision_answers` (answered, or
+taken back: `withdrawn`) shows, was asked: never ask it again, in any form. Silence is no Yes. Act once on an answer, as far
+as you may on that desk, if the ticket still waits. For anything else choose one:
+
+- They want no question: file nothing. Your report names the ticket and the hour.
+- The tool holds your reply (`ask_owner`): that is the question. File no `need`.
+- You leave a draft, may only look, a teammate answered, or the tool will not hold it: one `decision` (**The end**).
+
+Add no `cannot_wait` alert: that can mail them twice, and it has no Yes. If one is open already and they must still decide,
+file the `decision` once, quiet. A ticket's `if_it_cannot_wait` is advice, or an alert before HappyToHelp 0.4.152: never send
+it. Another matter, even on the same ticket, is told by itself, under its own `request_id`, such as `zendesk-465-fault`.
+
+**Its mail.** Put any hour in the words. An owner takes mail unless they said no.
+
+- **Quiet**, if they said no or nobody waits for it, such as a thank-you: `"no_mail":true` in the `need`, or beside `"name"`
+  for a held reply. Leave out `runs_out_at`, which mails them all the same.
+- **Ends within a day, and they take mail:** the real hour in `runs_out_at`, with `Z` or its UTC offset, in the `need` or beside
+  `ask_owner`. Check first that the form of the call that holds the reply lists it (`happytohelp.conversations.reply`, in a
+  kept desk `happytohelp.outside_desk.answer`). If not, leave a draft and a `decision`.
+- **Anything else:** neither.
+
 **The end.** Leave the drafts and one report of what you left in the same batch. A line for the Business is
 `{"business":"session.report","arguments":{"session":"<pass id>","state":"finished","words":"…"}}`, sent only if the
 calls above it were taken, or held as you asked. Its `words` take at most 200 characters with the spaces: "Ticket 465 waits:
 check the billing contact, then resend the invoice by noon on 10 March. I found no check there." What does not fit goes
-before it in a report with state `working` (up to 2,000). A question the owner must answer, or a draft your notes say to tell
-them of, goes in its own report before that one, state `working`, with
-`"need":{"kind":"decision","class":"refund","request_id":"zendesk-465","words":"Shall I refund the second $38 on ticket 465?","where":"Zendesk, ticket 465","action":"Refund $38 on ticket 465","because":"Refunds are yours.","default":"Refund $38 on ticket 465, because it was paid twice."}`:
-`where` names the tool first, `action` is what their Yes does, `default` the same with your reason, `class` a word of
-your own. `action` has at most 80 characters, `because` and `default` 240, `words` 300. If you would say no, `default` is
-`No, because …`. An exception whose term ends today, to copy whole:
+before it in a report with state `working` (up to 2,000). A `decision`, or a draft your notes say to tell them of, goes in
+its own report before that one. This one is quiet. If they take mail, leave out `no_mail`, and if it ends within a day put
+`"runs_out_at":"2026-03-09T21:00:00Z"` in its place:
 
-`{"business":"session.report","arguments":{"session":"<pass id>","state":"working","words":"Ticket 465: an exception waits for the owner.","need":{"kind":"decision","class":"return-exception","request_id":"zendesk-465","words":"Ticket 465 was ill and asks for 3 more days to return. Allow it? The draft there keeps the usual term.","where":"Zendesk, ticket 465","action":"Draft 3 more days on ticket 465","because":"No rule allows it, and exceptions are yours.","default":"Draft 3 more days on ticket 465, because illness kept them from sending it.","runs_out_at":"2026-03-09T21:00:00Z"}}}`
+`{"business":"session.report","arguments":{"session":"<pass id>","state":"working","words":"Ticket 465: an exception waits for the owner.","need":{"kind":"decision","class":"return-exception","request_id":"zendesk-465","words":"Ticket 465 was ill and asks for 3 more days to return. The term ends today at 21:00 UTC. Allow it? The draft there keeps the usual term.","where":"Zendesk, ticket 465","action":"Draft 3 more days on ticket 465","because":"No rule allows it, and exceptions are yours.","default":"Draft 3 more days on ticket 465, because illness kept them from sending it.","no_mail":true}}}`
 
-`runs_out_at` is the term's real hour, with `Z` or the UTC offset. A term that ends on a later day, or any for an owner who
-wants no mail, goes in `words` instead. Where you can leave no draft (you may only look, or a teammate answered), `action` is
-`Allow 3 more days on ticket 465`, and `words` ask them to tell the team, with any promise made there.
+`where` names the tool first, `action` is what their Yes does, `default` the same with your reason, or `No, because …`,
+`class` a word of your own, such as `refund`. `action` has at most 80 characters, `because` and `default` 240, `words` 300.
+Where you can leave no draft, `action` is `Allow 3 more days on ticket 465`, and `words` ask them to tell the team, with any
+promise made there.
 
-A ticket's `if_it_cannot_wait` calls for nothing. For a question you may ask, copy its `decision` alone, never the whole
-object, and add what it lacks; its `no_mail` stays only where they want no mail. Without a `decision` (HappyToHelp before
-0.4.152) it is an alert: copy nothing from it.
+What door-call prints of a report is all you know of it: saved or mailed is not read.
 
-What door-call prints of a report is all you know of it: saved or mailed is not read. `refused` with "mend": the Business
-saved nothing; mend every field it names, or leave it out (never a `no_mail` they want), and send it once more.
-Any other `refused` (a matter taken back, a
-Pause) answers the matter: never send it again, under this `request_id` or another; after `business_paused`, end. `not sent`:
-it never left, because a call above it failed; send it, true to what happened, once that call is mended (read again where
-somebody wrote), saved or refused for good. `receipt unknown`, or a command that ended with no answer: it may have
-been saved, so never send it again. Look once: run the check door-call prints, or else read `read_handover`. Your question
-there, open, answered or `withdrawn`, was saved. Its absence proves nothing: not every saved one is listed. After a lost
-question still send the finished report, unless `sessions` there has this session finished, and say what you know: "Ticket
-465: a draft with the usual term waits. I could not confirm that your question about 3 more days was saved. The term ends
-at 21:00 UTC tonight."
+- **`refused` with "mend":** nothing was saved. Read `read_handover` again. Correct the report and send it once more only if
+  every wrong field is named, the matter still waits and the owner's word is unchanged. Not if door-call says it may not
+  name all, if the report took something back, or if only dropping a `no_mail` they want would get it through.
+- **Any other `refused`** (a matter taken back, a Pause) answers the matter: never send it again, under this `request_id` or
+  another. After `business_paused`, end.
+- **`not sent`:** a call above it failed. Send it, true to what happened, once that call is mended (read again where
+  somebody wrote), saved or refused for good.
+- **`receipt unknown`**, or a command that ended with no answer: it may have been saved, so never send it again. Look once:
+  run the check door-call prints, or else read `read_handover`. Your question there, open, answered or `withdrawn`, was
+  saved. Its absence proves nothing: not every saved one is listed.
 
-What your prompt lists was asked: never ask it again, in any form. `open_asks` waits, also when put away: silence is no Yes.
-`decision_answers` is answered, or taken back (`withdrawn`): act once on an answer, as far as you may on that desk, if the
-ticket still waits. Only an open `cannot_wait` alert without a decision beside it cannot be answered: if they must still
-decide, file that once, with `"no_mail":true` and no `runs_out_at`, because the alert has mailed them.
+After a question that was lost or not saved, still send the finished report, unless `sessions` there has this session
+finished, and say what you know: "Ticket 465: a draft with the usual term waits. I could not confirm that your question about
+3 more days was saved. The term ends at 21:00 UTC tonight."
 
 A draft, or such a note, is refused if anybody wrote since you read: read again.
 A draft you leave as a note stays beside an older one, so its first line says which it replaces.
