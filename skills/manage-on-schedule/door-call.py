@@ -21,7 +21,8 @@ and the owner's approval for a customer send. Where a session reads the answer i
 as structuredContent, is printed once, as structuredContent, and `list` leaves out what a caller does not need (`rpc
 tools/list` prints it all). Into a program, a pipe or a file of its own it goes whole, as the door gave it. A call the door
 holds for the owner is reported with the access that made it. Check standard error for the receipt.
---no-mail, or "no_mail": true beside "name" in a batch, asks for Today without a mail.
+--no-mail, or "no_mail": true beside "name" in a batch, puts a held call on Today without a mail. Where that cannot be had, it
+is not put there at all: it stays held in the tool, and standard error says so.
 Exit: 0 the result, 1 a failure or uncertain receipt, 2 a usage error, 3 the tool held the call.
 """
 import argparse, json, os, re, shutil, subprocess, sys
@@ -35,6 +36,7 @@ from tool_door import Refused, origin_of, own_key, post
 HELD = 3
 UNRESOLVED_HOLD = object()  # A prepared report cannot assume what became of this call.
 CODE, FIELD = re.compile(r'[a-z][a-z0-9_]{0,79}'), re.compile(r'[A-Za-z0-9_.\[\]]{1,80}')
+TIME = re.compile(r'\d{4}-\d\d-\d\dT[0-9:.]{5,12}(Z|[+-]\d\d:\d\d)')
 PLAIN = re.compile(r'[A-Za-z0-9][A-Za-z0-9._:-]{0,79}')
 UNTAKEN = 'session.report did not take these arguments: '
 
@@ -89,6 +91,20 @@ def batch(options):
         return rows
     except (OSError, ValueError, AttributeError) as error:
         refuse(f'batch reads one JSON object a line: {error}')
+
+
+def mails_anyway(row, no_mail):
+    """Why a call or report that asks for no mail could mail the owner all the same, or None. Found before anything is sent."""
+    given = row.get('arguments') if isinstance(row.get('arguments'), dict) else {}
+    own = given.get('need') if row.get('business') == 'session.report' and isinstance(given.get('need'), dict) else {}
+    if 'no_mail' in row and ('name' not in row or not isinstance(row['no_mail'], bool)):
+        return '`no_mail` is true or false beside "name". In a report of your own it goes inside `need`'
+    if no_mail and own and own.get('no_mail') is not True:
+        return '--no-mail is for held calls. In a report of your own put "no_mail": true inside `need`'
+    asked = own if own.get('no_mail') is True else given if 'name' in row and (no_mail or row.get('no_mail')) else {}
+    if asked.get('runs_out_at'):
+        return '`runs_out_at` mails the owner even with `no_mail`. For no mail leave it out and put the hour in the words'
+    return None
 
 
 def access(tool, scopes):
@@ -177,7 +193,32 @@ def untaken(reply):
     return [reply.get('path')], False
 
 
-def refused_unsaved(done, reply):
+class ReportRefused(Refused):
+    """The Business saved nothing of a report. `fact` is that alone, for a report door-call made itself."""
+
+    def __init__(self, fact, advice, code):
+        super().__init__(f'{fact} {advice}', code=code)
+        self.fact = fact
+
+
+def mending(given, names, partial):
+    """What may be done about a report that was not right. That it asked for no mail is known here; what the owner wants is not."""
+    need = given.get('need') if isinstance(given.get('need'), dict) else {}
+    if partial:
+        return 'What you sent was not right, and this may not name all of it: do not send it again on this list.'
+    if given.get('withdraw'):
+        return 'What you sent was not right. It also took something back: do not send it again. Check open_asks.'
+    if need.get('no_mail') is True and (need.get('kind') == 'cannot_wait' or 'need.no_mail' in names):
+        return ('The Business takes no `no_mail` on this ask, and without it the ask can mail the owner. If they want no mail, do not send '
+                'it again: put the matter in your report and next brief. Only if they take mail, leave `no_mail` out, mend anything else '
+                'it names, and send it once more.')
+    if need.get('no_mail'):
+        return ('What you sent was not right: mend what it names, or leave that out, and send it once more. Keep `"no_mail": true`: '
+                'leaving it out can mail the owner.')
+    return 'What you sent was not right: mend what it names, or leave that out, and send it once more.'
+
+
+def refused_unsaved(done, reply, given):
     """The Business's own answer that it did not take the report: rer exits 1 and prints the tool's refusal, never with reported_at.
     Only its code and the fields it names are repeated, since its words can quote what was sent. Only a refusal of what was sent
     can be mended: arguments its form does not take, or a refusal without the `reading` Platform gives every other (a matter
@@ -190,12 +231,13 @@ def refused_unsaved(done, reply):
     names, more = untaken(reply) if malformed else ([reply.get('path')], False)
     safe = [name for name in names if isinstance(name, str) and FIELD.fullmatch(name)]
     named = ' at ' + ', '.join(safe) if safe else ''
+    fact = f'session.report refused ({code}{named}). The Business saved nothing of it.'
     if malformed or reply['status'] == 'refused' and 'reading' not in reply:
-        partial = ', and this may not name all of it' if malformed and (more or len(safe) < len(names)) else ''
-        return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. What you sent was not right{partial}: '
-                       'mend what it names, or leave that out, and send it once more.', code=code)
-    return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. This answers the matter, not your words: '
-                   'never send it again, under this request_id or another.', code=code)
+        return ReportRefused(fact, mending(given, safe, malformed and (more or len(safe) < len(names))), code)
+    until = reply.get('runs_out_at')
+    if isinstance(until, str) and TIME.fullmatch(until):
+        fact += f' The tool gave a deadline of {until}.'
+    return ReportRefused(fact, 'This answers the matter, not your words: never send it again, under this request_id or another.', code)
 
 
 def report_object(text):
@@ -246,7 +288,7 @@ def report_receipt(done, given):
             changed |= part.get('code') == 'session_changed'
     if changed:
         raise Refused('session.report refused (session_changed)')
-    refusal = refused_unsaved(done, reply)
+    refusal = refused_unsaved(done, reply, given)
     if refusal:
         raise refusal
     if done.returncode or any(row.get('isError') or row.keys() & {'error', 'status', 'http_status', 'code'} for row in (reply, diagnostic)):
@@ -343,16 +385,6 @@ def ask(waiting, params, door):
     return given['arguments']
 
 
-def mails_by_choice():
-    """Whether this Business lets an ask go without a mail. One that does not say so would refuse the ask."""
-    try:
-        done = subprocess.run(['rer', 'business', 'tools', '--json'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
-        [report] = [tool for tool in json.loads(done.stdout)['tools'] if tool['name'] == 'session.report']
-        return 'no_mail' in report['inputSchema']['properties']['need']['properties']
-    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
-        return False
-
-
 def put_on_today(waiting, options, params, door, no_mail=False):
     """Goes on from a held call with the same access, and never makes that call again."""
     approval = waiting['approval']
@@ -375,10 +407,12 @@ def put_on_today(waiting, options, params, door, no_mail=False):
         need = found['need']
         if not isinstance(need, dict) or not need:
             raise Refused('native_approval.reference gave no ask')
-        if no_mail and mails_by_choice():
+        if no_mail:
+            # A Business that does not know `no_mail` refuses the ask and saves nothing, so it needs no asking first.
             need = {**need, 'no_mail': True}
-        elif no_mail:
-            print('door-call: could not confirm support for `no_mail`. The Business may queue mail for this ask.', file=sys.stderr)
+            if need.get('runs_out_at'):
+                fact = f"The tool gave a deadline of {need['runs_out_at']}, and an ask with one mails the owner."
+                raise ReportRefused(fact, '', 'deadline')
         session = options.session or os.environ.get('RER_SESSION') or next(
             (row['session'] for row in business('read_handover', {})['sessions'] if row['state'] in ('started', 'working')), None)
         if not session:
@@ -390,11 +424,16 @@ def put_on_today(waiting, options, params, door, no_mail=False):
         print(f"door-call: {error.held} Approval {approval['id']}.", file=sys.stderr)
         return False
     except (Refused, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
-        words = str(error) if isinstance(error, Refused) else f'an answer that could not be used ({type(error).__name__})'
+        refused = no_mail and isinstance(error, ReportRefused)
+        words = error.fact if refused else str(error) if isinstance(error, Refused) else f'an answer that could not be used ({type(error).__name__})'
         print(f"door-call: putting it on the owner's Today did not go through: {words}", file=sys.stderr)
-        if need:
+        if no_mail:
+            only = 'File nothing else for it.' if refused else 'Anything filed for it without `no_mail`, or with an hour, can mail the owner.'
+            print(f"door-call: this put nothing on Today and sent no mail. The call still waits in the tool, at {approval['url']}. {only} "
+                  'Your report and next brief say what waits, in which tool and until when.', file=sys.stderr)
+        if need and not refused:
             print(f'door-call: unfiled need: {json.dumps(need)}', file=sys.stderr)
-        elif asked:
+        elif asked and not need:
             print(f'door-call: native_approval.reference arguments: {json.dumps(asked)}', file=sys.stderr)
         return False
     mail = saved.get('owner_mail')
@@ -430,6 +469,10 @@ def main():
         refuse('--scopes is needed')
     asked = options.scopes.split(',') if options.scopes else [row['name'] for row in rows if 'name' in row]
     method, params = request(options) if not rows else (None, None)
+    for row in rows or ([params] if method == 'tools/call' and isinstance(params, dict) else []):
+        loud = mails_anyway(row, options.no_mail)
+        if loud:
+            refuse(f'nothing was sent. {loud}')
     door = None
     if not rows or any('business' not in row for row in rows):
         door = access(options.tool, list(dict.fromkeys(scope.strip() for scope in asked if scope.strip())))

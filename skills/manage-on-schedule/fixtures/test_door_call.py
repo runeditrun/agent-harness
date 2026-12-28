@@ -98,7 +98,8 @@ class HeldCall(unittest.TestCase):
                               capture_output=True, text=True, timeout=60,
                               env={"PATH": f"{self.root}:{os.environ['PATH']}", "HOME": str(self.root),
                                    "TMPDIR": str(self.root), "RER_OWN_KEYS": str(self.root / "keys"), **env})
-        return done, [json.loads(line) for line in (self.root / "log").read_text().splitlines()]
+        log = self.root / "log"
+        return done, [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
     def publish(self, **env):
         done, said = self.run_door("call", "help.publish", "--scopes", "help.publish", "--args", json.dumps({"idempotency_key": "k"}), **env)
@@ -156,6 +157,29 @@ class HeldCall(unittest.TestCase):
                 self.assertIn(decision, [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")])
                 self.assertNotIn(NEED["page"], done.stderr, "no second copy of the held ask to file")
                 self.assertEqual(saved["reported_at"] in done.stderr, recorded)
+
+    def test_an_owner_who_wants_no_mail_gets_none_by_a_refusal_or_an_hour(self):
+        hold = {"name": "help.publish", "no_mail": True, "arguments": {"idempotency_key": "k", "ask_owner": "A thank-you."}}
+        refused = {"status": "refused", "code": "session_report_invalid", "path": "need.no_mail"}
+        (self.root / "log.reply").write_text(json.dumps([1, json.dumps(refused), ""]))
+        done, said = self.run_door("batch", rows=[hold], RER_SESSION="manager-1")
+        # Asked quietly at once, and never again without it: the ask is not even handed on.
+        self.assertEqual([args["need"] for tool, args in said if tool == "session.report"], [{**NEED, "no_mail": True}])
+        self.assertIn(APPROVAL["url"], done.stderr)
+        self.assertNotIn(NEED["page"], done.stderr)
+
+        def report(**need):
+            return {"business": "session.report", "arguments": {"session": "manager-1", "state": "working", "need": need}}
+        alert = report(kind="cannot_wait", request_id="desk-1", no_mail=True)
+        ordinary = report(kind="decision", request_id="price-17", action="Keep the trial?")
+        self.assertNotIn("leave that out", self.run_door("batch", rows=[alert])[0].stdout)
+        self.assertIn("mend what it names, or leave that out", self.run_door("batch", rows=[ordinary])[0].stdout)
+
+        timed = {**hold, "arguments": {**hold["arguments"], "runs_out_at": "2027-01-21T21:00:00Z"}}
+        for row in (timed, {**ordinary, "no_mail": True}, report(kind="decision", no_mail=True, runs_out_at="2027-01-21T21:00:00Z")):
+            with self.subTest(row=row):
+                done, said = self.run_door("batch", rows=[row])
+                self.assertEqual((done.returncode, self.calls, said), (2, [], []), done.stderr)
 
     def test_another_session_can_use_the_last_case_and_its_time(self):
         self.cases = [{"case": letter * 64, "closed": None, "at": i * 1000, "at_iso": f"1970-01-01T00:00:0{i}Z"}

@@ -109,7 +109,9 @@ it. Another matter, even on the same ticket, is told by itself, under its own `r
 **Its mail.** Put any hour in the words. An owner takes mail unless they said no.
 
 - **Quiet**, if they said no or nobody waits for it, such as a thank-you: `"no_mail":true` in the `need`, or beside `"name"`
-  for a held reply. Leave out `runs_out_at`, which mails them all the same.
+  for a held reply. Leave out `runs_out_at`, which mails them all the same. If door-call could not put a held reply on
+  Today quietly, it stays held in the tool: never ask without `no_mail` instead. Your report and next brief name the ticket
+  and the hour.
 - **Ends within a day, and they take mail:** the real hour in `runs_out_at`, with `Z` or its UTC offset, in the `need` or beside
   `ask_owner`. Check first that the form of the call that holds the reply lists it (`happytohelp.conversations.reply`, in a
   kept desk `happytohelp.outside_desk.answer`). If not, leave a draft and a `decision`.
@@ -133,10 +135,10 @@ promise made there.
 What door-call prints of a report is all you know of it: saved or mailed is not read.
 
 - **`refused` with "mend":** nothing was saved. Read `read_handover` again. Correct the report and send it once more only if
-  every wrong field is named, the matter still waits and the owner's word is unchanged. Not if door-call says it may not
-  name all, if the report took something back, or if only dropping a `no_mail` they want would get it through.
-- **Any other `refused`** (a matter taken back, a Pause) answers the matter: never send it again, under this `request_id` or
-  another. After `business_paused`, end.
+  the matter still waits and the owner's word is unchanged. Never drop a `no_mail` they want to get it through: your report
+  and next brief say it instead.
+- **Any other `refused`** (a matter taken back, a Pause, a list that may not name all): do not send it again, under this
+  `request_id` or another. After `business_paused`, end.
 - **`not sent`:** a call above it failed. Send it, true to what happened, once that call is mended (read again where
   somebody wrote), saved or refused for good.
 - **`receipt unknown`**, or a command that ended with no answer: it may have been saved, so never send it again. Look once:

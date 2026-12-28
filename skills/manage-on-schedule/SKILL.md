@@ -13,7 +13,7 @@ Never send a report again that was saved (`session_report_committed`, "was saved
 in `read_handover`, where its absence proves nothing. After a refusal that saved nothing, even one that says "mend", read
 the handover too. Correct the report and send it once more only if every wrong field is named, the matter is still open and
 the owner's word unchanged. Never after a Pause, lost access or a matter taken back, for a `--withdraw`, or by dropping a
-`no_mail` they want.
+`no_mail` they want: your report and next brief say it instead.
 
 **Where a session starts.** From what woke it, what your prompt says is open, and the company's notes. Act on those, and read
 further where they leave something open.
@@ -113,6 +113,8 @@ matter: tell it by itself, under its own `request_id`.
 
 - **Quiet**, if they said no or nobody suffers when they see it at their next look: `"no_mail":true` in the `need` or beside
   `"name"` in a batch, or `--no-mail`. File it now, not later, and without `runs_out_at`, which mails them all the same.
+  A held call that door-call.py could not put on Today quietly stays in its tool: never ask without `no_mail` instead. Your
+  report and next brief say it.
 - **Ends within a day, and they take mail:** the real hour in `runs_out_at`, with its UTC offset. It mails at once.
 - **Anything else:** neither. It mails in some minutes, or in their daily account.
 
