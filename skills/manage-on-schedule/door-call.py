@@ -135,23 +135,32 @@ class ReportProblem(Exception):
     def __init__(self, given, outcome='receipt unknown'):
         request = given['need'].get('request_id') if isinstance(given.get('need'), dict) else None
         where = f"session {given.get('session', '(unnamed)')}" + (f', request {request}' if request else '')
+        # A report door-call made itself, for a held call, has no words of the session's to say again.
+        self.held = f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.'
         if outcome.startswith('receipt unknown'):
-            super().__init__(f'session.report {outcome}: it may have been saved. Before you send it again, read read_handover for {where}: '
-                             'what it shows was saved. Send once more only what it does not show, under the same request_id.')
+            super().__init__(f'session.report {outcome}: it may have been saved. Read read_handover for {where}: what it shows was saved, '
+                             'so send none of it again. What it does not show may be saved all the same: send that once more at most, '
+                             'word for word, under the same request_id.')
         else:
-            super().__init__(f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.')
+            super().__init__(self.held)
 
 
 def refused_unsaved(done, reply):
     """The Business's own answer that it did not take the report: rer exits 1 and prints the tool's refusal, never with reported_at.
-    Only its code and the field it names are repeated, since its words can quote what was sent."""
+    Only its code and the field it names are repeated, since its words can quote what was sent. Only a refusal of what was sent
+    can be mended: arguments its form does not take, or a refusal without the `reading` Platform gives every other (a matter
+    taken back, a Pause, a request asked otherwise, this computer's access), which the same report would meet again."""
     if done.returncode != 1 or reply.get('status') not in ('refused', 'invalid_arguments', 'action_not_granted') or 'reported_at' in reply:
         return None
     code, field = reply.get('code'), reply.get('path')
     if not isinstance(code, str) or not CODE.fullmatch(code):
         return None
     named = f' at {field}' if isinstance(field, str) and FIELD.fullmatch(field) else ''
-    return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it.', code=code)
+    if reply['status'] == 'invalid_arguments' or reply['status'] == 'refused' and 'reading' not in reply:
+        return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. What you sent was not right: '
+                       'mend what it names, or leave that out, and send it once more.', code=code)
+    return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. This answers the matter, not your words: '
+                   'never send it again, under this request_id or another.', code=code)
 
 
 def report_object(text):
@@ -343,7 +352,7 @@ def put_on_today(waiting, options, params, door, no_mail=False):
         words = f'Something I prepared in {options.tool} was held for approval.'
         saved = business('session.report', {'session': session, 'state': 'working', 'words': words, 'need': need})
     except ReportProblem as error:
-        print(f"door-call: {error} Approval {approval['id']}.", file=sys.stderr)
+        print(f"door-call: {error.held} Approval {approval['id']}.", file=sys.stderr)
         return False
     except (Refused, ValueError, KeyError, TypeError, AttributeError, OSError, subprocess.SubprocessError) as error:
         words = str(error) if isinstance(error, Refused) else f'an answer that could not be used ({type(error).__name__})'
