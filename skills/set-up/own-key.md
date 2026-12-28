@@ -24,13 +24,26 @@ The agent uses it within half a minute, and rules they set later within two. No 
 `pack/own-key happytohelp --remove` takes the copy off this computer. After that the agent goes by the Business's access again, where
 HappyToHelp still lets it in.
 
-**Before it runs out,** make a new key under another name and save it the same way. It replaces the old one on this computer only. When
-`pack/own-key` says `Saved` and lists what the agent needs, first answer what still waits under **Agents**: Stop drops what the old key asked
-for. Then press **Stop** beside the old key, checking its name and the day it was made.
+**Before it runs out,** make a new key under another name, with the same choice. To HappyToHelp it is a different agent: a rule set for just
+the old one does not pass to it, so it may do less, or more. This computer uses the old key until step 3, so check first:
 
-**A separate Claude client** gets a key of its own. `pack/own-key` neither sets it up nor needs the key page's **Claude Code** command. Run
-that command only if it asks for the key at a hidden prompt. An older one has the key in it, where other programs and the terminal's
-history can pick it up. If they ran that, have them stop its key.
+1. **What may a new agent do?** Where keys are made, open **What this opens** under the choice. It leaves out rules for one agent and gives
+   no answer for reading. Then look for `"agent"` in the rules: **Agents**, **Edit policy document**, or the Business where it manages them.
+   `/agents/api/keys` at HappyToHelp's address lists each key's name with its `agent`, never the key.
+2. **Is there a rule for the old one?** The owner decides whether the new one gets it too. If so, they make the key and leave that page open,
+   as it shows the key once. In another tab they add a copy of the rule with a new `id` and the new key's `agent`, and save. Leave the general
+   rules alone: loosening one loosens it for every agent.
+3. **Switch.** Make the key if step 2 did not, and run `pack/own-key happytohelp`. At `Saved` the new key is in use, on this computer only,
+   before what it can do was tried. `It can` then goes by the key's choice, not by the rules. If the agent may do too much, press **Stop**
+   beside the new key: `--remove` could let it in by the Business's access.
+4. **End the old key** once the new one does what the agent needs. First answer what still waits under **Agents**: Stop drops what the old
+   key asked for. Then press **Stop** beside the old key, checking its name and the day it was made.
+
+**A separate Claude client** gets a key of its own, and is a new agent too: do steps 1 and 2 for it. `pack/own-key` neither sets it up nor
+needs the key page's **Claude Code** command. Read that command on the page before copying it. The safe one says `Paste key (hidden)` and
+nowhere contains the key shown above it. If the key is in it, do not paste or run it: other programs and the terminal's history can pick the
+key up. Stop the key made for this client, and wait with the client until the page gives the safe command. If they ran the other one before,
+have them stop that key.
 
 ## What it does and does not do
 
