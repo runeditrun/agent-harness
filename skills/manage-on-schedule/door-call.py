@@ -164,25 +164,35 @@ class ReportProblem(Exception):
                          if check else self.held)
 
 
+def untaken(reply):
+    """The arguments its form did not take, by name, and whether there can be others. A newer rer lists up to ten in `fields`, and gives
+    no message when it withheld a name. An older one drops that list, so the start of each problem in its message is read. rer cuts that at
+    500 characters."""
+    message, names = reply.get('message'), reply.get('fields')
+    told = message[len(UNTAKEN):].split('; ') if isinstance(message, str) and message.startswith(UNTAKEN) else []
+    if isinstance(names, list):
+        return names, not told or len(names) >= 10
+    if told:
+        return [part.split(': ')[0] for part in told if not part.startswith('this tool takes ')], message.endswith('…')
+    return [reply.get('path')], False
+
+
 def refused_unsaved(done, reply):
     """The Business's own answer that it did not take the report: rer exits 1 and prints the tool's refusal, never with reported_at.
-    Only its code and the fields it names are repeated, since its words can quote what was sent. rer drops the list of fields that
-    comes with invalid_arguments, so they are read from the start of each problem in its message. Only a refusal of what was sent
+    Only its code and the fields it names are repeated, since its words can quote what was sent. Only a refusal of what was sent
     can be mended: arguments its form does not take, or a refusal without the `reading` Platform gives every other (a matter
     taken back, a Pause, a request asked otherwise, this computer's access), which the same report would meet again."""
     if done.returncode != 1 or reply.get('status') not in ('refused', 'invalid_arguments', 'action_not_granted') or 'reported_at' in reply:
         return None
-    code, field = reply.get('code'), reply.get('path')
+    code, malformed = reply.get('code'), reply['status'] == 'invalid_arguments'
     if not isinstance(code, str) or not CODE.fullmatch(code):
         return None
-    message = reply.get('message')
-    if reply['status'] == 'invalid_arguments' and isinstance(message, str) and message.startswith(UNTAKEN):
-        field = ', '.join(re.findall(rf'(?:^|; )({FIELD.pattern}): ', message[len(UNTAKEN):]))
-        named = f' at {field}' if field else ''
-    else:
-        named = f' at {field}' if isinstance(field, str) and FIELD.fullmatch(field) else ''
-    if reply['status'] == 'invalid_arguments' or reply['status'] == 'refused' and 'reading' not in reply:
-        return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. What you sent was not right: '
+    names, more = untaken(reply) if malformed else ([reply.get('path')], False)
+    safe = [name for name in names if isinstance(name, str) and FIELD.fullmatch(name)]
+    named = ' at ' + ', '.join(safe) if safe else ''
+    if malformed or reply['status'] == 'refused' and 'reading' not in reply:
+        partial = ', and this may not name all of it' if malformed and (more or len(safe) < len(names)) else ''
+        return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. What you sent was not right{partial}: '
                        'mend what it names, or leave that out, and send it once more.', code=code)
     return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it. This answers the matter, not your words: '
                    'never send it again, under this request_id or another.', code=code)
