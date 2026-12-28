@@ -22,7 +22,15 @@ The agent uses it within half a minute, and rules they set later within two. No 
 
 **To end it:** press **Stop** beside the key in HappyToHelp. That works at once, also with this computer off.
 `pack/own-key happytohelp --remove` takes the copy off this computer. After that the agent goes by the Business's access again, where
-HappyToHelp still lets it in. **Before it runs out,** make a new one the same way: it takes the old one's place.
+HappyToHelp still lets it in.
+
+**Before it runs out,** make a new key under another name and save it the same way. It replaces the old one on this computer only. When
+`pack/own-key` says `Saved` and lists what the agent needs, first answer what still waits under **Agents**: Stop drops what the old key asked
+for. Then press **Stop** beside the old key, checking its name and the day it was made.
+
+**A separate Claude client** gets a key of its own. `pack/own-key` neither sets it up nor needs the key page's **Claude Code** command. Run
+that command only if it asks for the key at a hidden prompt. An older one has the key in it, where other programs and the terminal's
+history can pick it up. If they ran that, have them stop its key.
 
 ## What it does and does not do
 
