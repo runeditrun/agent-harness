@@ -19,8 +19,9 @@ proposals worth a yes.
   forms, 30,000 tokens you then pay for on every turn, so print only the ones you need:
   `rer business tools --json | python3 -I -c 'import json,sys; [print(json.dumps(t)) for t in json.load(sys.stdin)["tools"] if t["name"] in sys.argv[1:]]' mail.sender`.
 - **Its tools**, each behind a door (door-call.py, in the manage-on-schedule skill). A seed's README and
-  `agent-surface.json` describe it. Where the company has Lapel, you can have a person judge a draft's tone first:
-  `pack/skills/lapel/SKILL.md`. A draft already marked for that read stays held until it comes back clear.
+  `agent-surface.json` describe it. For a tone read in Lapel, check the facts yourself and start from the current
+  draft in `pack/skills/lapel/SKILL.md`. A saved Stump post needs no new hand-off for this. Keep a marked draft held.
+  A tone answer changes no permission and lifts no hold.
 - **Its grants and connections**: `rer business run --grant <id> -- <command>` for Cloudflare, GitHub and the rest.
   Every run asks the Business for a new key. Group related work in one run, including the whole polling loop.
   Where `read_handover` says `cloudflare.key` is `owner`, the owner keeps that key and there is no Cloudflare grant:

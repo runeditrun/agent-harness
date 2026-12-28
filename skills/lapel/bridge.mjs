@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFile, writeFile } from 'node:fs/promises';
+import { visit, submitKey } from './saved.mjs';
 import { applyStatus, composeSubmission } from './adapter.mjs';
 
 const read = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -40,12 +41,6 @@ function isPaused(facts, native) {
   return read.paused.some(pause => pause.scope !== 'account' || pause.account_id === native.delivery?.requested_account_id);
 }
 
-// The door closes a key for good once its held call was declined, lapsed or refused. A later attempt is the same review.
-function submitKey(revision, { attempt = 1 }) {
-  if (!Number.isSafeInteger(attempt) || attempt < 1) throw Error('attempt is a whole number: 2 for the second ask.');
-  return 'lapel-submit-' + revision + (attempt > 1 ? '-' + attempt : '');
-}
-
 async function retain(path, binding) {
   const content = JSON.stringify(binding, null, 2) + '\n';
   try {
@@ -60,7 +55,9 @@ async function retain(path, binding) {
 
 try {
   const [command, ...args] = process.argv.slice(2);
-  if (command === 'project' && args.length === 3) {
+  if (['inspect','ask','pickup'].includes(command)) {
+    print(await visit([command, ...args]));
+  } else if (command === 'project' && args.length === 3) {
     const [source, requestPath, bindingPath] = args;
     const request = await read(requestPath);
     const binding = composeSubmission(source, unwrap(await readStdin()), request);
@@ -79,7 +76,7 @@ try {
     const check = applyStatus({ reviewId, submitted, current, review, limited, sourcePaused, sourceMayProceed });
     print(check);
   } else {
-    throw Error('Usage: project SOURCE REQUEST BINDING < NATIVE or check BINDING REQUEST REVIEW_ID NATIVE [STUMP_FACTS] [--source-may-proceed] < STATUS');
+    throw Error('Usage: inspect NOTE [CHOICE], ask NOTE CHECKED [CHOICE], pickup NOTE [EARLIER_ID|--writer], project SOURCE REQUEST BINDING < NATIVE or check BINDING REQUEST REVIEW_ID NATIVE [STUMP_FACTS] [--source-may-proceed] < STATUS');
   }
 } catch (error) {
   const detail = error instanceof SyntaxError ? 'Expected JSON from the completed tool call or private file.' : error.message;

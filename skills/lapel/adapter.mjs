@@ -14,7 +14,7 @@ function text(value, max) {
   return value;
 }
 
-function safeText(value, max) {
+export function safeText(value, max) {
   text(value, max);
   if (/https?:|www\.|\b[A-Z0-9.-]+\.(?:com|net|org|io|app|test|invalid)\b|[@<>]|\{\{|\}\}|\b(?:\+?\d[\s().-]*){7,}\d\b|\r(?!\n)|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202a-\u202e\u2066-\u2069]/iu.test(value)) {
     throw Error('Review text contains a destination, markup, unresolved personalization or hidden control.');
@@ -99,16 +99,23 @@ export function readNative(source, result) {
   throw Error('Unknown source.');
 }
 
-export function composeSubmission(source, nativeResult, request) {
-  const { sourceId, context, mediaCheck, redactions = [], previousId, expiresAt, sharing = 'owner', reviewerGrant } = request;
-  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sourceId) ||
-      mediaCheck !== 'safe-text-reviewed' || !['owner', 'reviewers', 'named'].includes(sharing)) {
-    throw Error('An opaque source ID and a producer privacy review are required.');
-  }
+export function sharingFor({ sharing = 'owner', reviewerGrant }) {
+  if (!['owner', 'reviewers', 'named'].includes(sharing)) throw Error('Check the sharing choice.');
   const named = sharing === 'named';
   if (named ? typeof reviewerGrant !== 'string' || !grantId.test(reviewerGrant) : reviewerGrant !== undefined) {
     throw Error('Named sharing needs the exact reviewerGrant from the owner. Omit it for other sharing.');
   }
+  return named ? { sharing, reviewerGrant } : { sharing };
+}
+
+export function composeSubmission(source, nativeResult, request) {
+  const { sourceId, context, mediaCheck, redactions = [], previousId, expiresAt } = request;
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(sourceId) ||
+      mediaCheck !== 'safe-text-reviewed') {
+    throw Error('An opaque source ID and a producer privacy review are required.');
+  }
+  const { sharing, reviewerGrant } = sharingFor(request);
+  const named = sharing === 'named';
   const native = readNative(source, nativeResult);
   // A mistyped literal would otherwise send the detail it was meant to hide.
   if (redactions.some(({ literal }) => !native.body.includes(literal) && !native.subject?.includes(literal))) {

@@ -93,3 +93,26 @@ test('owner and reviewers drafts still clear, and never for a named answer', t =
     assert.equal(check(name, request, { ...approve(submitted), reviewerGrant: grant }).state, 'stale');
   }
 });
+
+test('a saved email keeps its envelope private and changing only Bcc invalidates the inspection', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'lapel-mail-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => spawnSync(process.execPath, [bridge, ...args], { cwd: dir, encoding: 'utf8', timeout: 5000 });
+  const note = { file: 'snd.0', venue: 'Craft club', context: 'A reminder for attendees.' };
+  writeFileSync(join(dir, 'source.json'), JSON.stringify(note));
+  const mail = bcc => writeFileSync(join(dir, note.file), 'From: host@sender.invalid\nTo: visitor@guest.invalid\n' +
+    bcc + 'Message-ID: <event@sender.invalid>\nSubject: Workshop\n\nBring a notebook.\n');
+  mail('');
+  const before = run('inspect', 'source.json');
+  assert.equal(before.status, 0, before.stderr);
+  assert.doesNotMatch(before.stdout, /@/);
+  const { checked, text } = JSON.parse(before.stdout);
+  assert.equal(text.subject, 'Workshop');
+  mail('Bcc: extra@guest.invalid\n');
+  const after = JSON.parse(run('inspect', 'source.json').stdout);
+  assert.deepEqual(after.text, text);
+  assert.notEqual(after.checked, checked);
+  const stale = run('ask', 'source.json', checked);
+  assert.equal(stale.status, 1);
+  assert.equal(stale.stdout, '');
+});
