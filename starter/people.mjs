@@ -109,6 +109,6 @@ export function peopleReason(waiting, alone) {
   ...outsideWords(act.filter(row => row.kind)).map(line => 'People outside wait for you: ' + line)];
  return [...lines, ...act.length ? ['Do this first, and read them all before you answer any: a request to stop, to be deleted or from the press comes before ordinary questions'] : [],
   ...noteWords(waiting.filter(row => row.note)),
-  'What you may send has not changed, and where sending is off you draft and hold',
+  'What you may do has not changed: where sending is off you draft and hold, and in a desk the owner wants only read you write nothing',
   ...alone ? [`You need not do your daily pass now: your next session stays at ${alone} unless you write another time`] : []].join('. ');
 }

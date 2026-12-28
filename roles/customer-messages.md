@@ -13,8 +13,12 @@ help articles that fit (`happytohelp.articles.read`) with earlier tickets by a w
 (`happytohelp.conversations.list`, `{"q":"…","limit":5}`); read such a ticket only for what the articles leave open.
 Where neither the rules, the earlier answers nor the notes in the record settle it, look at the company's own site.
 
-- **Draft or send.** Your prompt has the owner's words on what you may do. Without a yes from them to send, you leave a
-  draft for a person, also where the tool would let a reply go. With their yes, send what it covers and nothing wider.
+- **Read, draft or send.** Your prompt has the owner's words on what you may do, also each tool's `owner_rule` and
+  `owner_workflow` under `wanted`. Where they want a desk only read, write nothing in it: no reply, draft, private note,
+  question or learned rule, whatever this page or one it sends you to says, and also where a rule or the tool would take
+  a note. Your report then says which ticket waits, what a person should do by when, and what you could not find out.
+  Elsewhere, without a yes from them to send, you leave a draft for a person, also where the tool would let a reply go.
+  With their yes, send what it covers and nothing wider.
   If they said to ask about what you do not know, a first answer to a fault or an urgent message waits for them too,
   beside the alert. What it does not cover, or decides about money, is theirs to answer: put the reply you would send
   before them with `ask_owner`, in the way and at the time they asked for. A reply the tool holds is on their Today
@@ -33,11 +37,11 @@ Where neither the rules, the earlier answers nor the notes in the record settle 
   that beside `ask_owner`: when the term ends, with the UTC offset (`2026-03-09T23:59:00+01:00`). It tells them, so raise
   no alert for the same matter. If it does not (HappyToHelp before 0.4.140 drops the field without a word), if the reply
   ends up not held, or where a draft is left, raise the alert (`need` of kind `cannot_wait`, `about` `deadline`,
-  `because` what is lost tonight). Either way send a short note at once: you passed it to the person who decides (no
-  hint, here); until they hear otherwise the usual term and its hour stand; how to be safe. No yes, no, chance or answer
-  time. Read the ticket again, and only now hold the full reply. Where a draft is left instead, its `question` (a
-  private note of its own where the form has none, and in the own inbox) tells whoever sends it to wait for the owner's
-  answer.
+  `because` what is lost tonight). Only if sending is on and the owner's words cover this note too, send a short
+  one at once, whichever way they hear: you passed it to the person who decides (no hint, here); until they hear
+  otherwise the usual term and its hour stand; how to be safe. No yes, no, chance or answer time. Read the
+  ticket again, and only now hold the full reply. Where a draft is left instead, its `question` (a private note of its
+  own where the form has none, and in the own inbox) tells whoever sends it to wait for the owner's answer.
 - **Only what you know.** Copy prices, steps and terms from where they stand. Promise nothing the owner has not allowed:
   no refund, date, exception or final price. Nor does a saved draft say something is done before it is. Where a fact is missing, ask the
   owner or their team for it, and keep the answer true without it. If the draft's form takes `question` beside `content`,

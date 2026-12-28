@@ -9,8 +9,8 @@ const filled = value => value != null && value !== false && !(Array.isArray(valu
 
 // The owner's words and what is still open, so that a session need not read the whole handover to find them. The prompt goes in
 // on stdin and nothing here is kept in a file. '' where the handover holds nothing open, or too much: the session reads it then.
-// With `work`, also what a session needs to act on it: the grants to run under, each tool the owner wants with their rule on it, and
-// which replies the owner removed.
+// The owner's rule and workflow for a tool reach every session, also one for messages alone. With `work`, also what a full session needs
+// to act: the grants to run under, the other tools the owner wants, and which replies the owner removed.
 export function openNow(handover, { work = false, now = Date.now() } = {}) {
  const answers = list(handover.decision_answers), recent = answers.filter(row => !(Date.parse(row.at) < now - recentMs));
  const mail = handover.company_mail;
@@ -30,11 +30,13 @@ export function openNow(handover, { work = false, now = Date.now() } = {}) {
  };
  const some = Object.entries(open).filter(([, value]) => filled(value));
  if (!some.length) return '';
- if (work) some.push(...Object.entries({
-  grants: list(handover.grants).filter(row => row.state === 'approved').map(({ id, name, account_id }) => ({ id, name, account_id })),
-  cloudflare: handover.cloudflare,
-  removed_replies: handover.removed_replies,
-  wanted: list(handover.wanted).map(({ listing, name, words, beside, owner_rule, owner_workflow }) => ({ listing, name, words, beside, owner_rule, owner_workflow })),
+ some.push(...Object.entries({
+  ...work && {
+   grants: list(handover.grants).filter(row => row.state === 'approved').map(({ id, name, account_id }) => ({ id, name, account_id })),
+   cloudflare: handover.cloudflare,
+   removed_replies: handover.removed_replies,
+  },
+  wanted: list(handover.wanted).filter(row => work || row.owner_rule || row.owner_workflow).map(({ listing, name, words, beside, owner_rule, owner_workflow }) => ({ listing, name, words, beside, owner_rule, owner_workflow })),
  }).filter(([, value]) => filled(value)));
  const text = JSON.stringify(Object.fromEntries(some));
  return text.length > mostLength ? '' : text;

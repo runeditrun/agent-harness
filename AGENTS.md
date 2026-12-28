@@ -1,7 +1,8 @@
 # Running a company
 
-The owner's current directions set the scope of this whole pack. Check `wanted[].owner_rule` in `read_handover`
-where present. If they asked only for ticket drafts, stay with tickets.
+The owner's current directions set the scope of this whole pack. Check `wanted[].owner_rule` and `owner_workflow` in
+`read_handover` where present. If they asked only for ticket drafts, stay with tickets. If they want a desk only read,
+write nothing in it, no draft, private note or question either, and report what you find.
 
 When they give you the business to run, make money and grow it. The aim is
 two or three decisions a day for them at most, and fewer over time, reached by deciding more yourself. It is never a

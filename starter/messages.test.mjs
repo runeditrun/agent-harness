@@ -14,7 +14,9 @@ async function wokenWith(t, requests) {
  const root = await realpath(await mkdtemp(join(tmpdir(), 'starter-messages-'))), now = new Date().toISOString();
  const json = async (name, value) => writeFile(join(root, name), JSON.stringify(value), { mode: 0o600 });
  const read = name => readFile(join(root, name), 'utf8').catch(() => '');
- const quiet = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], requests: [], standing_direction: { words: 'Drafts only.', revision: 1 } };
+ const quiet = { stopped: false, wake: [], sessions: [], hand_off: [], requests: [], standing_direction: { words: 'Drafts only.', revision: 1 },
+  grants: [{ id: 'grant-one', name: 'Cloudflare', state: 'approved' }],
+  wanted: [{ listing: 'happytohelp', owner_rule: 'Freshdesk stays in charge.', owner_workflow: 'Only read the desk.' }, { listing: 'stump' }] };
  await json('starter-wakes.json', { ...nextWork(quiet, {}, null).next, nextWakeAt: new Date(Date.now() + 3_600_000).toISOString() });
  await json('starter-events.json', { seen: {}, pending: [], customers: { since: Date.now() - 3_600_000, seen: {}, waiting: [], installation: 'one' } });
  await json('starter.json', { folder: root, harness: fileURLToPath(new URL('..', import.meta.url)), node: process.execPath,
@@ -47,7 +49,8 @@ test('customers’ messages alone start one small session that reads them all', 
  const { prompt, args, waiting } = await wokenWith(t, []);
  assert.ok(prompt.includes(await readFile(new URL('../company/README.md', import.meta.url), 'utf8')), 'the company’s own page comes with it');
  assert.match(args, /--system-prompt-file \S+customer-messages\.md --tools Bash /);
- assert.match(prompt, /Drafts only\./);
+ for (const words of [/Drafts only\./, /Freshdesk stays in charge\./, /Only read the desk\./]) assert.match(prompt, words);
+ assert.doesNotMatch(prompt, /grant-one|stump/);
  for (const call of ['{"name":"happytohelp.outside_desk.read","arguments":{"id":"ticket-a"}}', '{"name":"happytohelp.conversations.read","arguments":{"id":"ticket-b"}}']) assert.ok(waiting.includes(call), waiting);
 });
 
@@ -55,5 +58,5 @@ test('messages beside other work reach the ordinary manager', { timeout: 30_000 
  const { prompt, args } = await wokenWith(t, [{ id: '11111111-1111-4111-8111-111111111111', asked_at: new Date().toISOString(), state: 'open', words: 'Close the shop page.' }]);
  assert.doesNotMatch(args, /customer-messages/);
  assert.match(prompt, /ticket-a/);
- assert.match(prompt, /Close the shop page\./);
+ for (const words of [/Close the shop page\./, /Only read the desk\./, /grant-one/]) assert.match(prompt, words);
 });
