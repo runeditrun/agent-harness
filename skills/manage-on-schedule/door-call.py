@@ -132,8 +132,8 @@ def send(door, body):
 
 
 def saved_check(given):
-    """The command that settles whether a report was saved, or None where nothing can. Both lists are whole: every question ever put to the
-    owner, answered and taken back ones too, which open_asks leaves out, and the newest state of each session of this computer."""
+    """The command that can show that a report was saved, or None. It never shows that one was not: the Business leaves a question that
+    a standing rule of the owner answered off its list, and gives only the newest state of each session."""
     need = given.get('need')
     if isinstance(need, dict):
         call, rows, match = 'decision.inventory', 'needs', {key: need.get(key) for key in ('kind', 'request_id')}
@@ -156,9 +156,12 @@ class ReportProblem(Exception):
         # A report door-call made itself, for a held call, has no words of the session's to say again.
         self.held = f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.'
         check = saved_check(given) if outcome.startswith('receipt unknown') else None
-        super().__init__(f'session.report {outcome}: it may have been saved. Before you send anything again, run\n{check}\n'
-                         'Something in the brackets: it was saved, so never send it again. A number and empty brackets: it was not, so send it '
-                         'once more, word for word. Neither: you cannot know, so send nothing.' if check else self.held)
+        shown = ('Your question in the brackets: it was saved, and an `answer` or `withdrawn` there settles it. Anything else, empty brackets too, '
+                 'proves nothing: one that a standing rule answered is not listed. Then say in your finished report that you could not confirm '
+                 'that the question was saved.' if given.get('need') else
+                 'A row whose `at` is from this attempt: it was saved. Anything else proves nothing: a later report takes its place there.')
+        super().__init__(f'session.report {outcome}: it may have been saved, so never send it again. To see if it was, run once\n{check}\n{shown}'
+                         if check else self.held)
 
 
 def refused_unsaved(done, reply):
