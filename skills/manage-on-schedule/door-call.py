@@ -24,7 +24,7 @@ holds for the owner is reported with the access that made it. Check standard err
 --no-mail, or "no_mail": true beside "name" in a batch, asks for Today without a mail.
 Exit: 0 the result, 1 a failure or uncertain receipt, 2 a usage error, 3 the tool held the call.
 """
-import argparse, json, os, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys
 from collections import namedtuple
 from pathlib import Path
 
@@ -34,6 +34,7 @@ from tool_door import Refused, origin_of, own_key, post
 
 HELD = 3
 UNRESOLVED_HOLD = object()  # A prepared report cannot assume what became of this call.
+CODE, FIELD = re.compile(r'[a-z][a-z0-9_]{0,79}'), re.compile(r'[A-Za-z0-9_.\[\]]{1,80}')
 
 
 class Door(namedtuple('Door', 'token address')):
@@ -134,7 +135,23 @@ class ReportProblem(Exception):
     def __init__(self, given, outcome='receipt unknown'):
         request = given['need'].get('request_id') if isinstance(given.get('need'), dict) else None
         where = f"session {given.get('session', '(unnamed)')}" + (f', request {request}' if request else '')
-        super().__init__(f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.')
+        if outcome.startswith('receipt unknown'):
+            super().__init__(f'session.report {outcome}: it may have been saved. Before you send it again, read read_handover for {where}: '
+                             'what it shows was saved. Send once more only what it does not show, under the same request_id.')
+        else:
+            super().__init__(f'session.report {outcome}. Do not replay the report. Check read_handover for {where}.')
+
+
+def refused_unsaved(done, reply):
+    """The Business's own answer that it did not take the report: rer exits 1 and prints the tool's refusal, never with reported_at.
+    Only its code and the field it names are repeated, since its words can quote what was sent."""
+    if done.returncode != 1 or reply.get('status') not in ('refused', 'invalid_arguments', 'action_not_granted') or 'reported_at' in reply:
+        return None
+    code, field = reply.get('code'), reply.get('path')
+    if not isinstance(code, str) or not CODE.fullmatch(code):
+        return None
+    named = f' at {field}' if isinstance(field, str) and FIELD.fullmatch(field) else ''
+    return Refused(f'session.report refused ({code}{named}). The Business saved nothing of it.', code=code)
 
 
 def report_object(text):
@@ -185,6 +202,9 @@ def report_receipt(done, given):
             changed |= part.get('code') == 'session_changed'
     if changed:
         raise Refused('session.report refused (session_changed)')
+    refusal = refused_unsaved(done, reply)
+    if refusal:
+        raise refusal
     if done.returncode or any(row.get('isError') or row.keys() & {'error', 'status', 'http_status', 'code'} for row in (reply, diagnostic)):
         raise ReportProblem(given)
     if any(reply[key] != given[key] for key in ('session', 'state') if key in reply and key in given):
