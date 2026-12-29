@@ -96,6 +96,9 @@ def main():
         if not model.advice:
             print('The page has no advice from you: write ADVICE in model.py, play and save again.')
     elif a.do == 'score':
+        if a.forecast and a.forecast.parent.resolve() != folder:      # the score goes beside the forecast, the page in FOLDER
+            raise Refused(f'{a.forecast} is not in {a.folder}, so nothing was written. Score a forecast in its own folder, and give '
+                          f'--forecast the whole path to a file there')
         kept = [a.forecast] if a.forecast else saved.forecasts(folder)
         if not kept:
             raise Refused(f'no saved forecast in {folder}')

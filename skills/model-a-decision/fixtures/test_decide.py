@@ -41,9 +41,9 @@ class Decide(unittest.TestCase):
         self.assertIn('0 lay inside', self.run_it('play', self.folder))                          # shown at the next forecast
         self.assertIn('postcard', (self.folder / 'page.html').read_text())
 
-    def score(self, folder, weeks, note, *came, correct=False, ok=True):
+    def score(self, folder, weeks, note, *came, correct=False, forecast=None, ok=True):
         return self.run_it('score', folder, '--did', 'a postcard', '--weeks', weeks, '--note', note, '--came', *came,
-                           *['--correct'] * correct, ok=ok)
+                           *['--correct'] * correct, *['--forecast', forecast] * bool(forecast), ok=ok)
 
     def test_a_late_correction_replaces_the_counts_once_and_keeps_the_score(self):
         self.run_it('save', self.folder)
@@ -76,6 +76,18 @@ class Decide(unittest.TestCase):
             self.assertIn('4 weeks, progress only', said)
             self.assertIn('1 decision with the planned count', said)
             self.assertNotIn('wider than', said)
+
+    def test_a_forecast_in_another_decisions_folder_is_refused_and_neither_changes(self):
+        self.run_it('save', self.folder)
+        kept, = self.folder.glob('forecast-*.json')
+        other = shutil.copytree(self.folder, self.folder.with_name('other'))                     # the same file name in both
+        for correct, count in (False, 'returned=23'), (True, 'returned=17'):
+            before = {p: p.read_bytes() for d in (self.folder, other) for p in d.iterdir()}
+            said = self.score(self.folder, 8, 'late', count, correct=correct, forecast=other / kept.name, ok=False)
+            self.assertIn('nothing was written', said)
+            self.assertEqual({p: p.read_bytes() for d in (self.folder, other) for p in d.iterdir()}, before)
+            for folder in (self.folder, other):
+                self.score(folder, 8, 'late', count, correct=correct, forecast=folder / kept.name)
 
     def test_ranges_are_judged_on_one_planned_count_a_decision(self):
         self.run_it('save', self.folder)

@@ -37,7 +37,7 @@ for the company's record, the folder your prompt names. Each decision has its ow
    - The first score stays as it was, and a dated `correction-….json` is added beside it. From then on only the corrected counts are
      used, each with what was first counted. Counts you do not name stay as they were, so name every one that changed.
    - Interrupted? Give the same command with the same words again. It adds nothing twice and writes the page again.
-   - A newer forecast in the folder? Name the scored one with `--forecast`.
+   - A newer forecast in the folder? Name the scored one with `--forecast <record>/forecasts/<name>/forecast-….json`.
    - The correction does not reach `numbers.md`, a model or a page made earlier. Change `numbers.md` and `NUMBERS` yourself, and play
      any choice that used the old counts again before you act on it.
 
