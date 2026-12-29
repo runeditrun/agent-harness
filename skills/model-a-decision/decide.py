@@ -6,6 +6,7 @@
   decide.py play  FOLDER --if NAME=VALUE [NAME=VALUE ...]     only asks: what if this number were exactly so? Writes nothing
   decide.py save  FOLDER                 play it and save the forecast, before the act; never overwritten
   decide.py score FOLDER --did "WAY" --weeks N --came NAME=COUNT [NAME=COUNT ...] [--note "..."] [--forecast FILE]
+  decide.py score ... --correct --note "WHY"      the counts of a score changed later: adds a correction, keeps the score
   decide.py past  FOLDER                 how this company's earlier forecasts did (all folders beside FOLDER)
 """
 import argparse
@@ -64,6 +65,7 @@ def main():
     cli.add_argument('--weeks', type=int)
     cli.add_argument('--came', nargs='+', default=[])
     cli.add_argument('--note', default='')
+    cli.add_argument('--correct', action='store_true')
     cli.add_argument('--forecast', type=Path)
     a = cli.parse_args()
     folder = a.folder.resolve()
@@ -99,12 +101,14 @@ def main():
             raise Refused(f'no saved forecast in {folder}')
         if a.did is None or a.weeks is None or not a.came:
             raise Refused('score needs --did "WAY" --weeks N --came NAME=COUNT')
-        record = saved.score(kept[-1], a.did, a.weeks, pairs(a.came, '--came'), a.note)
+        record, new = saved.score(kept[-1], a.did, a.weeks, pairs(a.came, '--came'), a.note, a.correct)
         f = saved.load(kept[-1])
         model = Model(f['model'])
         model.read = set(f['numbers'])
-        show(folder, model, dict(f['result'], by_week=f['by_week']), f'Saved {f["saved_at"]}, scored {record["scored_at"]}.',
-             record['says'])
+        show(folder, model, dict(f['result'], by_week=f['by_week']),
+             f'Saved {f["saved_at"]}, {"corrected" if a.correct else "scored"} {record["scored_at"]}.', record['says'])
+        if not new:
+            print('This correction was already saved, so nothing was added. The page is written again.')
         print('\n'.join(record['says']))
         print('\n' + '\n'.join(saved.past(folder.parent)))
         print(f'\nPage: {a.folder}/page.html')

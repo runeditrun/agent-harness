@@ -29,8 +29,17 @@ for the company's record, the folder your prompt names. Each decision has its ow
 5. **Act, once, and note the day it began.**
 6. **Score.** On the look day count the same thing the same way:
    `decide.py score <record>/forecasts/<name> --did "<the way, in its own words>" --weeks 8 --came paid=5 people=61`.
-   The next forecast you play here shows how all the earlier ones did.
+   Say in `--note` what is still open, such as credits to come. The next forecast you play here shows how all the earlier ones did.
    Then put what you learned in `numbers.md`: what was a guess is now a count, and goes into the next model as one.
+7. **Correct a score when its counts change later**, for late refunds or a counting mistake. Give the same way and weeks again, with
+   `--correct` and the reason:
+   `decide.py score <record>/forecasts/<name> --did "<the way>" --weeks 8 --came paid=3 --correct --note "2 refunds came after the count"`.
+   - The first score stays as it was, and a dated `correction-….json` is added beside it. From then on only the corrected counts are
+     used, each with what was first counted. Counts you do not name stay as they were, so name every one that changed.
+   - Interrupted? Give the same command with the same words again. It adds nothing twice and writes the page again.
+   - A newer forecast in the folder? Name the scored one with `--forecast`.
+   - The correction does not reach `numbers.md`, a model or a page made earlier. Change `numbers.md` and `NUMBERS` yourself, and play
+     any choice that used the old counts again before you act on it.
 
 ## Marking the numbers
 
@@ -69,6 +78,8 @@ Every number says where it is from, and the page shows it.
 - **If it says the company is too small to see it,** no trial will settle it. Decide on cost and on what customers say.
 - Average and middle differ when a few plays win big. Say both.
 - **Changing the model after the act is a new forecast**, not a mend of the old one. Saved files are never edited.
+- **What the history says about our ranges** rests on one count a decision: `MEASURE`, on its look day. Earlier looks are shown as
+  progress only, and it takes 5 decisions before it says that ranges are too wide or too narrow.
 - Scoring tells you whether your numbers were honest, not whether the act worked. A before-and-after is not proof. Giving it to
   every second person is.
 

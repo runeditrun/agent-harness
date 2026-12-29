@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +40,55 @@ class Decide(unittest.TestCase):
         self.assertIn('not proof', said)
         self.assertIn('0 lay inside', self.run_it('play', self.folder))                          # shown at the next forecast
         self.assertIn('postcard', (self.folder / 'page.html').read_text())
+
+    def score(self, folder, weeks, note, *came, correct=False, ok=True):
+        return self.run_it('score', folder, '--did', 'a postcard', '--weeks', weeks, '--note', note, '--came', *came,
+                           *['--correct'] * correct, ok=ok)
+
+    def test_a_late_correction_replaces_the_counts_once_and_keeps_the_score(self):
+        self.run_it('save', self.folder)
+        self.score(self.folder, 4, 'half way', 'returned=9')
+        self.score(self.folder, 8, 'credits still to come', 'returned=23', 'people=140')
+        kept = {p: p.read_bytes() for p in self.folder.glob('*.json')}
+        self.assertIn('never overwritten', self.score(self.folder, 8, 'late credits', 'returned=17', ok=False))
+        self.assertIn('--note', self.score(self.folder, 8, ' ', 'returned=17', correct=True, ok=False))
+        self.assertIn('no score at 7 weeks', self.score(self.folder, 7, 'late credits', 'returned=17', correct=True, ok=False))
+        self.assertEqual({p: p.read_bytes() for p in self.folder.glob('*.json')}, kept)
+
+        page = self.folder / 'page.html'                                     # interrupted: the correction is saved, the page is not
+        page.chmod(0o444)
+        self.score(self.folder, 8, 'late credits', 'returned=17', correct=True, ok=False)
+        page.chmod(0o644)
+        self.assertIn('nothing was added', self.score(self.folder, 8, 'late credits', 'returned=17', correct=True))
+        self.assertEqual(len(list(self.folder.glob('correction-*.json'))), 1)
+        self.score(self.folder, 8, 'one more', 'returned=16', correct=True)
+        self.assertEqual({p: p.read_bytes() for p in kept}, kept)
+
+        after = self.folder.with_name('second')
+        after.mkdir()
+        (after / 'model.py').write_text((self.folder / 'model.py').read_text())
+        self.run_it('save', after)
+        for said in (self.run_it('past', after), page.read_text(), (after / 'page.html').read_text()):
+            self.assertEqual(said.count('returned 16 (first counted 23), expected'), 1)
+            self.assertEqual(said.count('people 140, expected'), 1)          # not named again, so it stands
+            self.assertNotIn('returned 17', said)
+            self.assertNotIn('returned 23', said)
+            self.assertIn('4 weeks, progress only', said)
+            self.assertIn('1 decision with the planned count', said)
+            self.assertNotIn('wider than', said)
+
+    def test_ranges_are_judged_on_one_planned_count_a_decision(self):
+        self.run_it('save', self.folder)
+        kept, = self.folder.glob('forecast-*.json')
+        _, middle, _ = json.loads(kept.read_text())['by_week']['a postcard']['returned'][7]
+        for n in range(5):
+            folder = self.folder.with_name(f'choice-{n}')
+            folder.mkdir()
+            shutil.copy(kept, folder)
+            self.score(folder, 4, 'half way', 'returned=0', 'people=999')
+            said = self.score(folder, 8, '', f'returned={middle}', 'people=999')
+            self.assertEqual('wider than they needed to be' in said, n == 4)
+            self.assertNotIn('too hopeful', said)
 
     def test_a_saved_forecast_cannot_be_changed_unseen(self):
         self.run_it('save', self.folder)

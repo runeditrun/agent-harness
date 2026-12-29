@@ -50,14 +50,27 @@ def forecasts(folder):
     return sorted(folder.glob('forecast-*.json'))
 
 
-def score(path, did, weeks, came, note=''):
+def score(path, did, weeks, came, note='', correct=False):
+    """(record, True), or (the correction already saved, False) when an interrupted one is asked for again."""
+    path = Path(path)
     f = load(path)
     ways = [f['nothing'], *f['ways']]
     if did not in ways:
         raise Refused(f'--did must be one of: {"; ".join(ways)}. If something else was done, this forecast cannot be scored')
     if not 1 <= weeks <= f['weeks']:
         raise Refused(f'this forecast covers 1 to {f["weeks"]} weeks')
-    lines, rows, now = [], [], date.today()
+    target, here = path.with_name(f'score-{path.stem[9:]}-week{weeks}.json'), scores(path.parent)
+    before = next((s for s in here if s['forecast'] == path.name and s['weeks'] == weeks), None)
+    first = {}
+    if correct:
+        came, first = amended(path, did, weeks, came, note, before, here)
+        if 'correction' in before and note == before['note'] and came == {c['name']: c['came'] for c in before['counts']}:
+            return before, False
+        target = path.with_name(f'correction-{path.stem[9:]}-week{weeks}-{before.get("correction", 0) + 1}.json')
+    elif before:
+        raise Refused(f'{target.name} is already there and is never overwritten. If its counts have changed since, give the new '
+                      f'ones with --correct and --note "why they changed"')
+    lines, rows, now, at = [], [], date.today(), stamp()
     for name, value in came.items():
         if name not in f['by_week'][did]:
             raise Refused(f'the forecast has no “{name}”; it has: {", ".join(f["by_week"][did])}')
@@ -67,48 +80,119 @@ def score(path, did, weeks, came, note=''):
         side = high - middle if value >= middle else middle - low
         out = 0.0 if value == middle else (value - middle) / side if side else (9.0 if value > middle else -9.0)
         rows.append(dict(name=name, came=value, low=low, middle=middle, high=high, inside=inside, out=round(out, 3)))
-        words = f'“{name}”: we expected {span(edge)}. {figure(value)} came, ' + (
+        if first.get(name, value) != value:
+            rows[-1]['first'] = first[name]
+        words = f'“{name}”: we expected {span(edge)}. {counted(rows[-1])} came, ' + (
             'inside the range.' if inside else 'above the range.' if value > high else 'below the range.')
         if did != f['nothing'] and idle[0] <= value <= idle[2]:
             words += f' “{f["nothing"]}” was expected to bring {span(idle)}, so this count alone does not show that our act did anything.'
         lines.append(words)
     head = [f'“{did}”, {weeks} weeks from {day(f["start"])}.']
+    if correct:
+        head.append(corrected(at, note))
     if date.fromisoformat(f['start']) + timedelta(weeks=weeks) > now:
         head.append(f'By this computer\'s clock ({now}) those weeks are not over.')
     if weeks != f['look']:
         head.append(f'The forecast named {f["look"]} weeks as the day to look, not {weeks}.')
     tail = ['This compares what came with what we expected. A before-and-after is not proof that the act caused it: season, '
             'other changes and luck move the same count.']
-    record = dict(form='decision-score/1', scored_at=stamp(), forecast=Path(path).name, decision=f['decision'], did=did,
+    record = dict(form='decision-score/1', scored_at=at, forecast=path.name, decision=f['decision'], did=did,
                   weeks=weeks, counts=rows, note=note, says=head + lines + tail)
-    write_once(Path(path).with_name(f'score-{Path(path).stem[9:]}-week{weeks}.json'), record)
-    return record
+    if correct:
+        record.update(form='decision-correction/1', correction=before.get('correction', 0) + 1)
+    write_once(target, record)
+    return record, True
+
+
+def amended(path, did, weeks, came, note, before, here):
+    """All counts as they now stand, and as they were first scored. Counts not named again stand as they were."""
+    if not before:
+        there = '; '.join(f'{s["forecast"]} “{s["did"]}” at {s["weeks"]} weeks' for s in here) or 'none'
+        raise Refused(f'{path.name} has no score at {weeks} weeks to correct. Scored in this folder: {there}. Choose with '
+                      f'--forecast and --weeks')
+    if before['did'] != did:
+        raise Refused(f'that score is for “{before["did"]}”. A correction is for the same way, the same weeks and the same forecast')
+    if not note.strip():
+        raise Refused('--correct needs --note "why the counts changed"')
+    return ({**{c['name']: c['came'] for c in before['counts']}, **came},
+            {c['name']: c.get('first', c['came']) for c in before['counts']})
+
+
+def counted(c):
+    return figure(c['came']) + (f' (first counted {figure(c["first"])})' if 'first' in c else '')
+
+
+def corrected(at, note):
+    return f'Corrected {day(at[:10])}: {note}'
 
 
 def scores(folder):
-    return [load(p) for p in sorted(folder.glob('score-*.json'))]
+    """One record for each forecast and week: its last correction, or else the score itself."""
+    last = {}
+    for s in [*map(load, sorted(folder.glob('score-*.json'))),
+              *sorted(map(load, folder.glob('correction-*.json')), key=lambda s: s['correction'])]:
+        last[s['forecast'], s['weeks']] = s
+    return list(last.values())
 
 
 def past(root):
     """What earlier scores in this company say about its ranges."""
-    records = [s for folder in sorted(p for p in root.iterdir() if p.is_dir()) for s in scores(folder)] if root.is_dir() else []
-    counts = [c for s in records for c in s['counts']]
-    if not counts:
+    folders = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
+    records = [(folder, s) for folder in folders for s in scores(folder)]
+    if not records:
         return []
+    records.sort(key=lambda r: r[1]['scored_at'])
+    planned, lines = {}, []
+    for folder, s in records:
+        f = forecast_of(folder, s)
+        lines.append(line(s, f))
+        if f and s['weeks'] == f['look']:       # one count a decision: its other counts and weeks move together with this one
+            planned.update({(folder, f['start']): c for c in s['counts'] if c['name'] == f['measure']})
+    return ranges(list(planned.values())) + lines[-6:]
+
+
+def forecast_of(folder, s):
+    """The forecast a score belongs to, or None when that file is gone or was changed: the score still stands."""
+    try:
+        return load(folder / s['forecast'])
+    except (OSError, ValueError, Refused):
+        return None
+
+
+def ranges(counts):
+    """What the planned counts, one for each decision, say about our ranges."""
     n, inside = len(counts), sum(c['inside'] for c in counts)
-    out = [f'{n} counts scored so far; {inside} lay inside their range. An honest range holds about 8 in 10.']
-    if n >= 5:
-        need = sorted(abs(c['out']) for c in counts)[max(0, -(-n * 8 // 10) - 1)]
-        if need > 1.15:
-            out.append(f'Our ranges were too narrow: they needed to be about {need:.1f} times as wide. Widen the guesses in this one.')
-        elif need < 0.6:
-            out.append('Our ranges were wider than they needed to be.')
-        over = sum(c['out'] < 0 for c in counts)
-        if over >= 0.75 * n:
-            out.append(f'Less came than our middle in {over} of {n}: our middles are too hopeful.')
-        elif sum(c['out'] > 0 for c in counts) >= 0.75 * n:
-            out.append(f'More came than our middle in {sum(c["out"] > 0 for c in counts)} of {n}: our middles are too low.')
-    for s in records[-6:]:
-        out.append(f'{s["decision"]} ({s["did"]}, {s["weeks"]} weeks): ' + '; '.join(
-            f'{c["name"]} {figure(c["came"])}, expected {figure(round(c["low"]))} to {figure(round(c["high"]))}' for c in s['counts']) + '.')
+    if not n:
+        return ['No decision has its planned count yet: the one the forecast named, on the day it named.']
+    out = [f'{n} decision{"s" if n > 1 else ""} with the planned count scored so far; {inside} lay inside the range. '
+           f'An honest range holds about 8 in 10.']
+    if n < 5:
+        return [out[0] + ' Fewer than 5 decisions cannot say whether our ranges are too wide or too narrow.']
+    need = sorted(abs(c['out']) for c in counts)[max(0, -(-n * 8 // 10) - 1)]
+    if need > 1.15:
+        out.append(f'Our ranges were too narrow: they needed to be about {need:.1f} times as wide. Widen the guesses in this one.')
+    elif need < 0.6:
+        out.append('Our ranges were wider than they needed to be.')
+    under, over = sum(c['out'] < 0 for c in counts), sum(c['out'] > 0 for c in counts)
+    if under >= 0.75 * n:
+        out.append(f'Less came than our middle in {under} of {n}: our middles are too hopeful.')
+    elif over >= 0.75 * n:
+        out.append(f'More came than our middle in {over} of {n}: our middles are too low.')
     return out
+
+
+def line(s, f):
+    """One score in the history, with what a reader must know before leaning on it."""
+    about = f'{s["did"]}, {s["weeks"]} weeks'
+    if not f:
+        about += ', its forecast cannot be read'
+    elif s['weeks'] != f['look']:
+        about += f', {"progress only" if s["weeks"] < f["look"] else "a later look"}: the planned look is at {f["look"]} weeks'
+    elif date.fromisoformat(f['start']) + timedelta(weeks=s['weeks']) > datetime.strptime(
+            s['scored_at'] + '+0000', '%Y-%m-%dT%H%M%SZ%z').astimezone().date():
+        about += ', counted before those weeks were over by this computer\'s clock'
+    out = f'{s["decision"]} ({about}): ' + '; '.join(
+        f'{c["name"]} {counted(c)}, expected {figure(round(c["low"]))} to {figure(round(c["high"]))}' for c in s['counts']) + '.'
+    if 'correction' in s:
+        return f'{out} {corrected(s["scored_at"], s["note"])}'
+    return f'{out} Note: {s["note"]}' if s['note'] else out
