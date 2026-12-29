@@ -41,6 +41,10 @@ for the company's record, the folder your prompt names. Each decision has its ow
    - The correction does not reach `numbers.md`, a model or a page made earlier. Change `numbers.md` and `NUMBERS` yourself, and play
      any choice that used the old counts again before you act on it.
 
+A forecast, score or correction is in the folder whole or not at all, so a save that is cut off stops no other decision. Not sure
+that it was saved? Look for its `.json` file, and give the command again if it is not there. A file ending in `.unfinished` was left
+by a save that was cut off: nothing reads it, and you may delete it when no save is running.
+
 ## Marking the numbers
 
 Every number says where it is from, and the page shows it.

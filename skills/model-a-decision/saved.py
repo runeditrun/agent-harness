@@ -4,9 +4,12 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from secrets import token_hex
 
 from known import Refused
 from words import day, figure, span
+
+WINDOWS = os.name == 'nt'
 
 
 def stamp():
@@ -14,10 +17,20 @@ def stamp():
 
 
 def write_once(path, record):
+    """Under its own name a record is whole or not there. Cut off, a save leaves at most an .unfinished file, which nothing reads."""
     record['seal'] = seal(record)
-    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o444), 'w', encoding='utf-8') as f:
-        json.dump(record, f, ensure_ascii=False, indent=1)
-        f.write('\n')
+    part = path.with_name(f'{path.name}.{token_hex(8)}.unfinished')
+    try:
+        with os.fdopen(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o444), 'w', encoding='utf-8') as f:
+            json.dump(record, f, ensure_ascii=False, indent=1)
+            f.write('\n')
+            f.flush()
+            os.fsync(f.fileno())
+        (os.rename if WINDOWS else os.link)(part, path)     # refuses a name that is taken; a rename elsewhere would replace it
+    finally:
+        if WINDOWS and part.exists():
+            part.chmod(0o600)                               # Windows deletes no read-only file
+        part.unlink(missing_ok=True)
     return path
 
 

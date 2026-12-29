@@ -123,6 +123,6 @@ if __name__ == '__main__':
     try:
         main()
     except FileExistsError as e:
-        sys.exit(f'refused: {Path(e.filename).name} is already there and is never overwritten')
+        sys.exit(f'refused: {Path(e.filename2 or e.filename).name} is already there and is never overwritten')
     except (Refused, ValueError) as e:
         sys.exit(f'refused: {e}')
