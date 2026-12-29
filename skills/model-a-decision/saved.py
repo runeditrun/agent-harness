@@ -20,17 +20,21 @@ def write_once(path, record):
     """Under its own name a record is whole or not there. Cut off, a save leaves at most an .unfinished file, which nothing reads."""
     record['seal'] = seal(record)
     part = path.with_name(f'{path.name}.{token_hex(8)}.unfinished')
+    fd = os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o444)     # if this is refused, a file there is not ours to remove
+    ours = True
     try:
-        with os.fdopen(os.open(part, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o444), 'w', encoding='utf-8') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
             json.dump(record, f, ensure_ascii=False, indent=1)
             f.write('\n')
             f.flush()
             os.fsync(f.fileno())
         (os.rename if WINDOWS else os.link)(part, path)     # refuses a name that is taken; a rename elsewhere would replace it
+        ours = not WINDOWS                                  # once renamed, nothing of ours has the first name
     finally:
-        if WINDOWS and part.exists():
-            part.chmod(0o600)                               # Windows deletes no read-only file
-        part.unlink(missing_ok=True)
+        if ours:
+            if WINDOWS and part.exists():
+                part.chmod(0o600)                           # Windows deletes no read-only file
+            part.unlink(missing_ok=True)
     return path
 
 

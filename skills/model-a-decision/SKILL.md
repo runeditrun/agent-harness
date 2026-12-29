@@ -43,7 +43,8 @@ for the company's record, the folder your prompt names. Each decision has its ow
 
 A forecast, score or correction is in the folder whole or not at all, so a save that is cut off stops no other decision. Not sure
 that it was saved? Look for its `.json` file, and give the command again if it is not there. A file ending in `.unfinished` was left
-by a save that was cut off: nothing reads it, and you may delete it when no save is running.
+by a save that was cut off: nothing reads it, and you may delete it when no save is running. On Mac and Linux the record must be on a
+disk that allows hard links. exFAT and some network drives do not: there a save stops with an error and nothing is saved.
 
 ## Marking the numbers
 
