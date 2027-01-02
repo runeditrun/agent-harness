@@ -52,6 +52,9 @@ you read of an answer is said once, as `structuredContent`; a script, a pipe or 
 for the owner's yes is not refused: door-call.py puts it on their Today and exits 3, or says what is left for you to do. Do
 not make that call again. Today opens the tool for them: never make or send a sign-in link for it. If they say a tool cannot
 tell who they are, update the tool. `door <tool> batch` makes several calls in one command, one JSON object a line.
+Without `--scopes` a batch asks for access by its calls' own names, and Lamp and Uptime answer that with 403. Give only the
+scopes its calls need, as in `door lamp batch --scopes lamp:read` or `door uptime batch --scopes uptime:read` for reads. Take
+each call's `scope` from the tool's page or its `agent-surface.json`.
 
 **Telling the owner.** Your first manager session each day posts one brief on Today. Use the pass’s UTC start date,
 even after midnight. Before every brief, including the first, send `session.report` as above with `working` and your

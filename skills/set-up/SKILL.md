@@ -86,11 +86,27 @@ Business refuses an import for want of `RER_IMPORT_DOOR=on`, run the full `rer d
 `app.pair`'s `env_file`, which has it, and verify again. Leave mail settings out of that deploy: the tool keeps those it
 has.
 
+**Access for a batch.** Without `--scopes`, `door-call.py <tool> batch` asks for access by its calls' own names. That fits
+the HappyToHelp calls below. No call in Lamp or Uptime has its scope's name, so there the door answers 403: give `--scopes`
+with what this batch needs and no more, such as `lamp:read` or `uptime:read` to read. `agent-surface.json` in the tool's
+folder has each call's `scope`.
+
 Then save the tool's first real work through its door and read it back. In HappyToHelp that is an answer to a message
 that waits: one door-call batch reads it (`happytohelp.conversations.list` with `needs_reply`, then
 `happytohelp.conversations.read`), a second saves and reads back; `pack/roles/customer-messages.md` has the forms. A
-draft is seen only by the person it is saved under: where a colleague copies it out, put it in a private note. Report
-`open: true` once a customer can use the tool, and tell the owner in one sentence what they can now do.
+draft is seen only by the person it is saved under: where a colleague copies it out, put it in a private note. Once a
+customer can use the tool, report `open: true` together with `checked_at` and `answered: true` from your last check: the
+Business refuses `open` without them. Tell the owner in one sentence what they can now do.
+
+**Live, but their help desk waits for the owner.** When your own steps are done and only the owner's sign-in to the desk
+they keep is missing, no message there can be read yet: make none up. Ask for that one act as `pack/AGENTS.md` says
+("Connecting a desk the owner is keeping"). On the tool's page in the record write what runs, what you checked, that no
+ticket there was read or answered, whether the ask was saved, and what comes first once `happytohelp.outside_desk.list`
+shows the desk connected: the next session starts from the record and the open asks, not from your report. Then end setup
+with `finished`. The ask holds the wait, so this needs neither `waiting` nor `stopped`. Say what works and what does not:
+"HappyToHelp is live. I can't read or draft in Freshdesk until you connect it: that step is on Today." If you could not
+confirm that the ask was saved, say that instead of "on Today", and do not send it again. Any other step of yours that
+failed, or that you could not confirm, is missing work: name it, here and in the record, and end with `stopped`.
 
 **Mail.** To send HappyToHelp's mail to customers, put `mail.mailbox`'s settings in the env file, never printed, and apply
 them with `rer deploy --set-secret`.

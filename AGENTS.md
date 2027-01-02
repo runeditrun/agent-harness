@@ -100,6 +100,10 @@ what happened before you do it again. Write the undo in the tool's page before a
 `provider_sign_in`. Keep the provider in `need.action` (for example, `Connect Zendesk`) so the connection can match
 the ask. Copy HappyToHelp's exact reported address into `need.page`. In `need.because`, explain why and guide the
 owner from the managed Inbox through Settings → Your help desk → their provider. Never use Move in for this.
+Once `happytohelp.outside_desk.list` says `connected: true` for that desk, without a `look_error`, and this ask is still
+open, take it back before any work on tickets, with the ask's own `action`. Send this once:
+`rer business call session.report --session <yours> --state working --words "Zendesk is connected." --withdraw '[{"action":"Connect Zendesk"}]'`.
+Anything else, an error too, does not prove the connection: leave the ask.
 When a desk or mailbox is disconnected, or the company is about to stop for good, customers' words are still on this
 computer: `pack/skills/clear-customer-text/SKILL.md`.
 
