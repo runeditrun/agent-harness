@@ -7,22 +7,30 @@ const quietMs = 2 * 60_000, longestMs = 5 * 60_000;
 // the first at once, so an evening on which thirty people sign up is a few sessions. What needs nothing (`note`) starts none:
 // it stands in the next session's wake line, and only after a day without one does it start its own.
 const pacedMs = 60 * 60_000, noteMs = 24 * 60 * 60_000;
-// An event is remembered for thirty days, and an older one never wakes. What waits at the very first read wakes nobody; the
-// margin before it is for a message on its way in, or a clock that differs.
+// An event is remembered for thirty days, and an older one never wakes. What waits at the very first read wakes nobody, but for who
+// came to a tool that setup left after setup ended (setUpAt); the margin before is for a message on its way in, or a clock that differs.
 const rememberMs = 30 * 24 * 60 * 60_000, marginMs = 10 * 60_000;
 const speaks = new Set([undefined, 'wrote', 'asked_to_stop']);
 const spoke = row => !row.note && speaks.has(row.kind), paced = row => !row.note && !speaks.has(row.kind);
+
+// When setup ended, by the Business's own time, for a tool it left whose people were never read yet. events.firstWatch (main.mjs) has
+// `at` and `apps`, the tools there were at the first listing since: without it, every tool known is one setup left. A tool added later has none.
+export function setUpAt(events, { app, people }) {
+ const { at, apps } = events.firstWatch ?? {};
+ return events[people] || apps && !apps.includes(app) ? undefined : at;
+}
 
 // events.customers, events.inquiries and events['outside:<tool>'], one for each tool: `since` the first read, `seen` every event by
 // id and time, so each wakes once, and `waiting` the ones no session has taken yet. One that is answered leaves by itself. A customer
 // who writes again replaces the message that waited on that ticket and keeps its place (`from`), so steady writing cannot put the session off.
 // Held mail joined a watch that may already have run: `heldSince` is the first read of that list, and what lay there then wakes nobody.
-export function queuePeople(events, { people, wrote, reach, unread, aside, installation, feed }) {
+export function queuePeople(events, { app, people, wrote, reach, unread, aside, installation, feed }) {
  const now = Date.now(), prior = events[people];
  const previous = prior?.installation ?? prior?.waiting.find(row => row.installation)?.installation;
  const before = previous && previous !== installation ? undefined : prior;
- const since = before?.since ?? now - marginMs, oldest = Math.max(since, now - rememberMs);
- const heldSince = before?.heldSince ?? (aside ? now - marginMs : undefined);
+ const setUp = setUpAt(events, { app, people }), first = (setUp ?? now) - marginMs;
+ const since = before?.since ?? first, oldest = Math.max(since, now - rememberMs);
+ const heldSince = before?.heldSince ?? (aside ? before ? now - marginMs : first : undefined);
  const seen = Object.fromEntries(Object.entries(before?.seen ?? {}).filter(([, at]) => at >= oldest));
  const fresh = wrote.filter(({ id, at, held }) => at >= (held ? Math.max(oldest, heldSince) : oldest) && !Object.hasOwn(seen, id));
  for (const { id, at } of fresh) seen[id] = at;
@@ -42,7 +50,7 @@ export function queuePeople(events, { people, wrote, reach, unread, aside, insta
    if (unknown && row.at >= oldest) waiting.push({ ...row, unconfirmed: true });
   } else if (beyond) waiting.push(row);
  }
- if (before) for (const row of fresh) if (!row.held || before.heldSince !== undefined) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
+ for (const row of fresh) if (before ? !row.held || before.heldSince !== undefined : row.at >= setUp) waiting.push({ ...row, from: waited.find(({ ticket }) => ticket === row.ticket)?.from ?? row.at });
  return before && installation === before.installation && heldSince === before.heldSince
   && !fresh.length && JSON.stringify(waiting) === JSON.stringify(waited) && Object.keys(seen).length === Object.keys(before.seen).length
   ? events : { ...events, [people]: { installation, since, heldSince, seen, waiting } };

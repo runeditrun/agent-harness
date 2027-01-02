@@ -35,15 +35,11 @@ test('a setup that finishes during a starter poll stays finished: the starter ad
  assert.equal(again.setups, 1);
 });
 
-test('a final report that arrives late, after the starter read the sessions, is not obscured and setup is not started again', { timeout: 60_000 }, async t => {
+test('a final report that lands after the starter read the sessions, as it closes that setup, is not obscured and setup is not started again', { timeout: 60_000 }, async t => {
  const race = await setupRace({ mode: 'late' });
  t.after(() => race.close());
  race.start();
  await race.agentGone();
- // The agent's report went unanswered. The Business commits it only after the starter's next read has taken its view.
- await race.hold();
- await race.commitLate();
- await race.release();
  await race.settle();
  const seen = await summary(race);
  t.diagnostic('after the late arrival: ' + JSON.stringify(seen));
@@ -54,7 +50,7 @@ test('a final report that arrives late, after the starter read the sessions, is 
  assert.ok(again.passes.some(line => /First management after setup/.test(line)));
 });
 
-test('a setup that ends with no final report is started again, and the starter writes nothing into the ended session', { timeout: 60_000 }, async t => {
+test('a setup that ends before it reported anything reads stopped at once, and is started again as before, in its place', { timeout: 60_000 }, async t => {
  const race = await setupRace({ mode: 'lost' });
  t.after(() => race.close());
  race.start();
@@ -62,10 +58,25 @@ test('a setup that ends with no final report is started again, and the starter w
  await race.settle();
  const seen = await summary(race);
  t.diagnostic('after the agent ended unreported: ' + JSON.stringify(seen));
- assert.deepEqual(seen.reports, ['started by starter']);
+ assert.deepEqual(seen.reports, ['started by starter', 'stopped by starter']);
  assert.equal(seen.snapshot, 'none');
+ assert.equal(seen.setups, 1);
  const again = await restarted(race);
  t.diagnostic('after a restart: ' + JSON.stringify(again));
+ assert.equal(again.setups, 2);
+ assert.deepEqual(again.newest, ['stopped', 'started']);
+ const [first, second] = (await race.reports()).filter(row => row.state === 'started');
+ assert.equal(second.supersedes, first.session);
+});
+
+test('a setup that ends with no final report gets no such word where the Business gave its start no id, and is started again', { timeout: 60_000 }, async t => {
+ const race = await setupRace({ mode: 'lost', receipt: false });
+ t.after(() => race.close());
+ race.start();
+ await race.agentGone();
+ await race.settle();
+ assert.deepEqual((await summary(race)).reports, ['started by starter']);
+ const again = await restarted(race);
  assert.equal(again.setups, 2);
  assert.deepEqual(again.newest, ['started', 'started']);
 });

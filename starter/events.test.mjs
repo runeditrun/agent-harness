@@ -195,6 +195,78 @@ setTimeout(() => fs.writeFileSync('record/next-session', new Date(Date.now() + 7
  assert.ok((await prompts())[7].includes(unnamed));
 });
 
+test('an answer a session dealt with starts no other after a restart, though the Business was down at its end; one that came meanwhile does', { timeout: 60_000 }, async t => {
+ const root = await mkdtemp(join(tmpdir(), 'starter-restart-'));
+ const folder = join(root, 'company'), bin = join(root, 'bin'), settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');
+ const handoverPath = join(folder, 'handover.json'), eventFile = join(root, 'starter-events.json');
+ let service, exited;
+ t.after(async () => {
+  service?.kill('SIGTERM');
+  await exited;
+  await rm(root, { recursive: true, force: true });
+ });
+ await mkdir(join(folder, 'record'), { recursive: true });
+ await mkdir(join(folder, 'passes'));
+ await mkdir(bin);
+ let now = { stopped: false, wake: [], sessions: [], hand_off: [], wanted: [], decision_answers: [] };
+ const put = async (path, text) => { await writeFile(path + '.new', text); await rename(path + '.new', path); };
+ const answer = async id => {
+  const at = new Date().toISOString();
+  now = { ...now, wake: [{ reason: 'owner_answer', at }], decision_answers: [...now.decision_answers, { id, at }] };
+  await put(handoverPath, JSON.stringify(now));
+  return at;
+ };
+ await put(handoverPath, JSON.stringify(now));
+ await writeFile(join(root, 'starter-wakes.json'), JSON.stringify({ ...running(nextWork(now, {}, null).next), nextWakeAt: new Date(Date.now() - 1000).toISOString() }));
+ await writeFile(rer, `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+if (existsSync('down')) { appendFileSync('refused', '.'); process.exit(1); }
+process.stdout.write(process.argv[4] === 'read_handover' ? readFileSync('handover.json') : '{"apps":[]}');
+`);
+ // Each session ends once the test says so, and names answer 7.
+ await writeFile(agent, String.raw`#!/usr/bin/env node
+const fs = require('node:fs');
+fs.appendFileSync('prompts', fs.readFileSync(0, 'utf8') + '\n\u0000\n');
+const wait = setInterval(() => {
+ if (!fs.existsSync('end')) return;
+ clearInterval(wait);
+ fs.writeFileSync('record/next-session', new Date(Date.now() + 7200000).toISOString() + '\nanswered 7\n');
+}, 50);
+`, { mode: 0o755 });
+ await writeFile(settings, JSON.stringify({
+  folder, harness: fileURLToPath(new URL('..', import.meta.url)), agent: { kind: 'claude', bin: agent },
+  node: process.execPath, rer, origin: 'https://business.example', env: { HOME: root, PATH: process.env.PATH },
+ }), { mode: 0o600 });
+ const start = () => {
+  service = spawn(process.execPath, ['--import', new URL('./fixtures/short-poll.mjs', import.meta.url).href,
+   fileURLToPath(new URL('main.mjs', import.meta.url)), settings], { stdio: 'ignore' });
+  exited = new Promise(resolve => service.once('close', resolve));
+ };
+ const prompts = async () => (await readFile(join(folder, 'prompts'), 'utf8')).split('\n\u0000\n').filter(Boolean);
+
+ start();
+ await until(async () => (await prompts()).length === 1, t.signal);
+ const dealt = await answer(7);
+ await until(async () => JSON.parse(await readFile(eventFile, 'utf8')).pending.some(({ at }) => at === dealt), t.signal);
+ await writeFile(join(folder, 'down'), '');
+ await until(() => stat(join(folder, 'refused')), t.signal);
+ const unread = await answer(8);
+ await writeFile(join(folder, 'end'), '');
+ await until(() => stat(join(folder, 'record', 'next-session')), t.signal);
+ await until(() => stat(join(folder, 'passes', '.lock')).then(() => false, error => error.code === 'ENOENT'), t.signal);
+ await delay(2000, undefined, { signal: t.signal });
+ service.kill('SIGTERM');
+ assert.equal(await exited, 0);
+
+ await rm(join(folder, 'down'));
+ start();
+ await until(async () => (await prompts()).length === 2 && !JSON.parse(await readFile(eventFile, 'utf8')).pending.length, t.signal);
+ await delay(2000, undefined, { signal: t.signal });
+ const [, second, ...more] = await prompts();
+ assert.deepEqual(more, []);
+ const woke = second.split('\n').find(line => line.startsWith('What woke this session: '));
+ assert.ok(woke.includes(unread) && !woke.includes(dealt));
+});
+
 test('a session its plan’s limit cut off goes on by itself once the plan has room, though what woke it is over by then', { timeout: 60_000 }, async t => {
  const root = await mkdtemp(join(tmpdir(), 'starter-goes-on-'));
  const folder = join(root, 'company'), bin = join(root, 'bin'), settings = join(root, 'starter.json'), rer = join(root, 'rer.mjs'), agent = join(bin, 'claude');

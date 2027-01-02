@@ -82,7 +82,7 @@ async function holdOwner(config) {
 }
 const isSetupLink = lock => readlink(lock).then(target => target === setupLink, () => false);
 // A group the kernel still has, or one this process may not signal (another seal's), counts as alive.
-const groupAlive = pgid => { try { return process.kill(-pgid, 0); } catch (error) { return error.code !== 'ESRCH'; } };
+export const groupAlive = pgid => { try { return process.kill(-pgid, 0); } catch (error) { return error.code !== 'ESRCH'; } };
 async function namedGroup(owner) {
  const { bytesRead, buffer } = await owner.read(Buffer.alloc(32), 0, 32, 0);
  return Number(buffer.toString('utf8', 0, bytesRead).trim());

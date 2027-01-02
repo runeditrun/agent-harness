@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { outsideDoor } from './outside.mjs';
 import { ownKeyCode } from './own-key.mjs';
+import { setUpAt } from './people.mjs';
 
 export const toolPollMs = 60_000;
 // Longer than a long weekend: an outage that began while the owner's laptop was shut still wakes the manager when it opens.
@@ -261,7 +262,7 @@ export function nextLook(every, seen = {}, now = Date.now()) {
 export async function pollToolEvents(sources, business, cache, signal, events) {
  const results = await Promise.allSettled(sources.map(async source => {
   const now = Date.now();
-  const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), events[source.people]);
+  const { installation_id, rows } = await readTool(source, business, cache, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), events[source.people] ?? { since: setUpAt(events, source) });
   if (source.people) return { ...rows, wrote: rows.wrote.filter(({ id, ticket, at }) => nativeId.test(id ?? '') && nativeId.test(ticket ?? '') && Number.isSafeInteger(at)) };
   return rows.flatMap(({ kind, id, subject, at }) => {
    if (typeof id !== 'string' || !nativeId.test(id) || typeof subject !== 'string' || !nativeId.test(subject) ||

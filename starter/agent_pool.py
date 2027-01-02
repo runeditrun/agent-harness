@@ -32,6 +32,7 @@ import transcripts
 EXHAUSTED = 76
 SIGNED_OUT = 79
 CUT_SHORT = 80
+READ_ONLY = 81
 CODEX_MODEL = "gpt-6.3-astra"
 HOME_KEY = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOOL_LIFE = Path(__file__).resolve().parent.parent / "skills" / "manage-on-schedule" / "tool-life"
@@ -109,7 +110,7 @@ def save_limit(path, key, reset, now):
                 Path(out.name).unlink(missing_ok=True)
 
 
-def setup_command(kind, binary, model, folder, desktop=False, effort=None, env=None):
+def setup_command(kind, binary, model, folder, desktop=False, effort=None, env=None, told=None):
     option = ["--model", model] if model else []
     if effort and kind == "claude":
         option += ["--effort", effort]
@@ -121,7 +122,7 @@ def setup_command(kind, binary, model, folder, desktop=False, effort=None, env=N
             return [*life, binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
                     "--settings", json.dumps({**json.loads(SETUP_SETTINGS), **DESKTOP_SETTINGS}),
                     "--output-format", "stream-json", "--verbose"]
-        return [binary, "exec", *option, *codex_access.access(binary, str(folder), env=env), "--disable", "apps", "--json",
+        return [binary, "exec", *option, *codex_access.access(binary, str(folder), env=env, told=told), "--disable", "apps", "--json",
                 "--skip-git-repo-check", "-"]
     if kind == "claude":
         return [*life, binary, "-p", *option, "--strict-mcp-config", "--settings",
@@ -231,14 +232,15 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                 for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_SETTINGS"):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
-                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True, effort, env)
+                told = {}
+                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True, effort, env, told)
                 result = subprocess.run(run, input=prompt + note_cut, stdout=log, stderr=subprocess.STDOUT, env=env)
                 if command:
                     note_route(folder, prefix, mode, kind, use_model, effort, f"exit {result.returncode}",
                                routes.ran_model(Path(log.name)))
                 if result.returncode == 0:
                     cut_file.unlink(missing_ok=True)
-                    return 0
+                    return READ_ONLY if told.get("read_only") and codex_access.refused_read_only(log.name, folder) else 0
                 if result.returncode < 0:
                     return 128 - result.returncode
                 now = time.time()
@@ -254,7 +256,8 @@ def invoke(config, path, prefix, command, prompt, mode=""):
             if command:
                 note_route(folder, prefix, mode, kind, use_model, effort, "signed out: passed over until somebody signs in to it again")
         elif refusal is None:
-            return result.returncode
+            # That code is this file's alone to give.
+            return 1 if not command and result.returncode == READ_ONLY else result.returncode
         else:
             reset, before_work = refusal
             save_limit(path, key, reset, now)

@@ -1,9 +1,9 @@
 // A starter with a setup agent whose final report reaches the Business at a moment the caller picks: during a starter poll,
-// after the starter's read (late arrival), or never. Fakes only at the edges: the Business (rer, a report log in files) and
-// the agent CLI. Each Business read can be held open after it has taken its view, so the order is exact, not timed.
+// between the starter's read and its own close of the setup (late arrival), or never. Fakes only at the edges: the Business
+// (rer, a report log in files) and the agent CLI. Each Business read can be held open after it has taken its view, so the order is exact, not timed.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { appendFile, chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,19 +32,25 @@ if (tool === 'read_handover') {
  out = { stopped: false, sessions, wake: [], hand_off: [], wanted: [], requests: JSON.parse(readFileSync(root + '/requests.json', 'utf8')) };
 } else if (tool === 'session.report') {
  const marked = args.includes('--supersedes') ? { supersedes: arg('supersedes') } : {};
+ // A late report lands after the starter's read, just before the close that rests on it.
+ if (args.includes('--if-newest') && existsSync(root + '/late.json')) {
+  appendFileSync(root + '/reports.jsonl', readFileSync(root + '/late.json', 'utf8'));
+  rmSync(root + '/late.json');
+ }
  // As the Business, a report bound to the one its sender read is kept only while that one is still the session's newest.
  if (args.includes('--if-newest') && Number(arg('if-newest')) !== lines('/reports.jsonl').findLastIndex(row => row.session === arg('session')) + 1) {
   process.stdout.write(JSON.stringify({ code: 'session_changed' }));
   process.exit(1);
  }
  appendFileSync(root + '/reports.jsonl', JSON.stringify({ session: arg('session'), state: arg('state'), by, ...marked }) + '\\n');
- // As the Business, the reply echoes a kept supersedes.
- out = { session: arg('session'), state: arg('state'), ...marked };
+ // As the Business, the reply echoes a kept supersedes and gives a start its own id; one that predates the id gives none.
+ const report = arg('state') === 'started' && !existsSync(root + '/no-receipt') ? { report: String(lines('/reports.jsonl').length) } : {};
+ out = { session: arg('session'), state: arg('state'), ...marked, ...report };
 } else if (tool === 'installations.list') out = { apps: [] };
 process.stdout.write(JSON.stringify(out));
 `;
 // during-poll: report finished when told (agent-go), answered, then exit. late: the report is sent and unanswered (the
-// client gave up); the caller commits it later. lost: exit with no final report. limited: report working, then the plan's
+// client gave up) and lands as the starter closes the setup. lost: exit with no final report. limited: report working, then the plan's
 // limit ends it for a day. idle: wait to be stopped.
 const agentSource = (root, node) => `#!/bin/bash
 brief=$(cat)
@@ -64,7 +70,7 @@ esac
 : > "$root/agent-exited"
 `;
 
-export async function setupRace({ mode, requests = [] }) {
+export async function setupRace({ mode, requests = [], receipt = true }) {
  const root = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'setup-race-'));
  const file = name => join(root, name);
  const folder = file('company');
@@ -74,6 +80,7 @@ export async function setupRace({ mode, requests = [] }) {
  await writeFile(file('bin/codex'), agentSource(root, process.execPath));
  await chmod(file('bin/codex'), 0o700);
  await writeFile(file('agent-mode'), mode);
+ if (!receipt) await writeFile(file('no-receipt'), '');
  await writeFile(file('requests.json'), JSON.stringify(requests));
  // A manager session's workload: record what woke it and end at once.
  await writeFile(join(folder, 'pass.env'), `printf '%s\\n' "$starter_wake" >> ${JSON.stringify(file('passes.log'))}\nexit 0\n`);
@@ -105,7 +112,6 @@ export async function setupRace({ mode, requests = [] }) {
   async hold() { await writeFile(file('hold'), ''); await until(() => exists('held'), 'a held Business read'); await rm(file('held')); },
   release: () => writeFile(file('release'), ''),
   agentGo: () => writeFile(file('agent-go'), ''),
-  async commitLate() { await appendFile(file('reports.jsonl'), await readFile(file('late.json'), 'utf8')); },
   setMode: next => writeFile(file('agent-mode'), next),
   async settle(n = 6) { const from = await polls(); await until(async () => await polls() >= from + n, n + ' more starter polls'); },
   reports: async () => (await lines('reports.jsonl')).map(line => JSON.parse(line)).filter(row => row.session.startsWith('setup-')),

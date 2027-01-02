@@ -40,8 +40,9 @@ set -euo pipefail; umask 077
 T=happytohelp NAME=HappyToHelp SESSION=<session> GRANT=<id> W=$PWD/work/$T E=$PWD/work/$T/production.env
 cloud() { rer business run --grant "$GRANT" -- "$@"; }  # where the owner keeps the key: cloud() { "$@"; }
 touch "$E"; cd "$T"
-cloud rer deploy --environment production --answers "$W/answers.json" --allow-seed-defaults --env-file "$E" | tee "$W/deploy.log"
-A=$(sed -n 's/^Your application is live.* at \(https:[^ ]*\)\.$/\1/p' "$W/deploy.log")
+cloud rer deploy --environment production --answers "$W/answers.json" --allow-seed-defaults --env-file "$E" --json | tee "$W/deploy.json"
+A=$(python3 -I -c 'import json,sys; print(json.loads(sys.stdin.readlines()[-1])["origin"])' < "$W/deploy.json")
+[[ $A =~ ^https://[a-z0-9.-]+$ ]] || { echo "No usable address in $W/deploy.json: $A"; exit 1; }
 rer business call session.report --session "$SESSION" --state working --words "$NAME is live. Connecting it now." \
   --tools "[{\"name\":\"$NAME\",\"product\":\"$NAME\",\"address\":\"$A\",\"open\":false}]"
 rer business call app.pair --app "$T" --json > "$W/pair.json"
@@ -57,7 +58,7 @@ no workers.dev name. The Business gives a new account one when you start. Where 
 names it, do as that says; the call is
 `rer business call cloudflare_request --args '{"grant_id":"<id>","request":{"method":"PUT","path":"/workers/subdomain","body":{"subdomain":"<name>"}}}'`.
 HappyToHelp is made for Cloudflare's Workers Paid plan, from US$5 a month for the whole account, and untried on the free
-one: that is the owner's to buy, so tell them once. Record any code change in `DIVERGENCE.md`. A service that must keep
+one: that is the owner's to buy, so tell them once (`\$5` in `--words "…"`, or the shell drops the figure). Record any code change in `DIVERGENCE.md`. A service that must keep
 running starts in its own session:
 `python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' CMD ARGS > LOG 2>&1 &`.
 

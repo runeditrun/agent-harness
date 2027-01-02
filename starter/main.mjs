@@ -5,7 +5,7 @@ import { lstat, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { call, linkPack, releaseEndedSetup, runBeside, runMessages, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
+import { call, groupAlive, linkPack, releaseEndedSetup, runBeside, runMessages, runPass, startSetup, takeLock, takeSetupLock, updateRer, watchReleases } from './processes.mjs';
 import { acknowledgedAlerts, alertNotes, doorLook, doorOf, healthLook, isDoor, noteAlerts, secondLookMs, standing, toldBefore } from './alerts.mjs';
 import { watchTools } from './health.mjs';
 import { keepSealTemp } from './seal-temp.mjs';
@@ -26,6 +26,8 @@ import { installedVersions, queueUrgent, readUrgent } from './urgent.mjs';
 const pollMs = 30_000, healthMs = 5 * 60_000, releaseMs = 10 * 60_000, retryMs = 5 * 60_000, urgentMs = 15 * 60_000;
 const terminal = new Set(['finished', 'stopped', 'waiting']);
 const busy = 75, exhausted = 76, restart = 77, launcherDeferred = 78, signedOut = 79, cutShort = 80;
+// A setup that ended with exit 0, and was refused because Codex here is set to only read files (codex_access.py). Only its closing words differ.
+const readOnly = 81;
 // How a session ends that did not fail: it was refused before it began, or its last connection's limit cut it short
 // (agent_pool.py). What it waits for is told on its own.
 const deferred = new Set([busy, exhausted, launcherDeferred, signedOut, cutShort]);
@@ -128,6 +130,7 @@ function failure(error) {
 // The starter reports into a setup session before its agent starts (started), and once the plan's limit cut that agent short
 // (waiting, so Setup does not go on saying it is being set up). That waiting names the report it read (--if-newest), so the
 // Business keeps it only if the agent's own final report did not land meanwhile. Any other agent-limit waiting has its own session.
+// A setup that ended before any report of its own is closed as stopped, bound to the starter's own start (noteSilentSetup).
 async function run(file) {
  const info = await lstat(file);
  if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077)) throw Error('Starter settings must be a private file owned by this user.');
@@ -167,7 +170,8 @@ async function run(file) {
  if (immediateReleases && previous) previous = { ...previous, alerts: previous.alerts.filter(row => row.until || !isDoor(row)) };
  // worker holds passes/.lock (setup, manager session, release); beside is a manager session for tool events under its own
  // lock, so a tool's event starts while another session runs instead of queuing behind it.
- let worker, beside, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
+ // lastRead is the last handover read whole: a save on the way out judges the owner's answers by it.
+ let worker, beside, lastRead, nextHealth = 0, nextRelease = 0, retryAt = 0, pollDelay = pollMs, toldLimit = 0;
  let launcherRetryAt = 0, lookAt = 0, nextUrgent = 0, urgent = null, chosen;
  // When customers are looked at next, how long the last failed look waits, and what the Business last said the help desk reported.
  let customersAt = 0, customersWait = 0, reported, nextLooks = 0;
@@ -271,7 +275,7 @@ async function run(file) {
   for (const { active, finished } of running) {
    await active.completed;
    if (finished) {
-    try { await finishPass(active, { paused }); }
+    try { await finishPass(active, { paused, handover: lastRead }); }
     catch { console.error('The Business starter could not save its completed wake.'); return; }
    }
    if (active === beside) beside = undefined; else if (active === worker) worker = undefined;
@@ -280,7 +284,8 @@ async function run(file) {
  const begin = (kind, work, fields = {}) => {
   const active = { ...work, ...fields, kind, startedAt: Date.now(), done: false, code: -1 };
   work.completed.then(code => {
-   active.code = code;
+   active.readOnly = kind === 'setup' && code === readOnly;
+   active.code = active.readOnly ? 0 : code;
    active.done = true;
   });
   return active;
@@ -298,6 +303,20 @@ async function run(file) {
    console.log(`${new Date().toISOString()} The Business was told that ${worked ? 'sessions run again' : 'the helper is stuck'}.`);
   } catch (error) {
    if (!stop.signal.aborted) console.error(`${new Date().toISOString()} The Business starter (${process.pid}) could not report how its sessions end (${failure(error)}).`);
+  }
+ };
+ // A setup that ended while this starter's own start is still the Business's newest word on it: say so now, not when the next one
+ // replaces it. Only the id the Business gave that start when it kept it (`report`, decimal text) tells it from an agent's own `started`,
+ // even one at the same time; a Business that gave none gets no such close. One try: a report that landed since stands (--if-newest), and
+ // after an unknown answer the next attempt replaces this one all the same. Once the fault is told, that stands for it. Nothing is said of
+ // a group that could not be ended.
+ const noteSilentSetup = async ({ pid, session, start, readOnly }, newest) => {
+  if (events.failing?.manager?.told || typeof start !== 'string' || !/^[1-9]\d*$/.test(start) || newest?.report !== start || pid && groupAlive(pid)) return;
+  const words = 'This setup attempt ended before it reported any progress.' + (readOnly ? ' Codex on this computer is set to only read files, so it could not do the setup.' : '');
+  try {
+   await report(session, 'stopped', words, '--if-newest', start);
+  } catch (error) {
+   if (!stop.signal.aborted) console.error(`${new Date().toISOString()} The Business starter (${process.pid}) did not close a setup that ended without a report (${failure(error)}).`);
   }
  };
  // Asks at once again for the tools a session has to pair, or for those the owner has to add (`owner`).
@@ -414,6 +433,7 @@ async function run(file) {
    try {
     const handover = await business('read_handover');
     const owner = ownerState(handover);
+    lastRead = handover;
     if (stop.signal.aborted) break;
     readHandover = true;
     pollDelay = pollMs;
@@ -444,12 +464,19 @@ async function run(file) {
      console.log(`${new Date().toISOString()} The Business starter (${process.pid}) released the pass lock of a setup that ended without its starter.`);
     }
     // An update a session just made can answer an urgent fault still queued: look again before it wakes another.
-    if (Date.now() >= nextApps || (worker?.done && [...events.pending, ...events.urgent ?? []].some(row => row.reason === 'urgent'))) {
+    // Once setup is done, the tools it left are listed at once, and who came to one of them since then is heard (setUpAt, people.mjs).
+    const setUp = !setup && events.firstWatch && !events.firstWatch.apps;
+    let left;
+    if (setUp || Date.now() >= nextApps || (worker?.done && [...events.pending, ...events.urgent ?? []].some(row => row.reason === 'urgent'))) {
      try {
       const listed = await business('installations.list');
-      if (Array.isArray(listed?.apps)) apps = listed.apps;
+      if (Array.isArray(listed?.apps)) left = apps = listed.apps;
      } catch (error) { if (error.ended) throw error; }
      nextApps = Date.now() + healthMs;
+    }
+    if (setUp) {
+     const at = events.firstWatch.at ?? (Date.parse(sessions.find(row => row.session.startsWith('setup-') && terminal.has(row.state))?.at) || Date.now());
+     await saveEvents({ ...events, firstWatch: { at, ...left && { apps: left.map(({ app }) => app) } } });
     }
     if (!setup && apps) {
      if (Date.now() >= nextUrgent) {
@@ -487,12 +514,15 @@ async function run(file) {
     if (worker?.done && (worker.kind === 'release' || workerEnded)) {
      const { kind, session, code } = worker;
      if (kind === 'setup') {
-      const state = sessions.find(row => row.session === session)?.state;
+      const last = sessions.find(row => row.session === session), state = last?.state;
       const worked = terminal.has(state) && code === 0;
       if (worked) await finishPass(worker);
       // At its last connection's limit: the wait for it is told below, not five minutes later.
       else if (code !== exhausted && code !== cutShort) retryAt = Date.now() + retryMs;
-      if (!deferred.has(code)) await noteEnd(worker, worked);
+      if (!deferred.has(code)) {
+       await noteEnd(worker, worked);
+       if (!worked) await noteSilentSetup(worker, last);
+      }
       worker = undefined;
       // Only a finished report for this setup makes this turn's setup decision safe for a queued request.
       if (code !== 0 || state !== 'finished' || !events.pending.some(row => row.reason === 'owner_request')) continue;
@@ -623,19 +653,23 @@ async function run(file) {
      if (stop.signal.aborted) break;
      // A saved snapshot means setup is done; a company that predates the starter seeds one (README).
      if (setup) {
+      // Kept until setup is done, so that a restart, Pause or Stop meanwhile loses nobody.
+      if (!events.firstWatch || events.firstWatch.at) await saveEvents({ ...events, firstWatch: {} });
       const lock = await takeSetupLock(config);
       if (lock) {
        if (lock.takenOver) console.log(`${new Date().toISOString()} The Business starter (${process.pid}) took over the pass lock of a setup that ended without its starter.`);
        const session = 'setup-' + randomUUID();
+       let start;
        const earlier = sessions.find(row => row.session.startsWith('setup-') && row.state !== 'finished')?.session ?? '';
        try {
         // A Business that did not keep the mark (one without supersedes) protects nothing, so no agent runs under it.
         const kept = await startSetupSession(session, earlier);
         if (kept?.supersedes !== earlier) throw Object.assign(Error('Business did not keep supersedes.'), { tool: 'session.report', code: 'supersedes_not_kept' });
+        start = kept.report;
        } catch (error) { await lock.unlock(); throw error; }
        if (stop.signal.aborted) { await lock.unlock(); break; }
        // The first session follows a finished setup at once.
-       worker = begin('setup', startSetup(config, session, reasons, lock, earlier), { session, next, installed: installed.id });
+       worker = begin('setup', startSetup(config, session, reasons, lock, earlier), { session, start, next, installed: installed.id });
       }
      } else if (event?.reason === 'release') {
       nextRelease = Date.now() + releaseMs;

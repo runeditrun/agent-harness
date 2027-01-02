@@ -7,7 +7,8 @@ description: The mechanics of a scheduled session - reports, the owner's request
 
 **Reports.** `rer business call session.report --session <pass id> --state working --words "…"` as you go. Leaving out
 `--tools` keeps the saved list, so send it only when a tool was added, moved or changed. The runner closes the session;
-where no starter runs, close it yourself with `finished` or `stopped`.
+where no starter runs, close it yourself with `finished` or `stopped`. In double quotes the shell reads a `$`: write `\$5`,
+or the owner gets a price without its figure.
 
 Never send a report again that was saved (`session_report_committed`, "was saved at") or whose receipt is unknown: look once
 in `read_handover`, where its absence proves nothing. After a refusal that saved nothing, even one that says "mend", read

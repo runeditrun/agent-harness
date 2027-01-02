@@ -47,8 +47,9 @@ def ask(binary, folder, given, env):
     return answers[1]["config"], answers[1]["origins"], answers[2]["data"][0]["hooks"]
 
 
-def access(binary, folder, guard=None, env=None):
-    """What to add to `codex exec`; `guard` is the setting that names a scheduled session's hook."""
+def access(binary, folder, guard=None, env=None, told=None):
+    """What to add to `codex exec`; `guard` is the setting that names a scheduled session's hook. `told` gets `read_only` where
+    Codex answers that it is set to only read files, and nothing else is set that could say otherwise."""
     given = ["-c", guard] if guard else []
     try:
         config, origins, hooks = ask(binary, folder, given, env)
@@ -59,11 +60,30 @@ def access(binary, folder, guard=None, env=None):
         project = (config.get("projects") or {}).get(folder) or {}
         own = lambda names: project.get("trust_level") == "untrusted" or any(
             key == name or key.startswith(name + ".") for key in origins for name in names)
+        if told is not None:
+            told["read_only"] = own(SANDBOX[:1]) and config.get("sandbox_mode") == "read-only" and not own(SANDBOX[2:])
         return trusted + ([] if own(SANDBOX) else OPEN) + ([] if own(APPROVAL) else UNASKED)
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as error:
         print(f"Codex gave no clear answer about its settings here ({type(error).__name__}): this session gets nothing beyond them.",
               file=sys.stderr)
         return []
+
+
+def refused_read_only(log, folder):
+    """Whether a setup's log shows that it could not write: the one call its brief begins with (processes.mjs), run as that and
+    nothing more, ended in rer's own refusal to go on without its home and printed nothing else. No other command is read for what
+    it means: one that names a Business call and ended any other way leaves this unproven. One Codex declined never ran."""
+    first = [f"{shell} -lc 'rer business call read_handover --json'" for shell in ("/bin/zsh", "/bin/bash")]
+    refusal = f"EPERM: operation not permitted, chmod '{folder}/.rer-home'\n"
+    try:
+        with open(log, encoding="utf-8") as stream:
+            items = [json.loads(line)["item"] for line in stream if '"item.completed"' in line and "business call" in line]
+        ran = [item for item in items if item["type"] == "command_execution" and "business call" in item["command"]
+               and item["status"] != "declined"]
+        return any(item["command"] in first for item in ran) and all(
+            item["exit_code"] == 1 and item["aggregated_output"] == refusal for item in ran)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
 
 
 if __name__ == "__main__":

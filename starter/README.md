@@ -35,8 +35,10 @@ session until set-up is done, then starts the company's general manager (`skills
   `outside.list` yet, are read every three minutes, every four with two such tools and every twelve with six (and Pane's
   less often above a thousand inquiries). Each is read again just before the session starts, unless this turn did. Each
   message wakes once. One that came during a session and is still unanswered when it ends gets a session of its own. What waited at the very first read of a list wakes nobody, nor does spam, automatic or
-  imported mail. The wake says where each waits, by id, never a person's words, and so not whether it is a question or a
-  request to stop. The session reads them all first. `starter-events.json` keeps the ids under `customers` and
+  imported mail. In the tools that setup left, only what came before setup ended counts as waiting then: who came after it
+  is heard, however late the first read is (`firstWatch` in `starter-events.json`). The wake says where each waits, by id,
+  never a person's words, and so not whether it is a question or a request to stop. The session reads them all first.
+  `starter-events.json` keeps the ids under `customers` and
   `inquiries`. Mail in a mailbox no tool receives wakes nobody. The manager reads it in its own sessions where it can.
 - when a person outside did something in any other tool that says so: the starter asks each installed tool, at its
   start and every hour, whether it offers `<tool>.outside.list` (`outside.mjs`), and reads it as often as the other
@@ -128,6 +130,8 @@ settings outrank that list. The pass guard covers scheduled sessions, not setup.
 Codex works inside its own sandbox there (`codex_access.py`): it may write in the company folder and the temporary folders,
 and use the web. What the person, the folder or an administrator has set in Codex for its sandbox, network or approvals
 stays as it is. So a Codex kept read-only or off the web by its owner cannot do a session's work.
+A setup closed for having reported nothing (below) says that Codex is set to only read files where Codex gave that as its
+setting and the call that setup begins with was refused for it. In every other case the words stay general.
 
 A company's pack can keep sources off limits in `company/excluded-sources.json`: `hosts` (DNS names and their
 subdomains), `paths` and `literals` (names matched inside a path or an address, never in prose), `relay_keys` and
@@ -146,7 +150,10 @@ group runs; a later starter lets it go once the Business has a finished setup, o
 again, once the setup's process group, which `.lock-owner` names, has no member left. Every setup start names in
 `supersedes` the newest unfinished setup session of the handover it just read, or `''` when there is none, and an agent
 starts only once the Business has kept that mark, so the Business keeps one finish whatever lands late. Its brief says
-an earlier attempt may have done some steps, so it looks before each. Against a Business without `supersedes` no setup
+an earlier attempt may have done some steps, so it looks before each. The Business answers a kept start with
+that report's own id (`report`). An attempt that ended while that very report is still its newest is closed as `stopped`
+at once, bound to it (`if_newest`), so any other report stands, an agent's own `started` too. A Business that gives no id
+gets no such close. What starts next, and when, does not change. Against a Business without `supersedes` no setup
 starts. An empty folder there (a runner's lock, or an older starter's) is never cleared by the starter.
 `run-pass.sh` names its own lock in `passes/.lock-holder` and keeps a flock on it, so the session after a power cut or a
 forced restart takes over what the last one left. An installer's folder there is named nowhere and is waited for.

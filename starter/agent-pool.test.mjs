@@ -117,6 +117,40 @@ for line in sys.stdin:
  }
 });
 
+test('a desktop setup is told apart as held read-only by Codex only where Codex says so and the call it begins with was refused for it', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-read-only-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ const harness = fileURLToPath(new URL('..', import.meta.url)), settings = join(folder, 'starter.json'), bin = join(folder, 'codex');
+ // Stands in for Codex: its app server says which sandbox the owner set, and `exec` prints the events of a session.
+ await writeFile(bin, `#!/usr/bin/env python3
+import json, sys
+if sys.argv[1] == 'exec':
+    sys.stdin.read()
+    print(open('events').read())
+    sys.exit()
+mode = open('mode').read()
+for line in sys.stdin:
+    row = json.loads(line)
+    answer = {'config/read': {'config': {'sandbox_mode': mode}, 'origins': {'sandbox_mode': {}}}, 'hooks/list': {'data': [{'hooks': []}]}}.get(row['method'], {})
+    if 'id' in row:
+        print(json.dumps({'id': row['id'], 'result': answer}), flush=True)
+`, { mode: 0o700 });
+ await mkdir(join(folder, 'passes'));
+ const env = { HOME: folder, PATH: '/usr/bin:/bin' };
+ await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind: 'codex', bin }, env }), { mode: 0o600 });
+ const ran = (command, exit_code = 1) => ({ type: 'item.completed', item: { type: 'command_execution', command: `/bin/zsh -lc '${command}'`,
+  aggregated_output: `EPERM: operation not permitted, chmod '${folder}/.rer-home'\n`, exit_code, status: exit_code ? 'failed' : 'completed' } });
+ const first = ran('rer business call read_handover --json');
+ for (const [mode, events, status] of [['read-only', [first], 81], ['workspace-write', [first], 0], ['read-only', [], 0],
+  ['read-only', [ran('cat old.log # rer business call read_handover --json', 0)], 0], ['read-only', [first, ran('rer business call read_handover --json | tee log', 0)], 0]]) {
+  await writeFile(join(folder, 'mode'), mode);
+  await writeFile(join(folder, 'events'), events.map(event => JSON.stringify(event)).join('\n'));
+  const run = spawnSync('python3', ['-I', join(harness, 'starter/agent_pool.py'), settings, join(folder, 'passes', 'setup-1'), '--setup'],
+   { cwd: folder, env, input: 'brief', detached: true });
+  assert.equal(run.status, status, `${mode} ${JSON.stringify(events)} ${run.stderr}`);
+ }
+});
+
 test('a session cut in the middle by its limit goes on at once on the next connection, and with none left the next session is told', async t => {
  const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-cut-')));
  t.after(() => rm(folder, { recursive: true, force: true }));
