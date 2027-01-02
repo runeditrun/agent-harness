@@ -62,6 +62,7 @@ case $kind in
     if [ "${RER_DESKTOP_AGENT:-}" = 1 ]; then
       [ -z "$model" ] || args+=(--model "$model")
       [ -z "$effort" ] || args+=(-c "model_reasoning_effort=$effort")
+      while IFS= read -r -d '' arg; do args+=("$arg"); done < <(python3 -I "$here/../../starter/codex_access.py" "$binary" "$company" "$settings")
     else
       args+=(--model "${model:-gpt-6.3-astra}" --sandbox danger-full-access -c approval_policy=never -c "model_reasoning_effort=${effort:-high}" --ignore-user-config --dangerously-bypass-hook-trust)
     fi

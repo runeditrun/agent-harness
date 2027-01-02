@@ -125,6 +125,9 @@ folder>` (deletes only with `--clear`).
 On a desktop the agent runs unsealed and asks nobody (Claude's `dontAsk`): it may use the tools `agent_pool.py` lists in
 `DESKTOP_ALLOW`, which the owner approved at Connect, and is refused any other. Deny rules in the person's own Claude
 settings outrank that list. The pass guard covers scheduled sessions, not setup.
+Codex works inside its own sandbox there (`codex_access.py`): it may write in the company folder and the temporary folders,
+and use the web. What the person, the folder or an administrator has set in Codex for its sandbox, network or approvals
+stays as it is. So a Codex kept read-only or off the web by its owner cannot do a session's work.
 
 A company's pack can keep sources off limits in `company/excluded-sources.json`: `hosts` (DNS names and their
 subdomains), `paths` and `literals` (names matched inside a path or an address, never in prose), `relay_keys` and

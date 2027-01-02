@@ -25,6 +25,7 @@ import time
 sys.dont_write_bytecode = True  # the harness is read-only data: a compiled file in it reads as a change
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from agent_limits import no_work, signed_out, usage_refusal
+import codex_access
 import routes
 import transcripts
 
@@ -108,7 +109,7 @@ def save_limit(path, key, reset, now):
                 Path(out.name).unlink(missing_ok=True)
 
 
-def setup_command(kind, binary, model, folder, desktop=False, effort=None):
+def setup_command(kind, binary, model, folder, desktop=False, effort=None, env=None):
     option = ["--model", model] if model else []
     if effort and kind == "claude":
         option += ["--effort", effort]
@@ -120,7 +121,8 @@ def setup_command(kind, binary, model, folder, desktop=False, effort=None):
             return [*life, binary, "-p", *option, "--permission-mode", "dontAsk", "--strict-mcp-config",
                     "--settings", json.dumps({**json.loads(SETUP_SETTINGS), **DESKTOP_SETTINGS}),
                     "--output-format", "stream-json", "--verbose"]
-        return [binary, "exec", *option, "--disable", "apps", "--json", "--skip-git-repo-check", "-"]
+        return [binary, "exec", *option, *codex_access.access(binary, str(folder), env=env), "--disable", "apps", "--json",
+                "--skip-git-repo-check", "-"]
     if kind == "claude":
         return [*life, binary, "-p", *option, "--strict-mcp-config", "--settings",
                 SETUP_SETTINGS,
@@ -210,6 +212,9 @@ def invoke(config, path, prefix, command, prompt, mode=""):
             # Codex syncs macOS preferences at start through an agent the seal closes; this has CoreFoundation read the
             # files itself, under the seal's own file rules.
             env["__CFPREFERENCES_AVOID_DAEMON"] = "1"
+        if kind == "codex" and config.get("desktop") is True and sys.platform == "darwin":
+            # Codex's sandbox opens the Mac's own temporary folder, where mktemp writes, only when TMPDIR names it.
+            env.setdefault("TMPDIR", os.confstr(65537))  # _CS_DARWIN_USER_TEMP_DIR
         binary = agent.get("bin") or shutil.which(kind, path=env["PATH"])
         if not binary or not os.path.isabs(binary):
             raise ValueError("agent binary must resolve to an absolute path")
@@ -226,7 +231,7 @@ def invoke(config, path, prefix, command, prompt, mode=""):
                 for name in ("RER_AGENT_BIN", "RER_AGENT_MODEL", "RER_AGENT_EFFORT", "RER_AGENT_SETTINGS"):
                     env.pop(name, None)
             with attempt_log(prefix, kind) as log:
-                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True, effort)
+                run = command or setup_command(kind, binary, model, folder, config.get("desktop") is True, effort, env)
                 result = subprocess.run(run, input=prompt + note_cut, stdout=log, stderr=subprocess.STDOUT, env=env)
                 if command:
                     note_route(folder, prefix, mode, kind, use_model, effort, f"exit {result.returncode}",

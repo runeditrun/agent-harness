@@ -75,6 +75,48 @@ test('a desktop manager may use its tools in setup and in a scheduled session', 
  }
 });
 
+test('a desktop Codex may work in the company folder and use the web, under its guard, unless the owner set a limit in Codex', async t => {
+ const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-desktop-codex-')));
+ t.after(() => rm(folder, { recursive: true, force: true }));
+ const harness = fileURLToPath(new URL('..', import.meta.url)), settings = join(folder, 'starter.json'), bin = join(folder, 'codex');
+ // Stands in for Codex: its app server says what the owner set and which hooks it found, and `exec` keeps its arguments.
+ await writeFile(bin, `#!/usr/bin/env python3
+import json, sys
+if sys.argv[1] == 'exec':
+    sys.stdin.read()
+    json.dump(sys.argv[1:], open('args', 'w'))
+    sys.exit()
+own = json.load(open('own'))
+hooks = [{'key': 'flags:0', 'source': 'sessionFlags', 'enabled': True, 'currentHash': 'sha256:guard'}] if any('hooks.PreToolUse' in a for a in sys.argv) else []
+hooks.append({'key': 'theirs:0', 'source': 'user', 'enabled': True, 'currentHash': 'sha256:theirs'})
+for line in sys.stdin:
+    row = json.loads(line)
+    answer = {'config/read': {'config': {}, 'origins': {key: {} for key in own or []}}, 'hooks/list': {'data': [{'hooks': hooks}]}}.get(row['method'], {})
+    if 'id' in row:
+        print(json.dumps({'id': row['id'], **({'error': {}} if own is None else {'result': answer})}), flush=True)
+`, { mode: 0o700 });
+ await mkdir(join(folder, 'passes'));
+ const env = { HOME: folder, PATH: '/usr/bin:/bin', RER_SESSION_MODE: 'manager', RER_DESKTOP_AGENT: '1' };
+ await writeFile(settings, JSON.stringify({ desktop: true, folder, harness, agent: { kind: 'codex', bin }, env }), { mode: 0o600 });
+ const pass = ['--', '/bin/bash', join(harness, 'skills/manage-on-schedule/run-agent.sh'), folder, join(folder, 'record'), 'manager-1', '--pool'];
+ const open = ['sandbox_mode="workspace-write"', 'sandbox_workspace_write.network_access=true'], unasked = 'approval_policy="never"';
+ for (const [name, command] of [['setup', ['--setup']], ['pass', pass]]) for (const [own, opened, quiet] of [
+  [[], true, true], [['sandbox_workspace_write.exclude_slash_tmp'], true, true], [['approval_policy'], true, false],
+  [['sandbox_mode'], false, true], [['sandbox_workspace_write.network_access'], false, true], [['permissions.mine.network.enabled'], false, true],
+  [null, false, false]]) {
+  await writeFile(join(folder, 'own'), JSON.stringify(own));
+  const run = spawnSync('python3', ['-I', join(harness, 'starter/agent_pool.py'), settings, join(folder, 'passes', name), ...command],
+   { cwd: folder, env, input: 'brief', detached: true });
+  const args = JSON.parse(await readFile(join(folder, 'args'), 'utf8')), said = `${name} ${JSON.stringify(own)} ${run.stderr}`;
+  assert.equal(run.status, 0, said);
+  assert.deepEqual(open.map(setting => args.includes(setting)), [opened, opened], said);
+  assert.equal(args.includes(unasked), quiet, said);
+  assert.ok(!args.includes('danger-full-access') && !args.some(arg => arg.startsWith('--dangerously')), said);
+  // Codex runs only a hook that is named as reviewed: the session's own guard, never another.
+  assert.deepEqual(args.filter(arg => arg.startsWith('hooks.state')), name === 'pass' && own ? ['hooks.state={"flags:0"={trusted_hash="sha256:guard"}}'] : [], said);
+ }
+});
+
 test('a session cut in the middle by its limit goes on at once on the next connection, and with none left the next session is told', async t => {
  const folder = await realpath(await mkdtemp(join(tmpdir(), 'starter-cut-')));
  t.after(() => rm(folder, { recursive: true, force: true }));
